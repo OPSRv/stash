@@ -1,16 +1,18 @@
-//! Live status on a small ESP32 + 128x32 OLED over Wi-Fi (HTTP).
+//! Live status on a small ESP32 + 128x32 OLED over Wi-Fi (HTTP, pull).
 //!
-//! While enabled, a background loop composes one frame per second from
-//! what Stash is doing (Pomodoro → Metronome → Drums → Music → clock +
-//! CPU/RAM) and POSTs it to `http://<host>/api/display` when it changes
-//! or every few seconds as a heartbeat. `/oled <text>` and the
-//! `oled_control` tool push a manual message with a hold.
+//! While enabled, Stash listens on `0.0.0.0:<port>` (default 8787) and
+//! the device polls `GET /oled/screen` ~1/s. Each poll gets a frame
+//! composed from what Stash is doing (Pomodoro → Metronome → Drums →
+//! Music → clock + CPU/RAM), or the active manual message
+//! (`/oled <text>`, the `oled_control` tool, Settings → Send test), whose
+//! hold Stash owns. Pull, not push: macOS Local Network privacy blocks
+//! Stash's outgoing LAN connections but not inbound ones.
 
 pub mod agent;
 pub mod commands;
 pub mod driver;
-pub mod resolve;
 pub mod screen;
+pub mod server;
 pub mod sources;
 pub mod state;
 

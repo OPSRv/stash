@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   oledSendText,
   oledSetEnabled,
-  oledSetHost,
+  oledSetPort,
   oledStatus,
   onOledStatus,
   type OledStatus,
@@ -14,20 +14,24 @@ import { Toggle } from '../shared/ui/Toggle';
 import { SettingRow } from './SettingRow';
 import { SettingsSection } from './SettingsLayout';
 
-const deviceLine = (s: OledStatus): string => {
-  const d = s.device;
-  if (!d) return s.host;
-  return [d.name ?? s.host, d.fw && `fw ${d.fw}`, d.ip, d.rssi != null && `${d.rssi} dBm`]
+const parsePort = (raw: string): number | null => {
+  if (!/^\d{1,5}$/.test(raw)) return null;
+  const n = Number(raw);
+  return n >= 1 && n <= 65535 ? n : null;
+};
+
+const deviceLine = (s: OledStatus): string =>
+  ['Listening', 'Device online', s.device_ip, s.device_fw && `fw ${s.device_fw}`]
     .filter(Boolean)
     .join(' · ');
-};
 
 /// Settings → General → OLED display: the ESP32 status screen that
 /// mirrors Pomodoro / Metronome / Drums / Music (else clock + CPU/RAM).
-/// All state lives in Rust (`oled` module); this only drives it.
+/// Stash serves frames; the device polls. All state lives in Rust
+/// (`oled` module); this only drives it.
 export const OledSection = () => {
   const [status, setStatus] = useState<OledStatus | null>(null);
-  const [host, setHost] = useState('');
+  const [port, setPort] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -36,7 +40,7 @@ export const OledSection = () => {
     oledStatus()
       .then((s) => {
         setStatus(s);
-        setHost(s.host);
+        setPort(String(s.port));
       })
       .catch((e) => setError(String(e)));
     const un = onOledStatus(setStatus);
@@ -56,11 +60,17 @@ export const OledSection = () => {
     }
   };
 
-  const commitHost = () => {
-    const next = host.trim();
-    if (!status || next === status.host) return;
-    void run(() => oledSetHost(next)).then((ok) => {
-      if (!ok) setHost(status.host);
+  const commitPort = () => {
+    if (!status) return;
+    const next = parsePort(port.trim());
+    if (next === null) {
+      setError('Port must be a number from 1 to 65535.');
+      setPort(String(status.port));
+      return;
+    }
+    if (next === status.port) return;
+    void run(() => oledSetPort(next)).then((ok) => {
+      if (!ok) setPort(String(status.port));
     });
   };
 
@@ -74,27 +84,31 @@ export const OledSection = () => {
 
   if (!status) return null;
 
-  const badge = status.connected ? (
-    <Badge tone="success">Connected</Badge>
-  ) : status.last_error ? (
-    <Badge tone="danger">Offline</Badge>
+  const badge = !status.enabled ? (
+    <Badge tone="neutral">Off</Badge>
+  ) : status.bind_error ? (
+    <Badge tone="danger">Bind error</Badge>
+  ) : status.device_online ? (
+    <Badge tone="success">Device online</Badge>
   ) : (
-    <Badge tone="neutral">{status.enabled ? 'Connecting…' : 'Off'}</Badge>
+    <Badge tone="neutral">Waiting for device</Badge>
   );
 
-  const connectionDescription = status.connected
-    ? deviceLine(status)
-    : status.last_error
-      ? `${status.host}: ${status.last_error}`
-      : status.enabled
-        ? `Waiting for ${status.host}…`
-        : 'Turn on the status display to start pushing frames.';
+  const connectionDescription = !status.enabled
+    ? 'Turn on the status display to start serving frames.'
+    : status.bind_error
+      ? `Bind error on port ${status.port}: ${status.bind_error}`
+      : status.device_online
+        ? deviceLine(status)
+        : `Listening on port ${status.port} · Waiting for device…`;
+
+  const pollUrl = `http://${status.lan_ip ?? '<this Mac’s LAN IP>'}:${status.port}/oled/screen`;
 
   return (
     <SettingsSection label="OLED DISPLAY">
       <SettingRow
         title="Status display"
-        description="Pushes what Stash is doing to an ESP32 OLED over Wi-Fi."
+        description="Serves what Stash is doing to an ESP32 OLED over Wi-Fi."
         control={
           <Toggle
             checked={status.enabled}
@@ -104,20 +118,21 @@ export const OledSection = () => {
         }
       />
       <SettingRow
-        title="Device address"
-        description="Hostname or IP of the display, e.g. stash-oled.local or 192.168.1.42."
+        title="Port"
+        description={`Device polls ${pollUrl}`}
         control={
           <Input
             size="sm"
-            className="w-[180px]"
-            value={host}
+            className="w-[90px]"
+            value={port}
+            inputMode="numeric"
             spellCheck={false}
-            aria-label="OLED device address"
-            onChange={(e) => setHost(e.target.value)}
-            onBlur={commitHost}
+            aria-label="OLED server port"
+            onChange={(e) => setPort(e.target.value)}
+            onBlur={commitPort}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') commitHost();
-              if (e.key === 'Escape') setHost(status.host);
+              if (e.key === 'Enter') commitPort();
+              if (e.key === 'Escape') setPort(String(status.port));
             }}
           />
         }
@@ -131,11 +146,19 @@ export const OledSection = () => {
         title="Send test"
         description={
           sent
-            ? 'Sent — the device shows it for 15 seconds.'
-            : 'Shows a test message for 15 seconds, even while the display is off.'
+            ? 'Sent — the device shows it for 15 seconds on its next poll.'
+            : status.enabled
+              ? 'Shows a test message on the device for 15 seconds.'
+              : 'Turn on the status display first.'
         }
         control={
-          <Button size="sm" variant="soft" onClick={() => void sendTest()} loading={sending} disabled={sending}>
+          <Button
+            size="sm"
+            variant="soft"
+            onClick={() => void sendTest()}
+            loading={sending}
+            disabled={sending || !status.enabled}
+          >
             Send test
           </Button>
         }

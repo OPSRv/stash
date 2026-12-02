@@ -1,33 +1,33 @@
-//! Persisted settings + live link status for the OLED status display.
+//! Persisted settings + live server/device status for the OLED display.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::async_runtime::JoinHandle;
 
-use super::resolve::Ipv4Resolver;
 use super::screen::Screen;
+use super::server::HttpServer;
+use super::sources::SysSampler;
 
-pub const DEFAULT_HOST: &str = "stash-oled.local";
+pub const DEFAULT_PORT: u16 = 8787;
 
-/// Whole request budget (DNS + connect + response). The device sits on
-/// the LAN, so anything slower than this is effectively "offline".
-pub const HTTP_TIMEOUT: Duration = Duration::from_millis(1500);
+/// The device counts as online while its last poll is younger than this.
+pub const ONLINE_WINDOW: Duration = Duration::from_secs(5);
 
+/// Unknown keys (e.g. the old push-era `host`) are ignored on load.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OledSettings {
     pub enabled: bool,
-    pub host: String,
+    pub port: u16,
 }
 
 impl Default for OledSettings {
     fn default() -> Self {
         Self {
             enabled: false,
-            host: DEFAULT_HOST.into(),
+            port: DEFAULT_PORT,
         }
     }
 }
@@ -38,8 +38,8 @@ impl OledSettings {
             .ok()
             .and_then(|s| serde_json::from_str::<OledSettings>(&s).ok())
             .map(|mut s| {
-                if s.host.trim().is_empty() {
-                    s.host = DEFAULT_HOST.into();
+                if s.port == 0 {
+                    s.port = DEFAULT_PORT;
                 }
                 s
             })
@@ -55,26 +55,46 @@ impl OledSettings {
     }
 }
 
-/// `GET /api/info` payload. Every field is optional so a firmware that
-/// adds/drops keys never breaks the status card.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct DeviceInfo {
-    pub name: Option<String>,
-    pub fw: Option<String>,
-    pub ip: Option<String>,
-    pub rssi: Option<i32>,
-    pub uptime: Option<u64>,
+/// Listener health: `listening` iff the server is bound.
+#[derive(Debug, Clone, Default)]
+pub struct ServerStatus {
+    pub listening: bool,
+    pub bind_error: Option<String>,
 }
 
-/// Connection health, updated by the push loop and manual sends.
+/// What we know about the polling device.
 #[derive(Debug, Clone, Default)]
-pub struct LinkStatus {
-    pub connected: bool,
-    pub last_error: Option<String>,
-    pub last_ok_ms: Option<i64>,
-    pub device: Option<DeviceInfo>,
+pub struct DeviceLink {
+    /// Monotonic time of the last poll (drives online/offline).
+    pub last_poll: Option<Instant>,
+    /// Wall-clock time of the last poll (epoch ms), for the UI.
+    pub last_poll_ms: Option<i64>,
+    pub ip: Option<String>,
+    pub fw: Option<String>,
+    /// Latched online flag — flipped only on transitions so `oled:status`
+    /// is emitted once per change, not per poll.
+    pub online: bool,
+    /// Last frame served on `/oled/screen`.
     pub screen: Option<Screen>,
+}
+
+impl DeviceLink {
+    pub fn is_online(&self, now: Instant) -> bool {
+        self.last_poll
+            .is_some_and(|t| now.saturating_duration_since(t) < ONLINE_WINDOW)
+    }
+}
+
+/// A user-sent message Stash serves instead of the composed screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ManualMessage {
+    pub screen: Screen,
+    pub until: Instant,
+}
+
+/// The active manual message, if it hasn't expired yet.
+pub fn active_manual(manual: &Option<ManualMessage>, now: Instant) -> Option<&ManualMessage> {
+    manual.as_ref().filter(|m| now < m.until)
 }
 
 /// Metronome transport as broadcast by the metronome shell on
@@ -100,36 +120,29 @@ pub struct DrumsLive {
 pub struct OledState {
     pub settings: Mutex<OledSettings>,
     pub settings_path: PathBuf,
-    pub link: Mutex<LinkStatus>,
-    /// The push loop. `Some` iff the display is enabled.
-    pub task: Mutex<Option<JoinHandle<()>>>,
+    /// The HTTP server. `Some` iff enabled and bound.
+    pub server: Mutex<Option<HttpServer>>,
+    pub server_status: Mutex<ServerStatus>,
+    pub device: Mutex<DeviceLink>,
+    pub manual: Mutex<Option<ManualMessage>>,
+    /// CPU/RAM/battery for the idle screen, refreshed at most every 10 s.
+    pub sys: Mutex<SysSampler>,
     pub metronome: Mutex<Option<MetronomeLive>>,
     pub drums: Mutex<Option<DrumsLive>>,
-    pub client: reqwest::Client,
-    /// IPv4-only cached resolver behind `client` (see `resolve.rs`).
-    pub resolver: std::sync::Arc<Ipv4Resolver>,
 }
 
 impl OledState {
     pub fn new(settings_path: PathBuf) -> Self {
-        let resolver = std::sync::Arc::new(Ipv4Resolver::default());
-        let client = reqwest::Client::builder()
-            .dns_resolver(std::sync::Arc::clone(&resolver))
-            .timeout(HTTP_TIMEOUT)
-            .connect_timeout(HTTP_TIMEOUT)
-            // LAN device: a system HTTP proxy would only get in the way.
-            .no_proxy()
-            .build()
-            .unwrap_or_default();
         Self {
             settings: Mutex::new(OledSettings::load(&settings_path)),
             settings_path,
-            link: Mutex::new(LinkStatus::default()),
-            task: Mutex::new(None),
+            server: Mutex::new(None),
+            server_status: Mutex::new(ServerStatus::default()),
+            device: Mutex::new(DeviceLink::default()),
+            manual: Mutex::new(None),
+            sys: Mutex::new(SysSampler::new()),
             metronome: Mutex::new(None),
             drums: Mutex::new(None),
-            client,
-            resolver,
         }
     }
 }
@@ -145,12 +158,47 @@ mod tests {
         assert_eq!(OledSettings::load(&p), OledSettings::default());
         let s = OledSettings {
             enabled: true,
-            host: "192.168.1.50".into(),
+            port: 9000,
         };
         s.save(&p).unwrap();
         assert_eq!(OledSettings::load(&p), s);
-        std::fs::write(&p, r#"{"enabled":true,"host":"  "}"#).unwrap();
-        assert_eq!(OledSettings::load(&p).host, DEFAULT_HOST);
+        // Push-era file: `host` is ignored, port falls back to default.
+        std::fs::write(&p, r#"{"enabled":true,"host":"stash-oled.local"}"#).unwrap();
+        assert_eq!(
+            OledSettings::load(&p),
+            OledSettings {
+                enabled: true,
+                port: DEFAULT_PORT
+            }
+        );
+        std::fs::write(&p, r#"{"enabled":false,"port":0}"#).unwrap();
+        assert_eq!(OledSettings::load(&p).port, DEFAULT_PORT);
         std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn manual_message_expires() {
+        let now = Instant::now();
+        let m = Some(ManualMessage {
+            screen: Screen {
+                title: "T".into(),
+                text: "x".into(),
+                progress: None,
+            },
+            until: now + Duration::from_secs(15),
+        });
+        assert!(active_manual(&m, now).is_some());
+        assert!(active_manual(&m, now + Duration::from_secs(15)).is_none());
+        assert!(active_manual(&None, now).is_none());
+    }
+
+    #[test]
+    fn online_window() {
+        let now = Instant::now();
+        let mut d = DeviceLink::default();
+        assert!(!d.is_online(now));
+        d.last_poll = Some(now);
+        assert!(d.is_online(now + Duration::from_secs(4)));
+        assert!(!d.is_online(now + ONLINE_WINDOW));
     }
 }

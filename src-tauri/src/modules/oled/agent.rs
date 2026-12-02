@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 
 use super::commands::{self as oled, OledStatus};
 use super::state::OledState;
-use crate::modules::telegram::agent_util::now_ms;
 use crate::modules::telegram::commands_registry::{
     CommandHandler, Ctx, InlineButton, InlineKeyboard, Reply,
 };
@@ -20,7 +19,7 @@ use crate::modules::telegram::tools::{Tool, ToolCtx, ToolRegistry};
 pub enum OledArgs {
     Status,
     Enable(bool),
-    Host(String),
+    Port(u16),
     Text(String),
 }
 
@@ -35,57 +34,64 @@ pub fn parse_oled_args(args: &str) -> Result<OledArgs, String> {
         ("", _) | ("status", true) => OledArgs::Status,
         ("on" | "enable" | "увімкни", true) => OledArgs::Enable(true),
         ("off" | "disable" | "вимкни", true) => OledArgs::Enable(false),
-        ("host", true) => return Err("вкажи адресу: /oled host <host|ip>".into()),
-        ("host", false) => OledArgs::Host(rest.to_string()),
+        ("port", true) => return Err("вкажи порт: /oled port <1-65535>".into()),
+        ("port", false) => match rest.parse::<u16>() {
+            Ok(p) if p > 0 => OledArgs::Port(p),
+            _ => return Err(format!("некоректний порт: `{rest}`")),
+        },
         _ => OledArgs::Text(raw.to_string()),
     })
 }
 
-fn ago(ms: i64) -> String {
-    let s = ((now_ms() - ms) / 1000).max(0);
-    if s < 60 {
-        format!("{s} с тому")
+fn ago(sec: u64) -> String {
+    if sec < 60 {
+        format!("{sec} с тому")
     } else {
-        format!("{} хв тому", s / 60)
+        format!("{} хв тому", sec / 60)
     }
 }
 
 fn format_status(st: &OledStatus) -> String {
     let mut out = format!(
-        "📟 OLED: {} · host `{}`",
+        "📟 OLED: {} · порт {}",
         if st.enabled {
             "увімкнено"
         } else {
             "вимкнено"
         },
-        st.host
+        st.port
     );
-    if st.connected {
-        out.push_str("\n🟢 На зв'язку");
-        if let Some(ms) = st.last_ok_ms {
-            out.push_str(&format!(" (остання відправка {})", ago(ms)));
+    if let Some(e) = &st.bind_error {
+        out.push_str(&format!("\n🔴 Не вдалося слухати порт {}: {e}", st.port));
+    } else if st.listening {
+        if let Some(ip) = &st.lan_ip {
+            out.push_str(&format!("\n📡 Пристрій опитує http://{ip}:{}/oled/screen", st.port));
         }
-    } else if let Some(e) = &st.last_error {
-        out.push_str(&format!("\n🔴 Недоступний: {e}"));
-    } else if st.enabled {
-        out.push_str("\n⏳ Підключення…");
-    }
-    if let Some(d) = &st.device {
-        let mut bits = Vec::new();
-        if let Some(fw) = &d.fw {
-            bits.push(format!("fw {fw}"));
-        }
-        if let Some(ip) = &d.ip {
-            bits.push(ip.clone());
-        }
-        if let Some(r) = d.rssi {
-            bits.push(format!("RSSI {r} dBm"));
-        }
-        if !bits.is_empty() {
-            out.push_str(&format!("\nℹ️ {}", bits.join(" · ")));
+        if st.device_online {
+            out.push_str("\n🟢 Пристрій на зв'язку");
+        } else {
+            out.push_str("\n⏳ Чекаю на пристрій…");
         }
     }
-    if let Some(s) = &st.screen {
+    let mut bits = Vec::new();
+    if let Some(ip) = &st.device_ip {
+        bits.push(ip.clone());
+    }
+    if let Some(fw) = &st.device_fw {
+        bits.push(format!("fw {fw}"));
+    }
+    if let Some(sec) = st.last_poll_ago_sec {
+        bits.push(format!("останній запит {}", ago(sec)));
+    }
+    if !bits.is_empty() {
+        out.push_str(&format!("\nℹ️ {}", bits.join(" · ")));
+    }
+    if let Some(m) = &st.manual {
+        out.push_str(&format!(
+            "\n✉️ {} | {} (ще {} с)",
+            m.title, m.text, m.remaining_sec
+        ));
+    } else if let Some(s) = &st.screen {
         out.push_str(&format!("\n🖥 {} | {}", s.title, s.text));
     }
     out
@@ -120,10 +126,10 @@ impl CommandHandler for OledCmd {
         "oled"
     }
     fn description(&self) -> &'static str {
-        "OLED-дисплей на ESP32: статус, on/off, адреса пристрою або будь-який текст на екран (тримається 15 с)."
+        "OLED-дисплей на ESP32 (опитує Stash): статус, on/off, порт або будь-який текст на екран (тримається 15 с)."
     }
     fn usage(&self) -> &'static str {
-        "/oled [status|on|off|host <addr>|<text>]"
+        "/oled [status|on|off|port <n>|<text>]"
     }
     async fn handle(&self, ctx: Ctx, args: &str) -> Reply {
         let state = match oled_state(&ctx.app) {
@@ -135,16 +141,10 @@ impl CommandHandler for OledCmd {
             Err(e) => return Reply::text(format!("⚠️ {e}\nВикористання: {}", self.usage())),
         };
         let result = match parsed {
-            OledArgs::Status => {
-                // Best-effort live probe so the card shows fresh device info.
-                let _ = oled::refresh_info(&state).await;
-                Ok((None, oled::status(&state)))
-            }
+            OledArgs::Status => Ok((None, oled::status(&state))),
             OledArgs::Enable(on) => oled::set_enabled(&ctx.app, &state, on).map(|s| (None, s)),
-            OledArgs::Host(h) => oled::set_host(&ctx.app, &state, &h).map(|s| (None, s)),
-            OledArgs::Text(t) => oled::send_text(&ctx.app, &state, None, &t, None)
-                .await
-                .map(|s| (Some(format!("✅ Показую на OLED: «{t}»")), s)),
+            OledArgs::Port(p) => oled::set_port(&ctx.app, &state, p).map(|s| (None, s)),
+            OledArgs::Text(t) => oled::send_text(&ctx.app, &state, None, &t, None).map(|s| (Some(format!("✅ Показую на OLED: «{t}»")), s)),
         };
         match result {
             Ok((note, st)) => {
@@ -177,11 +177,13 @@ impl Tool for OledControl {
     }
     fn description(&self) -> &'static str {
         "Control the small ESP32 OLED status display (128x32) that mirrors what Stash is doing \
-         (Pomodoro, metronome, drums, music, else clock + CPU/RAM). Actions: `status` (connection, \
-         device info, current frame), `enable` / `disable` the live status push, `set_host` \
-         (device hostname or IP, default stash-oled.local), `show_text` (put custom text on the \
+         (Pomodoro, metronome, drums, music, else clock + CPU/RAM). The device polls Stash's \
+         built-in HTTP server over Wi-Fi. Actions: `status` (listen port, device online/offline, \
+         device IP, seconds since last poll, firmware, current frame), `enable` / `disable` the \
+         server, `set_port` (listen port, default 8787), `show_text` (put custom text on the \
          screen; it overrides the live status for `hold_sec` seconds, default 15; optional \
-         `title` header). The big line shows ~12 chars and scrolls longer text."
+         `title` header; requires the display to be enabled). The big line shows ~12 chars and \
+         scrolls longer text."
     }
     fn schema(&self) -> Value {
         json!({
@@ -189,9 +191,9 @@ impl Tool for OledControl {
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["status", "enable", "disable", "set_host", "show_text"]
+                    "enum": ["status", "enable", "disable", "set_port", "show_text"]
                 },
-                "host": { "type": "string", "description": "For set_host: hostname or IP, e.g. stash-oled.local or 192.168.1.42" },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535, "description": "For set_port: TCP port Stash listens on (default 8787)" },
                 "text": { "type": "string", "description": "For show_text: main line" },
                 "title": { "type": "string", "description": "For show_text: optional header (~25 chars)" },
                 "hold_sec": { "type": "integer", "minimum": 1, "maximum": 3600, "description": "For show_text: seconds the text stays (default 15)" }
@@ -211,18 +213,17 @@ impl Tool for OledControl {
             .and_then(Value::as_str)
             .unwrap_or("status");
         let st = match action {
-            "status" => {
-                let _ = oled::refresh_info(&state).await;
-                oled::status(&state)
-            }
+            "status" => oled::status(&state),
             "enable" => oled::set_enabled(&app, &state, true)?,
             "disable" => oled::set_enabled(&app, &state, false)?,
-            "set_host" => {
-                let host = args
-                    .get("host")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| "set_host requires `host`".to_string())?;
-                oled::set_host(&app, &state, host)?
+            "set_port" => {
+                let port = args
+                    .get("port")
+                    .and_then(Value::as_u64)
+                    .and_then(|p| u16::try_from(p).ok())
+                    .filter(|p| *p > 0)
+                    .ok_or_else(|| "set_port requires `port` (1..65535)".to_string())?;
+                oled::set_port(&app, &state, port)?
             }
             "show_text" => {
                 let text = args
@@ -233,8 +234,8 @@ impl Tool for OledControl {
                 let hold = args
                     .get("hold_sec")
                     .and_then(Value::as_u64)
-                    .map(|h| h.min(3600) as u32);
-                oled::send_text(&app, &state, title, text, hold).await?
+                    .map(|h| h.clamp(1, 3600) as u32);
+                oled::send_text(&app, &state, title, text, hold)?
             }
             other => return Err(format!("unknown action: {other}")),
         };
@@ -263,10 +264,17 @@ mod tests {
         assert_eq!(parse_oled_args("ON").unwrap(), OledArgs::Enable(true));
         assert_eq!(parse_oled_args("off").unwrap(), OledArgs::Enable(false));
         assert_eq!(
-            parse_oled_args("host 192.168.1.7").unwrap(),
-            OledArgs::Host("192.168.1.7".into())
+            parse_oled_args("port 9000").unwrap(),
+            OledArgs::Port(9000)
         );
-        assert!(parse_oled_args("host").is_err());
+        assert!(parse_oled_args("port").is_err());
+        assert!(parse_oled_args("port 0").is_err());
+        assert!(parse_oled_args("port 70000").is_err());
+        // The old push-era subcommand is just text now.
+        assert_eq!(
+            parse_oled_args("host 1.2.3.4").unwrap(),
+            OledArgs::Text("host 1.2.3.4".into())
+        );
         // Anything else — including sentences starting with a keyword — is text.
         assert_eq!(
             parse_oled_args("on air in 5").unwrap(),

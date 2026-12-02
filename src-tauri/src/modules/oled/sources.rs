@@ -125,22 +125,19 @@ impl SysSampler {
     }
 
     /// Refresh at most every `SYS_REFRESH`; returns the cached view.
-    pub async fn sample(&mut self) -> SysView {
+    /// Blocking (RAM/battery shell out) — called from the OLED server
+    /// thread, never from an async context.
+    pub fn sample(&mut self) -> SysView {
         let due = self
             .refreshed_at
             .map(|t| t.elapsed() >= SYS_REFRESH)
             .unwrap_or(true);
         if due {
+            use crate::modules::system::dashboard::{battery_state, memory_stats};
             self.refreshed_at = Some(Instant::now());
             let cpu = self.cpu.sample();
-            let (ram, bat, charging) = tauri::async_runtime::spawn_blocking(|| {
-                use crate::modules::system::dashboard::{battery_state, memory_stats};
-                let (_, _, pressure) = memory_stats();
-                let (bat, charging) = battery_state();
-                (pressure, bat, charging)
-            })
-            .await
-            .unwrap_or((0.0, None, None));
+            let (_, _, ram) = memory_stats();
+            let (bat, charging) = battery_state();
             self.last = SysView {
                 cpu_percent: cpu,
                 ram_percent: (ram > 0.0).then(|| ram.round().clamp(0.0, 100.0) as u8),
