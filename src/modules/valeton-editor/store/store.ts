@@ -50,6 +50,8 @@ export const initialState: AppState = {
   tapDivision: 'quarter',
   globalBPMOn: false,
 
+  copiedBlock: null,
+
   openCard: 'nr',
   liveView: false,
   circleView: false,

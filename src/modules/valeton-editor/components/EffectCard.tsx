@@ -1,9 +1,15 @@
+import { useState } from 'react';
+import { IconButton } from '../../../shared/ui/IconButton';
+import { CopyIcon, PasteIcon, SendToAiIcon } from '../../../shared/ui/icons';
 import { changeModel, changeParam, toggleBlock } from '../lib/actions';
+import { copyBlock, pasteBlock } from '../lib/blockClipboard';
 import { type BlockConfig, modelsFor } from '../lib/blocks';
 import type { ParamDef } from '../lib/constants';
 import { paramDefs } from '../lib/protocol';
 import { useStore } from '../store/store';
 import { IconPicker } from './IconPicker';
+import { SendBlockModal } from './modals/SendBlockModal';
+import { useNotify } from './useNotify';
 import { TempoBar } from './TempoBar';
 import { Knob } from './ui/Knob';
 import { ParamToggle } from './ui/ParamToggle';
@@ -44,6 +50,10 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
   const params = useStore((s) => s.params[index]);
   const cabModels = useStore((s) => s.cabModels);
   const nsModels = useStore((s) => s.nsModels);
+  const copied = useStore((s) => s.copiedBlock);
+  const notify = useNotify();
+  const [sendOpen, setSendOpen] = useState(false);
+  const canPaste = !locked && copied?.key === key;
 
   const defs = paramDefs(index, selected);
   const models = modelsFor(block, cabModels, nsModels);
@@ -80,8 +90,40 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
             {block.label}
           </span>
         </div>
+        <div className="flex items-center gap-1">
+          {/* Перенесення налаштувань блока між пресетами (⌘C / ⌘V на картці). */}
+          <IconButton
+            title={`Copy ${block.label} settings (⌘C)`}
+            disabled={locked}
+            data-testid={`${key}_copy`}
+            onClick={() => notify(() => copyBlock(key))}
+          >
+            <CopyIcon />
+          </IconButton>
+          <IconButton
+            title={
+              canPaste
+                ? `Paste ${block.label} settings (⌘V)`
+                : copied
+                  ? `Clipboard holds ${copied.key.toUpperCase()} — can't paste into ${block.label}`
+                  : `Paste ${block.label} settings — copy a ${block.label} first`
+            }
+            disabled={!canPaste}
+            data-testid={`${key}_paste`}
+            onClick={() => notify(() => pasteBlock(key))}
+          >
+            <PasteIcon />
+          </IconButton>
+          <IconButton
+            title={`Copy ${block.label} to another patch…`}
+            disabled={locked}
+            data-testid={`${key}_send`}
+            onClick={() => setSendOpen(true)}
+          >
+            <SendToAiIcon />
+          </IconButton>
         {hasNav && (
-          <div className="flex gap-1">
+          <div className="ml-1 flex gap-1">
             <button
               type="button"
               className="icon-nav"
@@ -104,7 +146,12 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
             </button>
           </div>
         )}
+        </div>
       </div>
+
+      {sendOpen && (
+        <SendBlockModal block={block} open onClose={() => setSendOpen(false)} />
+      )}
 
       {block.hasPicker && (
         <div className="mt-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">

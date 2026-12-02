@@ -21,7 +21,7 @@ import {
 } from './protocol';
 import { runtime } from './runtime';
 import { sendCommand } from './transport';
-import { roundToStep } from './utils';
+import { roundToStep, sleep } from './utils';
 
 /* ---------- debounce (порт slider.debounceTimer, 50 мс) ---------- */
 const timers: Record<string, ReturnType<typeof setTimeout>> = {};
@@ -29,9 +29,6 @@ function debounce(key: string, fn: () => void, ms = 50): void {
   clearTimeout(timers[key]);
   timers[key] = setTimeout(fn, ms);
 }
-
-const sleep = (ms: number): Promise<void> =>
-  new Promise((r) => setTimeout(r, ms));
 
 const replace = <T>(arr: T[], i: number, v: T): T[] => {
   const next = arr.slice();

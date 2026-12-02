@@ -164,35 +164,39 @@ export function parsePreset(text: string): ParseResult {
   return { ok: true, preset };
 }
 
+/** Один блок у форматі `parsePreset` (`{on, model, params:{label→value}, ctl?}`).
+    Лише видимі (підписані) параметри обраної моделі; приховані слоти
+    `parsePreset` відновить із дефолтів. `ctl` пишемо лише коли увімкнено. */
+function serializeBlockEntry(
+  s: AppState,
+  key: BlockKey,
+): Record<string, unknown> {
+  const { index } = BLOCK_BY_KEY[key];
+  const model = s.selected[index] ?? 0;
+  const values = s.params[index] ?? [];
+
+  const params: Record<string, number> = {};
+  paramDefs(index, model).forEach(([show, label, , , , step], pi) => {
+    if (!show || !label) return; // приховані слоти мають порожній підпис
+    const v = values[pi];
+    if (typeof v === 'number') params[label] = roundToStep(v, step);
+  });
+
+  const block: Record<string, unknown> = {
+    on: Boolean(s.enabled[index]),
+    model,
+  };
+  if (Object.keys(params).length) block.params = params;
+  if (s.ctl[index]) block.ctl = true;
+  return block;
+}
+
 /** Серіалізувати поточний live-стан патча у той самий JSON-формат, який читає
     `parsePreset` — повний round-trip і дзеркало `importPreset` у зворотний бік.
-    Для кожного блока виводимо лише видимі (підписані) параметри обраної моделі;
-    приховані слоти `parsePreset` відновить із дефолтів. `ctl` пишемо лише коли
-    увімкнено (як у генераторі). Зручно як стартова точка для ручних правок або
-    щоб скопіювати поточний тон. */
+    Зручно як стартова точка для ручних правок або щоб скопіювати поточний тон. */
 export function serializePreset(s: AppState): string {
   const blocks: Record<string, Record<string, unknown>> = {};
-
-  for (const key of BLOCK_KEYS) {
-    const { index } = BLOCK_BY_KEY[key];
-    const model = s.selected[index] ?? 0;
-    const values = s.params[index] ?? [];
-
-    const params: Record<string, number> = {};
-    paramDefs(index, model).forEach(([show, label, , , , step], pi) => {
-      if (!show || !label) return; // приховані слоти мають порожній підпис
-      const v = values[pi];
-      if (typeof v === 'number') params[label] = roundToStep(v, step);
-    });
-
-    const block: Record<string, unknown> = {
-      on: Boolean(s.enabled[index]),
-      model,
-    };
-    if (Object.keys(params).length) block.params = params;
-    if (s.ctl[index]) block.ctl = true;
-    blocks[key] = block;
-  }
+  for (const key of BLOCK_KEYS) blocks[key] = serializeBlockEntry(s, key);
 
   const name = cleanName(s.patchNames[s.currentPatchNumber] ?? '').trim();
   const preset: Record<string, unknown> = {};
@@ -203,4 +207,24 @@ export function serializePreset(s: AppState): string {
   preset.blocks = blocks;
 
   return JSON.stringify(preset, null, 2);
+}
+
+/** JSON лише одного блока — `{"blocks":{"dly":{…}}}`. `parsePreset` +
+    `importPreset` застосують його як частковий пресет (решта блоків без змін). */
+export function serializeBlock(s: AppState, key: BlockKey): string {
+  return JSON.stringify({ blocks: { [key]: serializeBlockEntry(s, key) } }, null, 2);
+}
+
+/** Точний знімок блока з live-стану (повний масив параметрів, включно з
+    прихованими слотами) — для in-app буфера копіювання блока. */
+export function snapshotBlock(s: AppState, key: BlockKey): ParsedBlock {
+  const { index } = BLOCK_BY_KEY[key];
+  return {
+    key,
+    index,
+    on: Boolean(s.enabled[index]),
+    model: s.selected[index] ?? 0,
+    params: (s.params[index] ?? []).slice(),
+    ctl: Boolean(s.ctl[index]),
+  };
 }

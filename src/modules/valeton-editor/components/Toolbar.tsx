@@ -1,4 +1,5 @@
 import { saveFile, savePatchToDevice, selectPatch } from '../lib/actions';
+import { copyPresetJson, pastePresetJson } from '../lib/blockClipboard';
 import { connectBluetooth } from '../lib/bluetooth';
 import { connectMidi } from '../lib/midi';
 import { disconnect, nextPatch, prevPatch } from '../lib/transport';
@@ -18,6 +19,7 @@ import {
 import { PedalSelect } from '../../../shared/ui/PedalSelect';
 import {MasterBar} from "./MasterBar.tsx";
 import { InlineTuner } from './InlineTuner';
+import { useNotify } from './useNotify';
 
 interface ToolbarProps {
   onOpenPatch: () => void;
@@ -69,6 +71,7 @@ export const Toolbar = ({
   const drumsView = useStore((s) => s.drumsView);
   const patchNames = useStore((s) => s.patchNames);
   const currentPatchNumber = useStore((s) => s.currentPatchNumber);
+  const notify = useNotify();
 
   const deviceLabel = connected
     ? transport === 'ble'
@@ -177,7 +180,7 @@ export const Toolbar = ({
           label={<IconDownload />}
           buttonClass="btn btn-chrome h-full px-2.5"
           disabled={locked}
-          title="Save preset to file"
+          title="Export / import preset (file, JSON)"
           align="right"
         >
           {(close) => (
@@ -199,6 +202,24 @@ export const Toolbar = ({
                 }}
               >
                 Save GP-50 preset
+              </DropdownItem>
+              <DropdownItem
+                dataId="copyPresetJson"
+                onClick={() => {
+                  close();
+                  void notify(copyPresetJson);
+                }}
+              >
+                Copy patch as JSON (⌘⇧C)
+              </DropdownItem>
+              <DropdownItem
+                dataId="pastePresetJson"
+                onClick={() => {
+                  close();
+                  void notify(pastePresetJson);
+                }}
+              >
+                Paste JSON into patch (⌘⇧V)
               </DropdownItem>
             </>
           )}

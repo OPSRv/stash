@@ -131,3 +131,7 @@ export function getEffectId(bytes: number[], start: number): string {
   }
   return n;
 }
+
+/** Пауза між sysex-командами / кроками багатокрокових дій. */
+export const sleep = (ms: number): Promise<void> =>
+  new Promise((r) => setTimeout(r, ms));

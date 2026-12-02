@@ -12,8 +12,10 @@ import {
   setDivision,
   toggleBlock,
 } from './actions';
+import { transferBlock } from './blockClipboard';
 import { BLOCK_BY_KEY } from './blocks';
-import { parsePreset } from './presetIO';
+import { parsePreset, serializePreset } from './presetIO';
+import { getState } from '../store/store';
 import type { BlockKey } from '../store/types';
 
 /** Payload події `valeton:remote` (дзеркалить `ValetonRemote` у Rust). */
@@ -27,11 +29,57 @@ export interface ValetonRemote {
   save?: boolean | null;
   /** JSON AI-пресета (від `/valeton tone …`) для розбору + застосування. */
   preset_json?: string | null;
+  /** Повернути JSON поточного патча в ack (асистент читає пресет). */
+  get_preset?: boolean | null;
+  /** Перенести блок `copy_block` з `from_patch` (або поточного) у `to_patch`;
+      `save` — зберегти цільовий патч. */
+  copy_block?: string | null;
+  from_patch?: number | null;
+  to_patch?: number | null;
   /** Echoed back on `valeton:remote:ack`; re-emits reuse the same id. */
   ack_id?: number | null;
 }
 
 const isBlockKey = (k: string): k is BlockKey => k in BLOCK_BY_KEY;
+
+/** Відповідь для запитів, результат яких потрібен асистенту (іде в ack). */
+export interface RemoteResult {
+  ok: boolean;
+  message: string;
+  patch?: number;
+  preset_json?: string;
+}
+
+/** Запити з відповіддю: ack надсилається лише після виконання, з результатом. */
+export const needsResult = (p: ValetonRemote): boolean =>
+  Boolean(p.get_preset || p.copy_block);
+
+export async function remoteResult(p: ValetonRemote): Promise<RemoteResult> {
+  try {
+    const s = getState();
+    if (s.locked) throw new Error('GP-5 is not connected — open Stash → Valeton and connect it.');
+    if (p.get_preset) {
+      return {
+        ok: true,
+        message: `patch ${s.currentPatchNumber}`,
+        patch: s.currentPatchNumber,
+        preset_json: serializePreset(s),
+      };
+    }
+    const key = p.copy_block ?? '';
+    if (!isBlockKey(key)) throw new Error(`Unknown block "${key}".`);
+    if (p.to_patch == null) throw new Error('to_patch is required.');
+    const message = await transferBlock({
+      key,
+      fromPatch: p.from_patch ?? undefined,
+      toPatch: p.to_patch,
+      save: Boolean(p.save),
+    });
+    return { ok: true, message, patch: p.to_patch };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
 
 /** Застосувати віддалену команду. Поля обробляються в порядку, що мінімізує
     гонки: вибір патча (тригерить дамп з пристрою) → AI-пресет → темп → блок →

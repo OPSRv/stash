@@ -388,6 +388,14 @@ export const CopyIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 );
 
+export const PasteIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <rect x="5" y="4" width="14" height="17" rx="2" />
+    <path d="M9 4V3h6v1" />
+    <path d="M9 11h6M9 15h4" />
+  </svg>
+);
+
 export const SendToAiIcon = ({ size = 14, className }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
     <path d="M4 12 20 4l-4 16-4-7z" />

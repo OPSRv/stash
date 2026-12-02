@@ -194,6 +194,10 @@ pub fn tool_needs_confirmation(name: &str, args: &Value) -> bool {
             .get("action")
             .and_then(Value::as_str)
             .is_some_and(|a| a.trim().eq_ignore_ascii_case("delete")),
+        // Saving overwrites a stored GP-5 patch on the device.
+        "valeton_copy_block" | "valeton_apply_preset" => {
+            args.get("save").and_then(Value::as_bool) == Some(true)
+        }
         _ => false,
     }
 }

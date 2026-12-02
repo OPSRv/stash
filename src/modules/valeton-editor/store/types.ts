@@ -1,6 +1,8 @@
 /* Форма стану застосунку. Індекси блоків 0..9 збігаються з blocksLIST:
    0 nr · 1 pre · 2 dst · 3 amp · 4 cab · 5 eq · 6 mod · 7 dly · 8 rvb · 9 ns */
 
+import type { ParsedBlock } from '../lib/presetIO';
+
 export type BlockKey =
   | 'nr'
   | 'pre'
@@ -58,6 +60,9 @@ export interface AppState {
   delayTime: number;
   tapDivision: TapDivision;
   globalBPMOn: boolean;
+
+  // буфер копіювання блока (⌘C на картці → ⌘V на іншому патчі)
+  copiedBlock: ParsedBlock | null;
 
   // UI
   openCard: BlockKey; // відкрита картка ефекту (live-off)

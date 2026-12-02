@@ -43,7 +43,20 @@ import { confirmHandshake } from './lib/connection';
 import { onDisconnected } from './lib/bluetooth';
 import { connectMidi, disconnectMidi, handleMIDIMessage } from './lib/midi';
 import { handleNotification } from './lib/bluetooth';
-import { applyValetonRemote, type ValetonRemote } from './lib/remote';
+import {
+  applyValetonRemote,
+  needsResult,
+  remoteResult,
+  type RemoteResult,
+  type ValetonRemote,
+} from './lib/remote';
+import {
+  copyBlock,
+  copyPresetJson,
+  pasteBlock,
+  pastePresetJson,
+} from './lib/blockClipboard';
+import { useNotify } from './components/useNotify';
 import { runtime } from './lib/runtime';
 import { nextPatch, prevPatch } from './lib/transport';
 import { getState, setState, useStore } from './store/store';
@@ -91,6 +104,7 @@ export const ValetonShell = () => {
   const [showPresetAi, setShowPresetAi] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const notify = useNotify();
 
   // Assistant drives the drum machine (`drums:remote`, emitted with re-tries
   // until acked): mount DrumsShell so it can apply + ack, and bring the
@@ -166,20 +180,38 @@ export const ValetonShell = () => {
   // Rust re-emits until acked (lazy first mount), so ack on receipt and
   // dedupe repeats by `ack_id`.
   const lastValetonAckRef = useRef<number | null>(null);
+  // Кешована відповідь останнього запиту з результатом — для повторного ack,
+  // якщо Rust перевипустив подію вже після виконання.
+  const lastResultRef = useRef<{ ackId: number; result: RemoteResult } | null>(null);
   useEffect(() => {
+    const ack = (ackId: number, extra: object = {}) => {
+      try {
+        void emit('valeton:remote:ack', { ack_id: ackId, ...extra }).catch(() => {});
+      } catch {
+        // Event bridge unavailable (tests / plain Vite) — Rust just times out.
+      }
+    };
     const un = listen<ValetonRemote>('valeton:remote', (e) => {
       const ackId = typeof e.payload.ack_id === 'number' ? e.payload.ack_id : null;
-      if (ackId === null || ackId !== lastValetonAckRef.current) {
-        lastValetonAckRef.current = ackId;
-        void applyValetonRemote(e.payload);
-      }
-      if (ackId !== null) {
-        try {
-          void emit('valeton:remote:ack', { ack_id: ackId }).catch(() => {});
-        } catch {
-          // Event bridge unavailable (tests / plain Vite) — Rust just times out.
+      const isNew = ackId === null || ackId !== lastValetonAckRef.current;
+      lastValetonAckRef.current = ackId;
+
+      if (needsResult(e.payload)) {
+        // Асистенту потрібна відповідь: ack лише після виконання.
+        if (isNew) {
+          void remoteResult(e.payload).then((result) => {
+            if (ackId === null) return;
+            lastResultRef.current = { ackId, result };
+            ack(ackId, { result });
+          });
+        } else if (ackId !== null && lastResultRef.current?.ackId === ackId) {
+          ack(ackId, { result: lastResultRef.current.result });
         }
+        return;
       }
+
+      if (isNew) void applyValetonRemote(e.payload);
+      if (ackId !== null) ack(ackId);
     });
     return () => {
       un.then((f) => f()).catch(() => {});
@@ -208,6 +240,28 @@ export const ValetonShell = () => {
       // Space would surprise-toggle blocks or tap the tempo.
       if (getState().circleView || getState().drumsView) return;
 
+      // ⌘C / ⌘V — копіювати/вставити налаштування відкритого блока;
+      // ⌘⇧C / ⌘⇧V — увесь патч як JSON через системний буфер.
+      if (
+        e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        (e.code === 'KeyC' || e.code === 'KeyV')
+      ) {
+        const copy = e.code === 'KeyC';
+        // Виділений текст (статус-бар тощо) — лишаємо звичайне ⌘C.
+        if (copy && window.getSelection()?.toString()) return;
+        const s = getState();
+        if (s.locked) return;
+        e.preventDefault();
+        if (e.shiftKey) void notify(copy ? copyPresetJson : pastePresetJson);
+        else if (!s.liveView)
+          void notify(() => (copy ? copyBlock(s.openCard) : pasteBlock(s.openCard)));
+        return;
+      }
+      // Інші ⌘-комбінації не повинні перемикати блоки (⌘O, ⌘P …).
+      if (e.metaKey || e.ctrlKey) return;
+
       const block = KEY_TO_BLOCK[e.code];
       if (block) {
         e.preventDefault();
@@ -235,7 +289,7 @@ export const ValetonShell = () => {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  }, [notify]);
 
   // скидання tap-буфера (порт setInterval 500мс)
   useEffect(() => {

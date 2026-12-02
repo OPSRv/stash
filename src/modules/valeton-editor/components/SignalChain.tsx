@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { CopyIcon } from '../../../shared/ui/icons';
 import { reorderEffects, toggleBlock } from '../lib/actions';
 import { BLOCKS, fallbackIcon, iconSrc } from '../lib/blocks';
+import { accent } from '../../../shared/theme/accent';
 import { setState, useStore } from '../store/store';
 
 type DropPos = 'before' | 'after' | null;
@@ -14,6 +16,7 @@ export const SignalChain = () => {
   const locked = useStore((s) => s.locked);
   const openCard = useStore((s) => s.openCard);
   const nsOn = useStore((s) => s.enabled[9]);
+  const copiedKey = useStore((s) => s.copiedBlock?.key);
 
   const [dragged, setDragged] = useState<number | null>(null);
   const [dropOn, setDropOn] = useState<{ block: number; pos: DropPos } | null>(
@@ -114,6 +117,18 @@ export const SignalChain = () => {
               <span
                 className={`led${on ? ' on' : ''}${danger ? ' danger' : ''}`}
               />
+              {copiedKey === block.key && (
+                // Бейдж буфера: цей блок скопійовано (⌘C) — його можна вставити
+                // в цей самий слот іншого патча (⌘V).
+                <span
+                  data-id={`${block.key}_copied`}
+                  className="absolute top-1.5 left-1.5 flex h-5 w-5 items-center justify-center rounded-md text-ve-accent"
+                  style={{ background: accent(0.18) }}
+                  aria-hidden
+                >
+                  <CopyIcon size={12} />
+                </span>
+              )}
               <img
                 className={`h-[150px] w-auto max-w-full rounded-md transition-opacity ${
                   on || danger ? 'opacity-100' : 'opacity-45'

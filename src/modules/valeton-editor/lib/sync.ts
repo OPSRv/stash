@@ -6,6 +6,27 @@ import { parsePatchInfo, sendParamChange } from './protocol';
 import { runtime } from './runtime';
 import { getName } from './utils';
 
+/* Одноразові підписники на «патч повністю прийнято у стор» (applyPatch(true)).
+   Потрібні для багатокрокових дій (перенести блок в інший патч): вибрали патч →
+   чекаємо, поки пристрій віддасть дамп, лише тоді читаємо/пишемо стан. */
+const syncWaiters = new Set<() => void>();
+
+/** Резолвиться після наступного повного прийому патча; reject по таймауту. */
+export function waitForPatchSync(timeoutMs = 4000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const done = () => {
+      clearTimeout(timer);
+      syncWaiters.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      syncWaiters.delete(done);
+      reject(new Error('GP-5 did not send the patch in time'));
+    }, timeoutMs);
+    syncWaiters.add(done);
+  });
+}
+
 /** Зібрати список 100 пресетів із dumpPatchNames у стор. */
 export function buildPatchList(): void {
   const d = runtime.dumpPatchNames.flat(1);
@@ -43,4 +64,5 @@ export function applyPatch(finalStep: boolean): void {
   if (runtime.saveGp5 || runtime.saveGp50) void savePresetFile();
   runtime.userChangedPatch = false;
   log('Preset synced.');
+  for (const w of [...syncWaiters]) w();
 }
