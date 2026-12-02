@@ -15,6 +15,7 @@ pub mod neuralnote;
 pub mod notes;
 pub mod npm_scripts;
 pub mod ocr;
+pub mod oled;
 pub mod pomodoro;
 pub mod recorder;
 pub mod search;

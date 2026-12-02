@@ -1,4 +1,5 @@
 import { BrowserSection } from './BrowserSection';
+import { OledSection } from './OledSection';
 import { SettingsSection, SettingsTab } from './SettingsLayout';
 import { StashCliRow } from './StashCliRow';
 import { WindowSection } from './WindowSection';
@@ -23,5 +24,6 @@ export const GeneralTab = ({
     <SettingsSection label="INTEGRATIONS">
       <StashCliRow />
     </SettingsSection>
+    <OledSection />
   </SettingsTab>
 );

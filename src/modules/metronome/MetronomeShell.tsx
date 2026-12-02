@@ -130,6 +130,26 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
     if (!engine.isPlaying) setActiveBeat(-1);
   }, [engine.isPlaying]);
 
+  // Passive transport broadcast for Rust-side consumers (OLED status
+  // display). Fires on change only; the cleanup reports "stopped" so an
+  // unmount never leaves a stale "playing" behind.
+  useEffect(() => {
+    const send = (playing: boolean) => {
+      try {
+        void emit('metronome:status', {
+          playing,
+          bpm: state.bpm,
+          numerator: state.numerator,
+          denominator: state.denominator,
+        }).catch(() => {});
+      } catch {
+        // Event bridge unavailable (tests / plain Vite).
+      }
+    };
+    send(engine.isPlaying);
+    return () => send(false);
+  }, [engine.isPlaying, state.bpm, state.numerator, state.denominator]);
+
   const patch = useCallback((p: Partial<MetronomeState>) => {
     setState((prev) => {
       let next = { ...prev, ...p };

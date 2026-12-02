@@ -89,7 +89,7 @@ fn physical_memsize() -> u64 {
         .unwrap_or(0)
 }
 
-fn memory_stats() -> (
+pub fn memory_stats() -> (
     u64, /* used */
     u64, /* total */
     f32, /* pressure% */
@@ -453,7 +453,7 @@ fn disk_usage() -> (u64, u64, u64) {
     (0, 0, 0)
 }
 
-fn battery_state() -> (Option<f32>, Option<bool>) {
+pub fn battery_state() -> (Option<f32>, Option<bool>) {
     // pmset -g batt → "… 85%; charging; … " or "… 76%; discharging; …"
     let out = match Command::new("pmset").args(["-g", "batt"]).output() {
         Ok(o) if o.status.success() => o,

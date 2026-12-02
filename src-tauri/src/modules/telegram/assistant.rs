@@ -733,6 +733,7 @@ pub fn build_runtime_assistant(
     crate::modules::pomodoro::agent::register_tools(&mut tools, app);
 
     crate::modules::system::agent::register_tools(&mut tools);
+    crate::modules::oled::agent::register_tools(&mut tools, app);
     super::core_cmds::register_tools(&mut tools, app);
 
     crate::modules::separator::agent::register_tools(&mut tools, app);

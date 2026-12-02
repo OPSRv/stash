@@ -625,6 +625,11 @@ pub fn run() {
             set_popup_pinned,
             modules::keepawake::commands::keep_awake_set,
             modules::keepawake::commands::keep_awake_status,
+            modules::oled::commands::oled_status,
+            modules::oled::commands::oled_set_enabled,
+            modules::oled::commands::oled_set_host,
+            modules::oled::commands::oled_send_text,
+            modules::oled::commands::oled_refresh_info,
             modules::neuralnote::commands::neuralnote_status,
             modules::neuralnote::commands::neuralnote_install,
             modules::neuralnote::commands::neuralnote_open,
@@ -1178,6 +1183,7 @@ pub fn run() {
 
             modules::system::agent::register_commands(&telegram_state);
             modules::keepawake::agent::register_commands(&telegram_state, app.handle());
+            modules::oled::agent::register_commands(&telegram_state, app.handle());
             modules::telegram::core_cmds::register_commands(&telegram_state, app.handle());
 
             modules::separator::agent::register_commands(&telegram_state, app.handle());
@@ -1333,6 +1339,12 @@ pub fn run() {
                 modules::keepawake::KeepAwakeState::new(),
             );
             app.manage(std::sync::Arc::clone(&keep_awake_state));
+
+            let oled_state = std::sync::Arc::new(modules::oled::OledState::new(
+                data_dir.join("oled.json"),
+            ));
+            app.manage(std::sync::Arc::clone(&oled_state));
+            modules::oled::driver::init(app.handle(), &oled_state);
 
             if let Some(win) = app.get_webview_window("popup") {
                 #[cfg(target_os = "macos")]

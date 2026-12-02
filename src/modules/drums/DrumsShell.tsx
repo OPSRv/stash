@@ -35,7 +35,7 @@ import {
   type Step,
   type VoiceMix,
 } from './lib/model';
-import { applyPreset, DEFAULT_STATE, findPreset } from './lib/presets';
+import { applyPreset, DEFAULT_STATE, findPreset, genreOf } from './lib/presets';
 import { applyRemote, type DrumsRemote, type DrumsRemoteAck } from './lib/remote';
 import { loopSeconds, renderLoopWav } from './lib/render';
 import './drums.css';
@@ -227,6 +227,25 @@ export const DrumsShell = () => {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [exportOpen]);
+
+  // Passive transport broadcast for Rust-side consumers (OLED status
+  // display). Fires on change only; the cleanup reports "stopped" so an
+  // unmount never leaves a stale "playing" behind.
+  useEffect(() => {
+    const send = (playing: boolean) => {
+      try {
+        void emit('drums:status', {
+          playing,
+          bpm: state.bpm,
+          preset: genreOf(state.preset_id)?.name ?? null,
+        }).catch(() => {});
+      } catch {
+        // Event bridge unavailable (tests / plain Vite).
+      }
+    };
+    send(engine.isPlaying);
+    return () => send(false);
+  }, [engine.isPlaying, state.bpm, state.preset_id]);
 
   const grid = METER_GRID[state.meter];
   const exportSeconds = loopSeconds(state, state.export_bars);
