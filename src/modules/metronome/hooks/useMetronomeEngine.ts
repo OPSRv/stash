@@ -9,6 +9,7 @@ import {
   type WorkerTicker,
 } from '../../../shared/audio/audioClock';
 import { useSharedAudioHold } from '../../../shared/audio/useSharedAudioHold';
+import { getBackingBus } from '../../../shared/audio/backingBus';
 import {
   type MetronomeState,
   type SoundPreset,
@@ -71,7 +72,9 @@ export const useMetronomeEngine = (cfg: EngineConfig): EngineHandle => {
       ctxRef.current = getSharedAudioContext();
       const master = ctxRef.current.createGain();
       master.gain.value = 5;
-      master.connect(ctxRef.current.destination);
+      // Via the shared backing bus (→ speakers) so the Recorder can mix the
+      // click into a take — see `backingBus.ts`.
+      master.connect(getBackingBus(ctxRef.current));
       masterRef.current = master;
     }
     return ctxRef.current;

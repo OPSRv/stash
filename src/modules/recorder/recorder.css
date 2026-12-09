@@ -158,3 +158,55 @@
     box-shadow: 0 0 0 2px rgba(var(--color-danger-rgb), 0.16);
   }
 }
+
+/* Camera preview for video takes. Mirrored like a selfie view (the saved file
+   is not — only this element is flipped). A danger-toned ring while a take is
+   rolling makes "am I recording?" obvious at a glance. */
+.recorder-cam {
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 160ms ease;
+}
+
+.recorder-cam[data-recording] {
+  border-color: var(--color-danger-border);
+}
+
+.recorder-cam-video {
+  transform: scaleX(-1);
+}
+
+/* Floating variant — the host (Valeton editor) gives us a full-size overlay
+   layer; the preview docks in its top-right corner, 16:9, and only the preview
+   itself takes pointer events so the views underneath stay usable. */
+.recorder-cam-float {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 288px;
+  aspect-ratio: 16 / 9;
+  pointer-events: auto;
+  animation: recorder-cam-in 180ms ease-out;
+}
+
+@keyframes recorder-cam-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recorder-cam-float {
+    animation: none;
+  }
+  .recorder-cam {
+    transition: none;
+  }
+}

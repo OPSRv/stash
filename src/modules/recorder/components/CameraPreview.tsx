@@ -1,0 +1,56 @@
+import { useEffect, useRef } from 'react';
+import { IconButton } from '../../../shared/ui/IconButton';
+import { CloseIcon } from '../../../shared/ui/icons';
+
+type Props = {
+  stream: MediaStream;
+  recording: boolean;
+  /** Formatted take clock, shown while recording. */
+  clock: string;
+  onClose: () => void;
+};
+
+/** Live, muted camera monitor for video takes. Mirrored like a selfie view so
+ *  moving your hand left moves it left on screen — the saved file is NOT
+ *  mirrored (only this element is flipped). */
+export const CameraPreview = ({ stream, recording, clock, onClose }: Props) => {
+  const ref = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = stream;
+    void el.play().catch(() => {});
+    return () => {
+      el.srcObject = null;
+    };
+  }, [stream]);
+
+  return (
+    <div
+      className="recorder-cam group relative overflow-hidden rounded-[10px] bg-black"
+      data-recording={recording || undefined}
+    >
+      <video
+        ref={ref}
+        muted
+        playsInline
+        autoPlay
+        className="recorder-cam-video block h-full w-full object-cover"
+        aria-label="Camera preview"
+      />
+      {recording ? (
+        <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-meta tabular-nums text-white">
+          <span className="recorder-rec-dot" aria-hidden />
+          {clock}
+        </div>
+      ) : (
+        <div className="absolute right-1 top-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <IconButton onClick={onClose} title="Turn camera off" tooltipSide="left">
+            <CloseIcon size={12} />
+          </IconButton>
+        </div>
+      )}
+    </div>
+  );
+};

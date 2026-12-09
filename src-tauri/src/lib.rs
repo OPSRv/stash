@@ -207,7 +207,8 @@ use modules::metronome::commands::{
 };
 use modules::tuner::commands::{tuner_get_state, tuner_save_state, TunerStateHandle};
 use modules::recorder::commands::{
-    recorder_delete, recorder_list, recorder_rename, recorder_save, recorder_set_favorite,
+    recorder_abort, recorder_begin, recorder_chunk, recorder_delete, recorder_finish, recorder_list,
+    recorder_rename, recorder_set_favorite,
     RecorderState,
 };
 use modules::recorder::repo::RecorderRepo;
@@ -763,7 +764,10 @@ pub fn run() {
             tuner_get_state,
             tuner_save_state,
             recorder_list,
-            recorder_save,
+            recorder_begin,
+            recorder_chunk,
+            recorder_finish,
+            recorder_abort,
             recorder_rename,
             recorder_set_favorite,
             recorder_delete,
@@ -1053,11 +1057,13 @@ pub fn run() {
 
             // Recorder — embedded in the Valeton editor. Metadata in its own
             // SQLite store, the encoded takes on disk under `recorder/`. That
-            // dir is registered as an Audio root so playback rides the shared
-            // media server via the generic `media_stream_url` command.
+            // dir is registered as an Audio + Video root (camera takes are
+            // `.mp4`/`.webm`) so playback rides the shared media server via
+            // the generic `media_stream_url` command.
             let recorder_dir = data_dir.join("recorder");
             std::fs::create_dir_all(&recorder_dir).ok();
             media_server.register(MediaKind::Audio, recorder_dir.clone());
+            media_server.register(MediaKind::Video, recorder_dir.clone());
             match Connection::open(data_dir.join("recorder.sqlite"))
                 .map_err(|e| e.to_string())
                 .and_then(|c| RecorderRepo::new(c).map_err(|e| e.to_string()))

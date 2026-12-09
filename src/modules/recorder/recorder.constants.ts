@@ -11,7 +11,16 @@ export type Recording = {
   favorite: boolean;
   /** Epoch milliseconds. */
   created_at: number;
+  /** Camera take (video + audio) rather than audio-only. */
+  has_video: boolean;
 };
+
+export type RecordMode = 'audio' | 'video';
+
+/** Which interface input feeds the take. `left`/`right` take one input of a
+ *  stereo interface (guitar in input 1) and centre it, instead of recording
+ *  it hard-panned to one side. */
+export type InputChannel = 'stereo' | 'left' | 'right';
 
 /** Mime-type / file-extension pairs we try in order of preference.
  *
@@ -28,17 +37,44 @@ export const RECORD_CANDIDATES: { mime: string; ext: string }[] = [
   { mime: 'audio/ogg;codecs=opus', ext: 'ogg' },
 ];
 
-export const pickRecordFormat = (): { mime: string; ext: string } => {
+/** Camera takes — same ordering rationale: WKWebView records H.264/AAC MP4
+ *  (plays everywhere, drops straight into any editor); WebM for Chromium dev. */
+export const VIDEO_RECORD_CANDIDATES: { mime: string; ext: string }[] = [
+  { mime: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
+  { mime: 'video/mp4', ext: 'mp4' },
+  { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+  { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+  { mime: 'video/webm', ext: 'webm' },
+];
+
+export const pickRecordFormat = (mode: RecordMode = 'audio'): { mime: string; ext: string } => {
   const ctor = typeof MediaRecorder !== 'undefined' ? MediaRecorder : null;
-  if (!ctor) return { mime: '', ext: 'webm' };
-  for (const c of RECORD_CANDIDATES) {
+  const fallback = { mime: '', ext: mode === 'video' ? 'mp4' : 'webm' };
+  if (!ctor) return fallback;
+  const list = mode === 'video' ? VIDEO_RECORD_CANDIDATES : RECORD_CANDIDATES;
+  for (const c of list) {
     if (ctor.isTypeSupported?.(c.mime)) return c;
   }
-  return { mime: '', ext: 'webm' };
+  return fallback;
 };
+
+/** Encoder bitrates. The browser default for AAC/Opus is ~128 kbps — fine for
+ *  voice, audibly soft on a guitar through an interface. 256 kbps AAC is
+ *  transparent for this material; 8 Mbps keeps 1080p30 crisp. */
+export const AUDIO_BITRATE = 256_000;
+export const VIDEO_BITRATE = 8_000_000;
+
+/** Encoded chunks are flushed to disk this often while recording. */
+export const CHUNK_MS = 1000;
 
 /** Remembered input device, scoped to the recorder. */
 export const MIC_PREF_KEY = 'stash:recorder:micDeviceId';
+
+/** Remembered camera, capture mode, input channel and backing-mix toggle. */
+export const CAMERA_PREF_KEY = 'stash:recorder:cameraDeviceId';
+export const MODE_PREF_KEY = 'stash:recorder:mode';
+export const CHANNEL_PREF_KEY = 'stash:recorder:inputChannel';
+export const BACKING_PREF_KEY = 'stash:recorder:includeBacking';
 
 /** Remembered input gain (linear multiplier), scoped to the recorder. */
 export const GAIN_PREF_KEY = 'stash:recorder:inputGain';

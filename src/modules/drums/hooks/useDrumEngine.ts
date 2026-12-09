@@ -9,6 +9,7 @@ import {
   type WorkerTicker,
 } from '../../../shared/audio/audioClock';
 import { useSharedAudioHold } from '../../../shared/audio/useSharedAudioHold';
+import { getBackingBus } from '../../../shared/audio/backingBus';
 import { patternLength, stepDuration, type DrumsState, type DrumVoice } from '../lib/model';
 import { createMixer, triggerStep, type ChokeState, type DrumMixer } from '../lib/mixer';
 import { hitVoice } from '../lib/mixer';
@@ -79,7 +80,9 @@ export const useDrumEngine = (state: DrumsState): DrumEngine => {
     if (!ctxRef.current) {
       const ctx = getSharedAudioContext();
       ctxRef.current = ctx;
-      mixerRef.current = createMixer(ctx, ctx.destination, stateRef.current);
+      // Via the shared backing bus (→ speakers) so the Recorder can mix the
+      // groove into a take — see `backingBus.ts`.
+      mixerRef.current = createMixer(ctx, getBackingBus(ctx), stateRef.current);
       chokeRef.current = { openHat: null };
       kitRef.current = null;
       syncKit();

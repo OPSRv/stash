@@ -374,6 +374,13 @@ export const MicIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 );
 
+export const VideoIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <rect x="3" y="6" width="13" height="12" rx="2" />
+    <path d="m16 10 5-3v10l-5-3" />
+  </svg>
+);
+
 export const StopCircleIcon = ({ size = 14, className }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
     <circle cx="12" cy="12" r="9" />

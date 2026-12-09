@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { AudioPlayer } from '../../../shared/ui/AudioPlayer';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { Input } from '../../../shared/ui/Input';
-import { FolderIcon, PencilIcon, StarIcon, TrashIcon } from '../../../shared/ui/icons';
+import {
+  FolderIcon,
+  PencilIcon,
+  PlayIcon,
+  StarIcon,
+  TrashIcon,
+  VideoIcon,
+} from '../../../shared/ui/icons';
+import { formatDuration } from '../../../shared/format/duration';
 import { shortDeviceLabel } from '../../../shared/util/deviceLabel';
 import { recorderStreamUrl } from '../api';
 import type { Recording } from '../recorder.constants';
@@ -15,6 +23,8 @@ type Props = {
   onToggleFavorite: () => void;
   onReveal: () => void;
   onDelete: () => void;
+  /** Open a camera take in the shared video player. */
+  onPlayVideo: () => void;
 };
 
 const formatWhen = (epochMs: number): string => {
@@ -34,6 +44,7 @@ export const RecordingRow = ({
   onToggleFavorite,
   onReveal,
   onDelete,
+  onPlayVideo,
 }: Props) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(rec.name);
@@ -43,7 +54,9 @@ export const RecordingRow = ({
   // Resolve the loopback stream URL through the shared media server, then hand
   // the ready `http://` URL to AudioPlayer's `url` loader (asset:// can't
   // stream sizeable audio; the media server can).
+  // Video takes play in the full player instead — no inline waveform decode.
   useEffect(() => {
+    if (rec.has_video) return;
     let alive = true;
     recorderStreamUrl(rec.file_path)
       .then((u) => {
@@ -53,7 +66,7 @@ export const RecordingRow = ({
     return () => {
       alive = false;
     };
-  }, [rec.file_path]);
+  }, [rec.file_path, rec.has_video]);
 
   useEffect(() => {
     if (editing) {
@@ -103,13 +116,22 @@ export const RecordingRow = ({
               <div className="truncate text-body t-primary" title={rec.name}>
                 {rec.name}
               </div>
-              <div className="truncate text-meta t-tertiary">
+              <div className="flex items-center gap-1 truncate text-meta t-tertiary">
+                {rec.has_video && <VideoIcon size={12} className="shrink-0" />}
                 {formatWhen(rec.created_at)}
+                {rec.has_video &&
+                  ` · ${formatDuration(rec.duration_ms, { unit: 'ms', includeHours: 'never' })}`}
                 {rec.device ? ` · ${shortDeviceLabel(rec.device)}` : ''}
               </div>
             </div>
           )}
         </div>
+
+        {rec.has_video && (
+          <IconButton onClick={onPlayVideo} title="Play video">
+            <PlayIcon size={13} />
+          </IconButton>
+        )}
 
         {/* Favorite stays visible — it conveys state, not just an action. */}
         <IconButton
@@ -135,7 +157,7 @@ export const RecordingRow = ({
         )}
       </div>
 
-      {url && (
+      {url && !rec.has_video && (
         <AudioPlayer
           src={url}
           loader="url"

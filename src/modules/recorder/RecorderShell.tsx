@@ -1,43 +1,67 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { emit, listen } from '@tauri-apps/api/event';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { RangeSlider } from '../../shared/ui/RangeSlider';
+import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Select } from '../../shared/ui/Select';
-import { MicIcon } from '../../shared/ui/icons';
+import { Toggle } from '../../shared/ui/Toggle';
+import { VideoPlayer } from '../../shared/ui/VideoPlayer';
+import { MicIcon, VideoIcon } from '../../shared/ui/icons';
 import { formatDuration } from '../../shared/format/duration';
 import { revealFile } from '../../shared/util/revealFile';
 import { GAIN_MAX, GAIN_MIN } from './recorder.constants';
 import {
   recorderDelete,
+  recorderFinish,
   recorderList,
   recorderRename,
-  recorderSave,
   recorderSetFavorite,
 } from './api';
 import { useRecorderEngine } from './hooks/useRecorderEngine';
+import { CameraPreview } from './components/CameraPreview';
 import { RecordingRow } from './components/RecordingRow';
-import type { Recording } from './recorder.constants';
+import type { InputChannel, Recording, RecordMode } from './recorder.constants';
 import './recorder.css';
 
 type RecorderRemote = {
   action?: 'start' | 'stop' | 'toggle' | null;
   /** Input gain multiplier (1.0 = unity) pushed from the assistant / CLI. */
   gain?: number | null;
+  mode?: RecordMode | null;
+  /** Mix the Metronome / Drums backing bus into the take. */
+  backing?: boolean | null;
+  channel?: InputChannel | null;
   /** Echoed back on `recorder:remote:ack`; re-emits reuse the same id. */
   ack_id?: number | null;
 };
 
 const formatClock = (ms: number) => formatDuration(ms, { unit: 'ms', includeHours: 'never' });
 
+/** Camera picker value that means "no camera — audio-only take". */
+const AUDIO_ONLY = '__audio_only';
+
+const CHANNEL_OPTIONS = [
+  { value: 'stereo', label: 'Stereo', title: 'Record both inputs as stereo' },
+  { value: 'left', label: 'In 1', title: 'Input 1 only, centred (guitar / mic in input 1)' },
+  { value: 'right', label: 'In 2', title: 'Input 2 only, centred' },
+] as const;
+
 type RecorderShellProps = {
   /** When true the shell is hosted inside another tab (Valeton editor) — it
    *  sizes to its host panel and skips global keyboard shortcuts. Mirrors the
    *  Metronome's `embedded` contract. */
   embedded?: boolean;
+  /** Where the live camera preview floats. The host passes an overlay layer
+   *  that stays visible across its views (pedal chain, drum machine), so the
+   *  framing is visible whatever you're playing along to. Falls back to the
+   *  top of the panel itself. */
+  previewHost?: HTMLElement | null;
 };
 
-export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
+export const RecorderShell = ({ embedded = false, previewHost = null }: RecorderShellProps) => {
   const engine = useRecorderEngine();
+  const [playing, setPlaying] = useState<Recording | null>(null);
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [pendingDelete, setPendingDelete] = useState<Recording | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -75,15 +99,15 @@ export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
   }, [refresh]);
 
   const stopAndSave = useCallback(async () => {
-    const take = await engine.stop();
-    if (!take) return;
     setSaveError(null);
     try {
-      const saved = await recorderSave({
-        bytes: take.bytes,
-        ext: take.ext,
+      const take = await engine.stop();
+      if (!take) return;
+      const saved = await recorderFinish({
+        takeId: take.takeId,
+        hasVideo: take.hasVideo,
         durationMs: take.durationMs,
-        name: `Take ${new Date().toLocaleString(undefined, {
+        name: `${take.hasVideo ? 'Video' : 'Take'} ${new Date().toLocaleString(undefined, {
           month: 'short',
           day: 'numeric',
           hour: '2-digit',
@@ -123,6 +147,13 @@ export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
       if (ackId === null || ackId !== lastAckRef.current) {
         lastAckRef.current = ackId;
         if (typeof p.gain === 'number') eng.setGain(p.gain);
+        if (!recording) {
+          if (p.mode === 'audio' || p.mode === 'video') eng.setMode(p.mode);
+          if (p.channel === 'stereo' || p.channel === 'left' || p.channel === 'right') {
+            eng.setChannel(p.channel);
+          }
+        }
+        if (typeof p.backing === 'boolean') eng.setBacking(p.backing);
         const wantStop = p.action === 'stop' || (p.action === 'toggle' && recording);
         const wantStart = p.action === 'start' || (p.action === 'toggle' && !recording);
         if (wantStop && recording) {
@@ -179,15 +210,74 @@ export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
   );
 
   const recording = engine.phase === 'recording';
+  const busy = recording || engine.phase === 'saving';
+  const video = engine.mode === 'video';
+
+  // Release the camera once its preview can't be seen (host tab switched
+  // away). An in-flight take keeps it — `closePreview` no-ops while recording.
+  const closePreviewRef = useRef(engine.closePreview);
+  closePreviewRef.current = engine.closePreview;
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = previewHost ?? rootRef.current;
+    if (!el || !engine.preview || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([entry]) => {
+      if (entry && !entry.isIntersecting) closePreviewRef.current();
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [previewHost, engine.preview]);
+
+  const cameraOptions = [
+    { value: AUDIO_ONLY, label: 'No camera (audio only)' },
+    ...engine.cameras,
+  ];
+  const pickCamera = (value: string) => {
+    if (value === AUDIO_ONLY) {
+      engine.setMode('audio');
+      return;
+    }
+    // With the preview up, `setCamera` re-opens on the new device itself.
+    const reopens = video && engine.preview !== null;
+    engine.setCamera(value);
+    if (reopens) return;
+    engine.setMode('video');
+    void engine.openPreview();
+  };
+
+  const preview = video && engine.preview && (
+    <CameraPreview
+      stream={engine.preview}
+      recording={recording}
+      clock={formatClock(engine.elapsedMs)}
+      onClose={() => engine.setMode('audio')}
+    />
+  );
 
   return (
-    <div className="recorder-face flex h-full w-full flex-col p-3" data-embedded={embedded}>
+    <div
+      ref={rootRef}
+      className="recorder-face flex h-full w-full flex-col p-3"
+      data-embedded={embedded}
+    >
+      {preview &&
+        (previewHost ? (
+          createPortal(<div className="recorder-cam-float">{preview}</div>, previewHost)
+        ) : (
+          <div className="mb-2 aspect-video shrink-0">{preview}</div>
+        ))}
       {/* List zone — sits on top so the transport controls anchor the bottom */}
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto">
         {recordings.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center">
-            <MicIcon size={20} className="t-tertiary" />
-            <p className="t-tertiary text-meta">No takes yet — hit Record to capture one.</p>
+            {video ? (
+              <VideoIcon size={20} className="t-tertiary" />
+            ) : (
+              <MicIcon size={20} className="t-tertiary" />
+            )}
+            <p className="t-tertiary text-meta">
+              No takes yet — hit Record to capture {video ? 'a video' : 'one'}.
+            </p>
           </div>
         ) : (
           <div className="flex flex-col gap-0.5">
@@ -199,6 +289,7 @@ export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
                 onRename={(name) => rename(rec.id, name)}
                 onToggleFavorite={() => toggleFavorite(rec)}
                 onReveal={() => void revealFile(rec.file_path)}
+                onPlayVideo={() => setPlaying(rec)}
                 onDelete={() => requestDelete(rec)}
               />
             ))}
@@ -224,8 +315,9 @@ export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
       <div className="recorder-transport shrink-0">
         {!recording && engine.phase === 'denied' && (
           <p className="t-secondary text-meta leading-relaxed mb-2">
-            Microphone blocked. Allow Stash in macOS System Settings → Privacy &amp; Security →
-            Microphone, then try again.
+            {video ? 'Camera or microphone' : 'Microphone'} blocked. Allow Stash in macOS System
+            Settings → Privacy &amp; Security → {video ? 'Camera and Microphone' : 'Microphone'},
+            then try again.
           </p>
         )}
         {!recording && engine.phase === 'error' && engine.error && (
@@ -236,50 +328,87 @@ export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
         )}
 
         <div className="grid grid-cols-3 items-center h-[25px]">
-          {/* Left: source picker (idle) / recording badge */}
-          <div className="justify-self-start">
-            {recording ? (
+          {/* Left: input + camera pickers (idle) / recording badge */}
+          <div className="justify-self-start flex items-center">
+            {busy ? (
               <div className="flex items-center gap-2 t-secondary text-meta uppercase tracking-wider">
                 <span className="recorder-rec-dot" aria-hidden />
-                Rec
+                {recording ? (video ? 'Rec · Video' : 'Rec') : 'Saving'}
               </div>
             ) : (
-              engine.devices.length > 0 && (
-                // Pointer-down unlocks real device labels on first explicit
-                // intent (see `ensureLabels`) — so the source can be chosen
-                // before recording, not only mid-take.
-                <span onPointerDownCapture={() => void engine.ensureLabels()}>
+              <>
+                {engine.devices.length > 0 && (
+                  // Pointer-down unlocks real device labels on first explicit
+                  // intent (see `ensureLabels`) — so the source can be chosen
+                  // before recording, not only mid-take.
+                  <span onPointerDownCapture={() => void engine.ensureLabels('audio')}>
+                    <Select
+                      label="Audio input"
+                      icon={<MicIcon size={16} />}
+                      value={engine.deviceId ?? engine.devices[0]?.value ?? ''}
+                      onChange={engine.setDevice}
+                      options={engine.devices}
+                      placement="auto"
+                      footer={
+                        // Every capture-source setting lives under the input
+                        // list, so the transport row stays uncluttered.
+                        <div className="flex flex-col gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="t-tertiary text-meta shrink-0 w-12">Gain</span>
+                            <RangeSlider
+                              label="Input gain"
+                              min={GAIN_MIN}
+                              max={GAIN_MAX}
+                              step={0.05}
+                              value={engine.gain}
+                              onChange={engine.setGain}
+                              className="flex-1"
+                              data-testid="recorder-gain"
+                            />
+                            <span className="t-secondary text-meta tabular-nums shrink-0 text-right w-9">
+                              {Math.round(engine.gain * 100)}%
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="t-tertiary text-meta shrink-0 w-12">Input</span>
+                            <SegmentedControl
+                              size="sm"
+                              ariaLabel="Input channel"
+                              className="[&_button]:whitespace-nowrap"
+                              options={CHANNEL_OPTIONS}
+                              value={engine.channel}
+                              onChange={engine.setChannel}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="t-secondary text-meta">Mix metronome &amp; drums</span>
+                            <Toggle
+                              checked={engine.backing}
+                              onChange={engine.setBacking}
+                              label="Mix metronome and drums into the take"
+                            />
+                          </div>
+                        </div>
+                      }
+                    />
+                  </span>
+                )}
+                <span onPointerDownCapture={() => void engine.ensureLabels('video')}>
                   <Select
-                    label="Input source"
-                    icon={<MicIcon size={16} />}
-                    value={engine.deviceId ?? engine.devices[0]?.value ?? ''}
-                    onChange={engine.setDevice}
-                    options={engine.devices}
-                    placement="auto"
-                    footer={
-                      // Input gain lives under the mic list — same popup the
-                      // input is chosen in, so all capture-source settings sit
-                      // together and the transport row stays uncluttered.
-                      <div className="flex items-center gap-2">
-                        <span className="t-tertiary text-meta shrink-0">Gain</span>
-                        <RangeSlider
-                          label="Input gain"
-                          min={GAIN_MIN}
-                          max={GAIN_MAX}
-                          step={0.05}
-                          value={engine.gain}
-                          onChange={engine.setGain}
-                          className="flex-1"
-                          data-testid="recorder-gain"
-                        />
-                        <span className="t-secondary text-meta tabular-nums shrink-0 text-right w-9">
-                          {Math.round(engine.gain * 100)}%
-                        </span>
-                      </div>
+                    label="Camera"
+                    icon={
+                      <VideoIcon
+                        size={16}
+                        className={video ? 'text-[var(--stash-accent)]' : undefined}
+                      />
                     }
+                    value={video ? (engine.cameraId ?? engine.cameras[0]?.value ?? AUDIO_ONLY) : AUDIO_ONLY}
+                    onChange={pickCamera}
+                    options={cameraOptions}
+                    placement="auto"
                   />
                 </span>
-              )
+              </>
             )}
           </div>
 
@@ -287,10 +416,11 @@ export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
           <button
             type="button"
             onClick={() => (recording ? void stopAndSave() : void engine.start())}
+            disabled={engine.phase === 'saving'}
             className={`recorder-record-btn ring-focus justify-self-center ${
               recording ? 'is-recording' : ''
             }`}
-            aria-label={recording ? 'Stop and save' : 'Record'}
+            aria-label={recording ? 'Stop and save' : video ? 'Record video' : 'Record'}
             data-testid={recording ? 'recorder-stop' : 'recorder-record'}
           >
             <span className="recorder-record-glyph" aria-hidden />
@@ -306,6 +436,8 @@ export const RecorderShell = ({ embedded = false }: RecorderShellProps) => {
           </div>
         </div>
       </div>
+
+      {playing && <VideoPlayer src={playing.file_path} onClose={() => setPlaying(null)} />}
 
       <ConfirmDialog
         open={pendingDelete !== null}

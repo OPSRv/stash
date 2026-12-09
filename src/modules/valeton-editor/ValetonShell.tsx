@@ -22,7 +22,8 @@ const DrumsShell = lazy(() => import('../drums').then((m) => ({ default: m.Drums
 // Cross-module import (deliberate trade-off): same arrangement as the
 // Metronome above — the Recorder is its own module (own SQLite store, audio
 // dir, agent surface under `src/modules/recorder/`) but has no tab; we host
-// its shell here in the tools bay. See CLAUDE.md "Modularity".
+// its shell here in the tools bay (audio + camera takes; the click / drums
+// reach it through `shared/audio/backingBus`). See CLAUDE.md "Modularity".
 import { RecorderShell } from '../recorder/RecorderShell';
 import { onDeviceDisconnected, onRx, usbPresent } from './api';
 import { EffectCard } from './components/EffectCard';
@@ -96,6 +97,7 @@ export const ValetonShell = () => {
   const [drumsMounted, setDrumsMounted] = useState(false);
   if (drumsView && !drumsMounted) setDrumsMounted(true);
   const openCard = useStore((s) => s.openCard);
+  const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
 
   const [showSettings, setShowSettings] = useState(false);
   const [showPatch, setShowPatch] = useState(false);
@@ -327,7 +329,7 @@ export const ValetonShell = () => {
         />
       </header>
 
-      <main className="scroll-area min-h-0 flex-1 space-y-4 py-4 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:overflow-hidden">
+      <main className="scroll-area relative min-h-0 flex-1 space-y-4 py-4 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:overflow-hidden">
         <section
           className={`flex min-h-0 flex-col gap-4 ${fullWidth ? 'lg:col-span-12' : 'lg:col-span-8'}`}
         >
@@ -346,35 +348,38 @@ export const ValetonShell = () => {
             <Suspense fallback={<CenterSpinner />}>
               <CircleShell />
             </Suspense>
-          ) : (
-            <>
-              {/* No ScrollArea here — the chain is a fixed 2×5 grid that never
-                  scrolls; wrapping it only reserved an asymmetric right gutter
-                  (scrollbar-gutter + pr-1) that pushed the cards out of line
-                  with the tools bay below. */}
-              <div className="shrink-0">
-                <SignalChain />
-              </div>
-              {/* Tools bay — metronome on the left, recorder slot on the
-                  right. Two equal halves so a record module can drop in
-                  beside the metronome. */}
-              <div className="flex min-h-[220px] flex-1 gap-4">
-                {/* No wrapper frame here — the PedalEnclosure is already a
-                    self-contained framed surface (metal body, rounded corners,
-                    shadow). A border/bg/scroll wrapper would double-frame it and
-                    reserve a scrollbar gutter on the right. */}
-                <section aria-label="Metronome" className="flex min-w-0 flex-1 basis-0">
-                  <MetronomeShell embedded />
-                </section>
-                <section
-                  aria-label="Recorder"
-                  className="ve-panel flex-1 basis-0 overflow-hidden rounded-[10px]"
-                >
-                  <RecorderShell embedded />
-                </section>
-              </div>
-            </>
-          )}
+          ) : null}
+          {/* Chain + tools bay stay mounted (hidden, not unmounted) behind the
+              other views, so a take keeps recording and the click keeps
+              ticking while you switch to the drum machine and back. */}
+          <div
+            hidden={fullWidth}
+            className={fullWidth ? undefined : 'flex min-h-0 flex-1 flex-col gap-4'}
+          >
+            {/* No ScrollArea here — the chain is a fixed 2×5 grid that never
+                scrolls; wrapping it only reserved an asymmetric right gutter
+                (scrollbar-gutter + pr-1) that pushed the cards out of line
+                with the tools bay below. */}
+            <div className="shrink-0">
+              <SignalChain />
+            </div>
+            {/* Tools bay — metronome on the left, recorder on the right. */}
+            <div className="flex min-h-[220px] flex-1 gap-4">
+              {/* No wrapper frame here — the PedalEnclosure is already a
+                  self-contained framed surface (metal body, rounded corners,
+                  shadow). A border/bg/scroll wrapper would double-frame it and
+                  reserve a scrollbar gutter on the right. */}
+              <section aria-label="Metronome" className="flex min-w-0 flex-1 basis-0">
+                <MetronomeShell embedded />
+              </section>
+              <section
+                aria-label="Recorder"
+                className="ve-panel flex-1 basis-0 overflow-hidden rounded-[10px]"
+              >
+                <RecorderShell embedded previewHost={previewHost} />
+              </section>
+            </div>
+          </div>
         </section>
         {!fullWidth && (
           <aside className="min-h-0 lg:col-span-4">
@@ -383,6 +388,10 @@ export const ValetonShell = () => {
             </div>
           </aside>
         )}
+        {/* Overlay layer for the recorder's floating camera preview — spans
+            every view (chain, drums, live, circle) so the framing stays in
+            sight. Click-through except for the preview itself. */}
+        <div ref={setPreviewHost} className="pointer-events-none absolute inset-0 z-20 !m-0" />
       </main>
 
       <footer className="panel-bar relative -mx-3 shrink-0 border-t border-white/10">
