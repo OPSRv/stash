@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::modules::recorder::repo::{RecorderRepo, RecordingRow};
 
@@ -59,6 +59,9 @@ pub struct Recording {
     pub favorite: bool,
     pub created_at: i64,
     pub has_video: bool,
+    /// One-off message about how the take was saved (e.g. FX mux fallback).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 fn to_recording(row: RecordingRow, audio_dir: &Path) -> Recording {
@@ -73,6 +76,7 @@ fn to_recording(row: RecordingRow, audio_dir: &Path) -> Recording {
         favorite: row.favorite,
         created_at: row.created_at,
         has_video: row.has_video,
+        note: None,
     }
 }
 
@@ -169,15 +173,29 @@ pub fn recorder_chunk(
     Ok(())
 }
 
-/// Close an open take, move it into place and index it.
+/// Extra info the frontend sends when the take was recorded through FX.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct FxFinish {
+    /// Wall-clock ms when the WebView recorder actually started (0 = no web capture).
+    pub web_start_ms: f64,
+    /// The web take carries backing audio (metronome / drums).
+    pub web_has_audio: bool,
+}
+
+/// Close an open take, move it into place and index it. With `fx`, the
+/// processed audio captured by the plugin host replaces the web audio: the
+/// two are lined up and muxed (see `fx::mux`).
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
-pub fn recorder_finish(
+pub async fn recorder_finish(
+    app: tauri::AppHandle,
     state: State<'_, RecorderState>,
     take_id: String,
     duration_ms: i64,
     name: Option<String>,
     device: Option<String>,
     has_video: bool,
+    fx: Option<FxFinish>,
 ) -> Result<Recording, String> {
     let take = state
         .pending
@@ -186,50 +204,106 @@ pub fn recorder_finish(
         .remove(&take_id)
         .ok_or_else(|| format!("take {take_id} is not open"))?;
     let part = part_path(&state.audio_dir, &take.file_name);
-    if take.bytes == 0 {
-        drop(take.file);
-        let _ = std::fs::remove_file(&part);
-        return Err("empty recording".into());
-    }
     take.file
         .sync_all()
         .map_err(|e| format!("flush take: {e}"))?;
     drop(take.file);
-    let abs = state.audio_dir.join(&take.file_name);
-    std::fs::rename(&part, &abs).map_err(|e| format!("finalize take: {e}"))?;
 
     let name = name
         .map(|n| n.trim().to_string())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| "Take".to_string());
+    let device = device.map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
 
-    let row = RecordingRow {
-        id: take_id,
-        name,
-        file_name: take.file_name,
-        ext: take.ext,
-        duration_ms: duration_ms.max(0),
-        size_bytes: take.bytes as i64,
-        device: device.map(|d| d.trim().to_string()).filter(|d| !d.is_empty()),
-        favorite: false,
-        created_at: now_ms(),
-        has_video,
+    let fx_take = match &fx {
+        Some(_) => match super::fx::commands::stop_recording(&app, &take_id).await {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::warn!("fx take lost: {e}");
+                None
+            }
+        },
+        None => None,
     };
-    {
-        let mut repo = state.repo.lock().map_err(|e| e.to_string())?;
+
+    let fx_lost = fx.is_some() && fx_take.is_none();
+    let (files, note) = if let (Some(fx), Some(fx_take)) = (fx, fx_take) {
+        let sync = app
+            .try_state::<super::fx::FxState>()
+            .and_then(|s| s.config.lock().ok().map(|c| c.sync_offset_ms))
+            .unwrap_or(0) as f64;
+        let offset = if fx.web_start_ms > 0.0 && fx_take.start_unix_ms > 0.0 {
+            fx_take.start_unix_ms - fx.web_start_ms + sync
+        } else {
+            sync
+        };
+        let dir = state.audio_dir.clone();
+        let (id, ext, bytes, web_audio) = (take_id.clone(), take.ext.clone(), take.bytes, fx.web_has_audio);
+        let part2 = part.clone();
+        let done = tauri::async_runtime::spawn_blocking(move || {
+            super::fx::mux::finalize(&dir, &id, &part2, &ext, bytes, has_video, web_audio, &fx_take.path, offset)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        (done.files, done.note)
+    } else {
+        if take.bytes == 0 {
+            let _ = std::fs::remove_file(&part);
+            return Err("empty recording".into());
+        }
+        let abs = state.audio_dir.join(&take.file_name);
+        std::fs::rename(&part, &abs).map_err(|e| format!("finalize take: {e}"))?;
+        let file = super::fx::mux::OutFile {
+            file_name: take.file_name.clone(),
+            ext: take.ext.clone(),
+            has_video,
+            name_suffix: None,
+        };
+        let note = fx_lost.then(|| {
+            "The plugin FX audio for this take was lost (the plugin host stopped); saved what the camera side captured.".to_string()
+        });
+        (vec![file], note)
+    };
+
+    let mut first: Option<Recording> = None;
+    let mut repo = state.repo.lock().map_err(|e| e.to_string())?;
+    for (i, f) in files.into_iter().enumerate() {
+        let abs = state.audio_dir.join(&f.file_name);
+        let size = std::fs::metadata(&abs).map(|m| m.len()).unwrap_or(0);
+        let row = RecordingRow {
+            id: if i == 0 { take_id.clone() } else { format!("{take_id}-{i}") },
+            name: format!("{name}{}", f.name_suffix.unwrap_or_default()),
+            file_name: f.file_name,
+            ext: f.ext,
+            duration_ms: duration_ms.max(0),
+            size_bytes: size as i64,
+            device: device.clone(),
+            favorite: false,
+            created_at: now_ms(),
+            has_video: f.has_video,
+        };
         if let Err(e) = repo.insert(&row) {
             // Don't leave an orphan file if the metadata write fails.
             let _ = std::fs::remove_file(&abs);
             return Err(e.to_string());
         }
+        if first.is_none() {
+            let mut rec = to_recording(row, &state.audio_dir);
+            rec.note = note.clone();
+            first = Some(rec);
+        }
     }
-    Ok(to_recording(row, &state.audio_dir))
+    first.ok_or_else(|| "empty recording".to_string())
 }
 
 /// Drop an open take (capture failed / was cancelled) and its partial file.
 /// Unknown ids are a no-op — the caller only wants the take gone.
 #[tauri::command]
-pub fn recorder_abort(state: State<'_, RecorderState>, take_id: String) -> Result<(), String> {
+pub async fn recorder_abort(
+    app: tauri::AppHandle,
+    state: State<'_, RecorderState>,
+    take_id: String,
+) -> Result<(), String> {
     let take = state
         .pending
         .lock()
@@ -238,6 +312,9 @@ pub fn recorder_abort(state: State<'_, RecorderState>, take_id: String) -> Resul
     if let Some(take) = take {
         drop(take.file);
         let _ = std::fs::remove_file(part_path(&state.audio_dir, &take.file_name));
+    }
+    if let Ok(Some(fx)) = super::fx::commands::stop_recording(&app, &take_id).await {
+        let _ = std::fs::remove_file(fx.path);
     }
     Ok(())
 }

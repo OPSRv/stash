@@ -3,7 +3,7 @@ import { getBackingBus } from '../../../shared/audio/backingBus';
 import { resumeSharedAudioContext } from '../../../shared/audio/sharedAudioContext';
 import { useSharedAudioHold } from '../../../shared/audio/useSharedAudioHold';
 import { shortDeviceLabel } from '../../../shared/util/deviceLabel';
-import { recorderAbort, recorderBegin, recorderChunk } from '../api';
+import { fxRecordStart, recorderAbort, recorderBegin, recorderChunk } from '../api';
 import {
   AUDIO_BITRATE,
   BACKING_PREF_KEY,
@@ -32,7 +32,13 @@ export type CapturedTake = {
   /** Human label of the input the take was captured on, when known. */
   device: string | null;
   hasVideo: boolean;
+  /** Present when the audio came from the plugin FX host. */
+  fx?: { web_start_ms: number; web_has_audio: boolean };
 };
+
+/** Plugin FX capture: the FX host owns the interface input, so the WebView
+ *  records only the camera and (optionally) the backing bus. */
+export type FxCapture = { active: boolean; device: string | null };
 
 export type DeviceOption = { value: string; label: string };
 
@@ -119,6 +125,14 @@ const roundTripLatency = (ctx: AudioContext, track: MediaStreamTrack | undefined
   return Math.min(0.5, Math.max(0, out + inp));
 };
 
+/** In FX mode the input never passes through WebAudio, so only the speaker
+ *  side matters: the player hears the backing `outputLatency` after it is
+ *  scheduled, and the FX host timestamps the guitar at the moment it arrives. */
+const outputLatency = (ctx: AudioContext): number =>
+  Math.min(0.5, Math.max(0, (ctx.outputLatency || 0) + (ctx.baseLatency || 0)));
+
+const wallClockMs = (): number => performance.timeOrigin + performance.now();
+
 const isPermissionError = (e: unknown): boolean => {
   const name = (e as DOMException | undefined)?.name;
   return name === 'NotAllowedError' || name === 'SecurityError';
@@ -175,6 +189,9 @@ export const useRecorderEngine = () => {
   const settingsRef = useRef({ mode, channel, backing, deviceId, cameraId });
   settingsRef.current = { mode, channel, backing, deviceId, cameraId };
   const deviceLabelRef = useRef<string | null>(null);
+  const fxRef = useRef<FxCapture>({ active: false, device: null });
+  // Per-take FX bookkeeping: set when the take is routed through the FX host.
+  const fxTakeRef = useRef<{ webStartMs: number; webHasAudio: boolean } | null>(null);
   const probedRef = useRef<Set<'audio' | 'video'>>(new Set());
 
   const refreshDevices = useCallback(async () => {
@@ -423,9 +440,95 @@ export const useRecorderEngine = () => {
     [teardown, abortTake],
   );
 
+  /** Route the next takes through the plugin FX host (or back to WebAudio). */
+  const setFx = useCallback((fx: FxCapture) => {
+    fxRef.current = fx;
+  }, []);
+
+  /** FX take: the FX host records the processed interface input; the WebView
+   *  only captures what the host can't — camera video and the backing bus. */
+  const startFx = useCallback(async () => {
+    const { mode: takeMode, backing: withBacking } = settingsRef.current;
+    let camera: MediaStream | null = null;
+    let tracks: MediaStreamTrack[] = [];
+    try {
+      if (takeMode === 'video') camera = await openCamera();
+      const ctx = resumeSharedAudioContext();
+      const cleanup: Array<() => void> = [];
+      cleanupRef.current = cleanup;
+      audioCtxRef.current = ctx;
+      if (withBacking) {
+        const bus = getBackingBus(ctx);
+        const delay = ctx.createDelay(1);
+        cleanup.push(() => delay.disconnect());
+        delay.delayTime.value = outputLatency(ctx);
+        const dest = ctx.createMediaStreamDestination();
+        cleanup.push(() => dest.disconnect());
+        bus.connect(delay);
+        cleanup.push(() => bus.disconnect(delay));
+        delay.connect(dest);
+        recordStreamRef.current = dest.stream;
+        tracks = dest.stream.getAudioTracks();
+      }
+      tracks = [...(camera?.getVideoTracks() ?? []), ...tracks];
+    } catch (e) {
+      return fail(e);
+    }
+    const webHasAudio = withBacking;
+    const fmt = tracks.length > 0 ? pickRecordFormat(takeMode) : { mime: '', ext: 'wav' };
+    try {
+      takeIdRef.current = await recorderBegin(fmt.ext);
+      await fxRecordStart(takeIdRef.current);
+    } catch (e) {
+      return fail(e);
+    }
+    const takeId = takeIdRef.current;
+    fxTakeRef.current = { webStartMs: 0, webHasAudio };
+    deviceLabelRef.current = fxRef.current.device;
+    writeChainRef.current = Promise.resolve();
+    writeErrorRef.current = null;
+    if (tracks.length > 0) {
+      try {
+        const opts: MediaRecorderOptions = { audioBitsPerSecond: AUDIO_BITRATE };
+        if (fmt.mime) opts.mimeType = fmt.mime;
+        if (takeMode === 'video') opts.videoBitsPerSecond = VIDEO_BITRATE;
+        const rec = new MediaRecorder(new MediaStream(tracks), opts);
+        rec.onstart = () => {
+          if (fxTakeRef.current) fxTakeRef.current.webStartMs = wallClockMs();
+        };
+        rec.ondataavailable = (e) => {
+          if (!e.data || e.data.size === 0) return;
+          const blob = e.data;
+          writeChainRef.current = writeChainRef.current
+            .then(() => blob.arrayBuffer())
+            .then((buf) => recorderChunk(takeId, new Uint8Array(buf)))
+            .catch((err) => {
+              writeErrorRef.current ??= err;
+            });
+        };
+        rec.start(CHUNK_MS);
+        recorderRef.current = rec;
+      } catch (e) {
+        return fail(e);
+      }
+    }
+    startedAtRef.current = performance.now();
+    setElapsedMs(0);
+    setLevel(0);
+    setPhase('recording');
+    // Level comes from the FX host's meter; only the clock ticks here.
+    const tick = () => {
+      setElapsedMs(performance.now() - startedAtRef.current);
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  }, [fail, openCamera]);
+
   const start = useCallback(async () => {
     if (phaseRef.current === 'recording' || phaseRef.current === 'saving') return;
     setError(null);
+    fxTakeRef.current = null;
+    if (fxRef.current.active) return startFx();
     const nav = globalThis.navigator;
     if (!nav?.mediaDevices?.getUserMedia) {
       setError('Audio input is unavailable in this environment.');
@@ -563,7 +666,7 @@ export const useRecorderEngine = () => {
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [fail, openCamera, refreshDevices]);
+  }, [fail, openCamera, refreshDevices, startFx]);
 
   /** Stops the recorder, waits for every chunk to hit disk and resolves the
    *  take (null if nothing was recorded). The caller indexes it via
@@ -571,6 +674,25 @@ export const useRecorderEngine = () => {
   const stop = useCallback(async (): Promise<CapturedTake | null> => {
     const rec = recorderRef.current;
     const takeId = takeIdRef.current;
+    const fxTake = fxTakeRef.current;
+    fxTakeRef.current = null;
+    if (fxTake && takeId && !rec && phaseRef.current === 'recording') {
+      // Pure FX take (audio only, no backing): nothing to drain on this side.
+      setPhase('saving');
+      stopMeter();
+      const durationMs = Math.max(0, Math.round(performance.now() - startedAtRef.current));
+      teardown();
+      setElapsedMs(0);
+      takeIdRef.current = null;
+      setPhase('idle');
+      return {
+        takeId,
+        durationMs,
+        device: deviceLabelRef.current,
+        hasVideo: false,
+        fx: { web_start_ms: 0, web_has_audio: false },
+      };
+    }
     if (!rec || rec.state === 'inactive' || !takeId) {
       teardown();
       abortTake();
@@ -601,7 +723,10 @@ export const useRecorderEngine = () => {
     }
     takeIdRef.current = null;
     setPhase('idle');
-    return { takeId, durationMs, device, hasVideo };
+    const fx = fxTake
+      ? { web_start_ms: fxTake.webStartMs, web_has_audio: fxTake.webHasAudio }
+      : undefined;
+    return { takeId, durationMs, device, hasVideo, fx };
   }, [teardown, abortTake]);
 
   const reset = useCallback(() => {
@@ -636,6 +761,7 @@ export const useRecorderEngine = () => {
     gain,
     setGain,
     ensureLabels,
+    setFx,
     start,
     stop,
     reset,

@@ -7,7 +7,8 @@ import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Select } from '../../shared/ui/Select';
 import { Toggle } from '../../shared/ui/Toggle';
 import { VideoPlayer } from '../../shared/ui/VideoPlayer';
-import { MicIcon, VideoIcon } from '../../shared/ui/icons';
+import { IconButton } from '../../shared/ui/IconButton';
+import { MicIcon, SlidersIcon, VideoIcon } from '../../shared/ui/icons';
 import { formatDuration } from '../../shared/format/duration';
 import { revealFile } from '../../shared/util/revealFile';
 import { GAIN_MAX, GAIN_MIN } from './recorder.constants';
@@ -21,6 +22,8 @@ import {
 import { useRecorderEngine } from './hooks/useRecorderEngine';
 import { CameraPreview } from './components/CameraPreview';
 import { RecordingRow } from './components/RecordingRow';
+import { FxPanel } from './fx/FxPanel';
+import { useFx, useFxMeter } from './fx/useFx';
 import type { InputChannel, Recording, RecordMode } from './recorder.constants';
 import './recorder.css';
 
@@ -61,6 +64,15 @@ type RecorderShellProps = {
 
 export const RecorderShell = ({ embedded = false, previewHost = null }: RecorderShellProps) => {
   const engine = useRecorderEngine();
+  const fx = useFx();
+  const [fxOpen, setFxOpen] = useState(false);
+  const [saveNote, setSaveNote] = useState<string | null>(null);
+  const fxInput = fx.status?.engine?.input ?? null;
+  // Takes follow the FX engine: on → the processed interface signal is
+  // recorded by the FX host, the WebView only adds camera + backing.
+  useEffect(() => {
+    engine.setFx({ active: fx.active, device: fxInput });
+  }, [engine.setFx, fx.active, fxInput]);
   const [playing, setPlaying] = useState<Recording | null>(null);
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [pendingDelete, setPendingDelete] = useState<Recording | null>(null);
@@ -100,6 +112,7 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
 
   const stopAndSave = useCallback(async () => {
     setSaveError(null);
+    setSaveNote(null);
     try {
       const take = await engine.stop();
       if (!take) return;
@@ -114,7 +127,9 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
           minute: '2-digit',
         })}`,
         device: take.device ?? undefined,
+        fx: take.fx,
       });
+      if (saved.note) setSaveNote(saved.note);
       setRecordings((prev) => [saved, ...prev]);
       setJustAddedId(saved.id);
       window.setTimeout(() => {
@@ -212,6 +227,9 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
   const recording = engine.phase === 'recording';
   const busy = recording || engine.phase === 'saving';
   const video = engine.mode === 'video';
+  // While recording through FX, the divider meter follows the processed signal.
+  const fxLevel = useFxMeter(fx.active && recording, 'out');
+  const level = fx.active ? fxLevel : engine.level;
 
   // Release the camera once its preview can't be seen (host tab switched
   // away). An in-flight take keeps it — `closePreview` no-ops while recording.
@@ -307,7 +325,7 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
       >
         <span
           className="recorder-meter-fill"
-          style={{ width: recording ? `${Math.round(engine.level * 100)}%` : '0%' }}
+          style={{ width: recording ? `${Math.round(Math.min(1, level) * 100)}%` : '0%' }}
         />
       </div>
 
@@ -326,6 +344,7 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
         {saveError && (
           <p className="t-secondary text-meta leading-relaxed mb-2">Couldn't save: {saveError}</p>
         )}
+        {saveNote && <p className="t-secondary text-meta leading-relaxed mb-2">{saveNote}</p>}
 
         <div className="grid grid-cols-3 items-center h-[25px]">
           {/* Left: input + camera pickers (idle) / recording badge */}
@@ -333,11 +352,11 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
             {busy ? (
               <div className="flex items-center gap-2 t-secondary text-meta uppercase tracking-wider">
                 <span className="recorder-rec-dot" aria-hidden />
-                {recording ? (video ? 'Rec · Video' : 'Rec') : 'Saving'}
+                {recording ? `Rec${video ? ' · Video' : ''}${fx.active ? ' · FX' : ''}` : 'Saving'}
               </div>
             ) : (
               <>
-                {engine.devices.length > 0 && (
+                {!fx.active && engine.devices.length > 0 && (
                   // Pointer-down unlocks real device labels on first explicit
                   // intent (see `ensureLabels`) — so the source can be chosen
                   // before recording, not only mid-take.
@@ -408,6 +427,13 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
                     placement="auto"
                   />
                 </span>
+                <IconButton
+                  title={fx.active ? `Plugin FX on · ${fxInput ?? 'interface'}` : 'Plugin FX (VST3 / AU)'}
+                  active={fx.active}
+                  onClick={() => setFxOpen(true)}
+                >
+                  <SlidersIcon size={16} className={fx.active ? 'text-[var(--stash-accent)]' : undefined} />
+                </IconButton>
               </>
             )}
           </div>
@@ -436,6 +462,11 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
           </div>
         </div>
       </div>
+
+      {createPortal(
+        <FxPanel open={fxOpen} onClose={() => setFxOpen(false)} fx={fx} recording={busy} />,
+        document.body,
+      )}
 
       {playing && <VideoPlayer src={playing.file_path} onClose={() => setPlaying(null)} />}
 

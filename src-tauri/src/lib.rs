@@ -211,6 +211,12 @@ use modules::recorder::commands::{
     recorder_rename, recorder_set_favorite,
     RecorderState,
 };
+use modules::recorder::fx::commands::{
+    recorder_fx_add, recorder_fx_bypass, recorder_fx_devices, recorder_fx_enable,
+    recorder_fx_install, recorder_fx_move, recorder_fx_open_editor, recorder_fx_params,
+    recorder_fx_plugins, recorder_fx_record_start, recorder_fx_remove, recorder_fx_set_config,
+    recorder_fx_set_param, recorder_fx_status,
+};
 use modules::recorder::repo::RecorderRepo;
 use modules::valeton::commands::{
     valeton_connect_ble, valeton_connect_usb, valeton_disconnect, valeton_generate_preset,
@@ -771,6 +777,20 @@ pub fn run() {
             recorder_rename,
             recorder_set_favorite,
             recorder_delete,
+            recorder_fx_status,
+            recorder_fx_install,
+            recorder_fx_plugins,
+            recorder_fx_devices,
+            recorder_fx_enable,
+            recorder_fx_set_config,
+            recorder_fx_add,
+            recorder_fx_remove,
+            recorder_fx_move,
+            recorder_fx_bypass,
+            recorder_fx_open_editor,
+            recorder_fx_params,
+            recorder_fx_set_param,
+            recorder_fx_record_start,
             valeton_connect_usb,
             valeton_connect_ble,
             valeton_send,
@@ -1073,6 +1093,9 @@ pub fn run() {
                 }
                 Err(e) => tracing::error!("recorder repo init failed: {e}"),
             }
+            // Plugin FX: the VST3/AU host sidecar lives under `fxhost/` and is
+            // only spawned when the user turns FX on.
+            app.manage(modules::recorder::fx::FxState::new(data_dir.join("fxhost")));
 
             // Valeton GP-5 editor — USB-MIDI / BLE transport bridge state.
             app.manage(ValetonState::new());

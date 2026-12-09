@@ -285,14 +285,339 @@ impl Tool for RecordControl {
     }
 }
 
+// -------------------- /fx + fx_chain (plugin FX) --------------------
+//
+// FX runs in the backend (plugin host sidecar), so unlike `/record` these
+// act directly on `FxState` and work even while the popup is closed.
+
+use crate::modules::recorder::fx::commands as fx;
+use crate::modules::recorder::fx::{FxSlot, FxState};
+use tauri::Manager;
+
+/// Find a chain slot by 1-based position or (case-insensitive) name fragment.
+fn find_slot<'a>(chain: &'a [FxSlot], query: &str) -> Result<&'a FxSlot, String> {
+    let q = query.trim().to_lowercase();
+    if let Ok(n) = q.parse::<usize>() {
+        return chain
+            .get(n.wrapping_sub(1))
+            .ok_or_else(|| format!("there is no plugin #{n} in the chain"));
+    }
+    chain
+        .iter()
+        .find(|s| s.name.to_lowercase() == q)
+        .or_else(|| chain.iter().find(|s| s.name.to_lowercase().contains(&q)))
+        .ok_or_else(|| format!("no plugin matching \"{query}\" in the chain"))
+}
+
+/// Best match for `query` among scanned plugins: exact name, then
+/// "vendor name" containing every word of the query.
+fn find_plugin(list: &[Value], query: &str) -> Option<fx::PluginRef> {
+    let q = query.trim().to_lowercase();
+    let label = |v: &Value| {
+        format!(
+            "{} {}",
+            v.get("vendor").and_then(Value::as_str).unwrap_or(""),
+            v.get("name").and_then(Value::as_str).unwrap_or("")
+        )
+        .to_lowercase()
+    };
+    let words: Vec<&str> = q.split_whitespace().collect();
+    list.iter()
+        .find(|v| v.get("name").and_then(Value::as_str).map(str::to_lowercase).as_deref() == Some(q.as_str()))
+        .or_else(|| list.iter().find(|v| { let l = label(v); words.iter().all(|w| l.contains(w)) }))
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+}
+
+fn describe(s: &fx::FxStatus) -> String {
+    let mut out = format!(
+        "FX engine: {}{}",
+        if s.engine.is_some() { "on" } else { "off" },
+        if s.installed { "" } else { " (plugin host not installed)" }
+    );
+    if let Some(e) = &s.engine {
+        out.push_str(&format!(
+            " · {} → {} · {} Hz / {} frames",
+            e.get("input").and_then(Value::as_str).unwrap_or("?"),
+            e.get("output").and_then(Value::as_str).unwrap_or("?"),
+            e.get("sample_rate").and_then(Value::as_u64).unwrap_or(0),
+            e.get("buffer").and_then(Value::as_u64).unwrap_or(0),
+        ));
+    }
+    out.push_str(&format!(
+        "\nMonitor: {} · sync offset {} ms",
+        if s.config.monitor { "on" } else { "off" },
+        s.config.sync_offset_ms
+    ));
+    if s.config.chain.is_empty() {
+        out.push_str("\nChain: empty");
+    } else {
+        out.push_str("\nChain:");
+        for (i, slot) in s.config.chain.iter().enumerate() {
+            out.push_str(&format!(
+                "\n{}. {}{}{}",
+                i + 1,
+                slot.name,
+                if slot.bypass { " (bypassed)" } else { "" },
+                s.slot_errors.get(&slot.key).map(|e| format!(" ⚠️ {e}")).unwrap_or_default()
+            ));
+        }
+    }
+    out
+}
+
+/// Shared by `/fx` and `fx_chain`. Returns a human-readable result.
+async fn fx_action(app: &tauri::AppHandle, action: &str, plugin: Option<&str>, args: &Value) -> Result<String, String> {
+    let named = plugin.filter(|p| !p.trim().is_empty());
+    let need = || named.ok_or_else(|| format!("`{action}` needs a plugin name"));
+    let chain = || app.state::<FxState>().config.lock().map(|c| c.chain.clone()).unwrap_or_default();
+    let status = match action {
+        "status" => fx::status(app),
+        "on" => fx::enable(app, true).await?,
+        "off" => fx::enable(app, false).await?,
+        "plugins" => {
+            let rescan = args.get("rescan").and_then(Value::as_bool).unwrap_or(false);
+            let list = fx::list_plugins(app, rescan).await?;
+            let q = plugin.unwrap_or("").to_lowercase();
+            let names: Vec<String> = list
+                .iter()
+                .map(|v| {
+                    format!(
+                        "{} — {} ({})",
+                        v.get("name").and_then(Value::as_str).unwrap_or("?"),
+                        v.get("vendor").and_then(Value::as_str).unwrap_or(""),
+                        v.get("format").and_then(Value::as_str).unwrap_or("").to_uppercase()
+                    )
+                })
+                .filter(|l| l.to_lowercase().contains(&q))
+                .take(60)
+                .collect();
+            return Ok(if names.is_empty() {
+                "No matching effect plugins found.".into()
+            } else {
+                format!("{} plugin(s):\n{}", names.len(), names.join("\n"))
+            });
+        }
+        "add" => {
+            let q = need()?;
+            let mut list = fx::list_plugins(app, false).await?;
+            let mut found = find_plugin(&list, q);
+            if found.is_none() {
+                list = fx::list_plugins(app, true).await?;
+                found = find_plugin(&list, q);
+            }
+            let p = found.ok_or_else(|| format!("no installed effect plugin matches \"{q}\""))?;
+            let s = fx::add_plugin(app, p).await?;
+            if let Some(pos) = args.get("position").and_then(Value::as_u64) {
+                let key = s.config.chain.last().map(|x| x.key.clone()).unwrap_or_default();
+                fx::edit_chain(app, |c| {
+                    let from = c.iter().position(|x| x.key == key).ok_or("lost the new plugin")?;
+                    let slot = c.remove(from);
+                    c.insert((pos as usize).saturating_sub(1).min(c.len()), slot);
+                    Ok(())
+                })
+                .await?
+            } else {
+                s
+            }
+        }
+        "remove" => {
+            let key = find_slot(&chain(), need()?)?.key.clone();
+            fx::edit_chain(app, |c| {
+                c.retain(|s| s.key != key);
+                Ok(())
+            })
+            .await?
+        }
+        "move" => {
+            let key = find_slot(&chain(), need()?)?.key.clone();
+            let pos = args.get("position").and_then(Value::as_u64).ok_or("`move` needs a `position` (1-based)")?;
+            fx::edit_chain(app, |c| {
+                let from = c.iter().position(|s| s.key == key).ok_or("no such plugin")?;
+                let slot = c.remove(from);
+                c.insert((pos as usize).saturating_sub(1).min(c.len()), slot);
+                Ok(())
+            })
+            .await?
+        }
+        "bypass" => {
+            let slot = find_slot(&chain(), need()?)?.clone();
+            let on = args.get("on").and_then(Value::as_bool).unwrap_or(!slot.bypass);
+            fx::set_bypass(app, &slot.key, on).await?
+        }
+        "open" => {
+            let key = find_slot(&chain(), need()?)?.key.clone();
+            let st = app.state::<FxState>();
+            if !st.host_running() {
+                return Err("turn FX on first".into());
+            }
+            st.call(app, json!({ "cmd": "open_editor", "key": key })).await?;
+            return Ok("Opened the plugin window.".into());
+        }
+        "configure" => {
+            let patch: fx::FxPatch = serde_json::from_value(json!({
+                "input": args.get("input"),
+                "output": args.get("output"),
+                "channel": args.get("channel"),
+                "buffer": args.get("buffer"),
+                "monitor": args.get("monitor"),
+                "monitor_gain": args.get("monitor_gain"),
+                "input_gain": args.get("input_gain"),
+                "sync_offset_ms": args.get("sync_offset_ms"),
+            }))
+            .map_err(|e| format!("bad settings: {e}"))?;
+            fx::set_config(app, patch).await?
+        }
+        "devices" => {
+            let st = app.state::<FxState>();
+            let d = st.call(app, json!({ "cmd": "devices" })).await?;
+            let names = |k: &str| {
+                d.get(k)
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|x| x.get("name").and_then(Value::as_str)).collect::<Vec<_>>().join(", "))
+                    .unwrap_or_default()
+            };
+            return Ok(format!("Inputs: {}\nOutputs: {}", names("inputs"), names("outputs")));
+        }
+        other => return Err(format!("unknown FX action `{other}`")),
+    };
+    Ok(describe(&status))
+}
+
+pub struct FxCmd;
+
+#[async_trait]
+impl CommandHandler for FxCmd {
+    fn name(&self) -> &'static str {
+        "fx"
+    }
+    fn description(&self) -> &'static str {
+        "Plugin FX (VST3 / AU) for the recorder: on/off, chain, bypass, plugin windows."
+    }
+    fn usage(&self) -> &'static str {
+        "/fx [status|on|off|plugins [filter]|add <plugin>|remove <n|name>|bypass <n|name> [on|off]|open <n|name>|monitor <on|off>|sync <ms>|devices]"
+    }
+    async fn handle(&self, ctx: Ctx, args: &str) -> Reply {
+        let mut toks = args.split_whitespace();
+        let action = toks.next().unwrap_or("status").to_ascii_lowercase();
+        let rest: Vec<&str> = toks.collect();
+        let mut extra = json!({});
+        let mut plugin = rest.join(" ");
+        let action = match action.as_str() {
+            "bypass" => {
+                if let Some(last) = rest.last().map(|s| s.to_ascii_lowercase()) {
+                    if last == "on" || last == "off" {
+                        extra["on"] = json!(last == "on");
+                        plugin = rest[..rest.len() - 1].join(" ");
+                    }
+                }
+                "bypass".to_string()
+            }
+            "monitor" => {
+                extra["monitor"] = json!(!matches!(rest.first().copied(), Some("off") | Some("0")));
+                "configure".to_string()
+            }
+            "sync" => {
+                let Some(ms) = rest.first().and_then(|v| v.parse::<i64>().ok()) else {
+                    return Reply::text(format!("⚠️ `sync` needs milliseconds\nUsage: {}", self.usage()));
+                };
+                extra["sync_offset_ms"] = json!(ms);
+                "configure".to_string()
+            }
+            "rescan" => {
+                extra["rescan"] = json!(true);
+                "plugins".to_string()
+            }
+            other => other.to_string(),
+        };
+        let plugin = (!plugin.is_empty()).then_some(plugin);
+        match fx_action(&ctx.app, &action, plugin.as_deref(), &extra).await {
+            Ok(text) => fx_card(text),
+            Err(e) => Reply::text(format!("⚠️ {e}\nUsage: {}", self.usage())),
+        }
+    }
+}
+
+fn fx_card(text: String) -> Reply {
+    let b = |text: &str, args: &str| InlineButton::new(text, format!("refresh:fx:{args}"));
+    Reply {
+        text,
+        keyboard: Some(InlineKeyboard {
+            rows: vec![vec![b("🎛 FX on", "on"), b("⏹ FX off", "off"), b("ℹ️ Status", "status")]],
+        }),
+        ..Default::default()
+    }
+}
+
+pub struct FxChain;
+
+#[async_trait]
+impl Tool for FxChain {
+    fn name(&self) -> &'static str {
+        "fx_chain"
+    }
+    fn description(&self) -> &'static str {
+        "Manage the recorder's plugin FX (VST3 and Audio Unit effects hosted in a \
+         separate low-latency engine; takes recorded while it is on use the \
+         processed sound). Actions: `status`; `on` / `off` (start / stop the \
+         engine on the chosen audio interface); `plugins` (list installed \
+         effects, optional `plugin` filter, `rescan:true` to rescan disks); \
+         `add` (`plugin` = name, optional 1-based `position`); `remove`, \
+         `bypass` (`on` true/false, omitted = toggle), `move` (`position`), \
+         `open` (show the plugin's own window) — these take `plugin` as a name \
+         fragment or 1-based chain position; `devices` (list audio interfaces); \
+         `configure` with any of `input`/`output` (device names), `channel` \
+         (stereo|left|right = interface input 1/2), `buffer` (frames, lower = \
+         less latency), `monitor` (hear the processed signal), `monitor_gain`, \
+         `input_gain` (linear, 1 = unity), `sync_offset_ms` (nudge FX audio \
+         against video; positive delays the audio). Start the take itself with \
+         `record_control`."
+    }
+    fn schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["status", "on", "off", "plugins", "add", "remove", "move", "bypass", "open", "configure", "devices"]
+                },
+                "plugin": { "type": "string", "description": "Plugin name fragment or 1-based chain position." },
+                "position": { "type": "integer", "minimum": 1 },
+                "on": { "type": "boolean" },
+                "rescan": { "type": "boolean" },
+                "input": { "type": "string" },
+                "output": { "type": "string" },
+                "channel": { "type": "string", "enum": ["stereo", "left", "right"] },
+                "buffer": { "type": "integer", "minimum": 16, "maximum": 4096 },
+                "monitor": { "type": "boolean" },
+                "monitor_gain": { "type": "number", "minimum": 0, "maximum": 2 },
+                "input_gain": { "type": "number", "minimum": 0, "maximum": 4 },
+                "sync_offset_ms": { "type": "integer", "minimum": -2000, "maximum": 2000 }
+            },
+            "required": ["action"],
+            "additionalProperties": false
+        })
+    }
+    async fn invoke(&self, ctx: &ToolCtx, args: Value) -> Result<Value, String> {
+        let app = ctx.app.as_ref().ok_or("app handle unavailable")?;
+        let action = args.get("action").and_then(Value::as_str).ok_or("missing `action`")?;
+        let plugin = args
+            .get("plugin")
+            .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())));
+        let text = fx_action(app, action, plugin.as_deref(), &args).await?;
+        Ok(json!({ "result": text }))
+    }
+}
+
 /// Register this module's slash commands.
 pub fn register_commands(tg: &Arc<TelegramState>, _app: &tauri::AppHandle) {
     tg.register_command(RecordCmd);
+    tg.register_command(FxCmd);
 }
 
 /// Register this module's LLM tools.
 pub fn register_tools(tools: &mut ToolRegistry, _app: &tauri::AppHandle) {
     tools.register(RecordControl);
+    tools.register(FxChain);
 }
 
 #[cfg(test)]
@@ -317,5 +642,40 @@ mod tests {
     fn record_keyboard_fits() {
         let rec = record_card("x".into()).keyboard.unwrap();
         assert_fits(&rec);
+        assert_fits(&fx_card("x".into()).keyboard.unwrap());
+    }
+
+    fn slot(key: &str, name: &str) -> FxSlot {
+        FxSlot {
+            key: key.into(),
+            format: "vst3".into(),
+            path: String::new(),
+            uid: "U".into(),
+            name: name.into(),
+            vendor: String::new(),
+            state: None,
+            bypass: false,
+        }
+    }
+
+    #[test]
+    fn finds_slots_by_position_or_name() {
+        let chain = vec![slot("a", "Tube Screamer"), slot("b", "Reverb"), slot("c", "Reverb Plate")];
+        assert_eq!(find_slot(&chain, "2").unwrap().key, "b");
+        assert_eq!(find_slot(&chain, "reverb").unwrap().key, "b", "exact name wins");
+        assert_eq!(find_slot(&chain, "plate").unwrap().key, "c");
+        assert!(find_slot(&chain, "0").is_err());
+        assert!(find_slot(&chain, "delay").is_err());
+    }
+
+    #[test]
+    fn finds_plugins_by_words() {
+        let list = vec![
+            json!({"format":"vst3","uid":"1","name":"ValhallaRoom","vendor":"Valhalla DSP"}),
+            json!({"format":"au","uid":"2","name":"AUDelay","vendor":"Apple"}),
+        ];
+        assert_eq!(find_plugin(&list, "auDelay").unwrap().uid, "2");
+        assert_eq!(find_plugin(&list, "valhalla room").unwrap().uid, "1");
+        assert!(find_plugin(&list, "fuzz").is_none());
     }
 }

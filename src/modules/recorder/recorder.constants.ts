@@ -13,6 +13,8 @@ export type Recording = {
   created_at: number;
   /** Camera take (video + audio) rather than audio-only. */
   has_video: boolean;
+  /** One-off note about how the take was saved (FX mux fallback). */
+  note?: string;
 };
 
 export type RecordMode = 'audio' | 'video';

@@ -210,3 +210,91 @@
     transition: none;
   }
 }
+
+/* ---- Plugin FX drawer ---- */
+
+.fx-grid {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.fx-meter {
+  position: relative;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+
+.fx-meter-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 9999px;
+  background: rgb(var(--stash-accent-rgb));
+  transition: width 50ms linear;
+}
+
+.fx-meter-fill[data-clip] {
+  background: var(--color-danger-fg);
+}
+
+.fx-slot {
+  border-radius: var(--r-lg);
+}
+
+.fx-slot:hover,
+.fx-slot:focus-within {
+  background: var(--bg-hover);
+}
+
+.fx-slot[data-bypassed] .t-primary {
+  opacity: 0.5;
+}
+
+.fx-browser {
+  max-height: 180px;
+}
+
+.fx-browser-row {
+  border-radius: var(--r-md);
+}
+
+.fx-browser-row:hover {
+  background: var(--bg-hover);
+}
+
+.fx-error {
+  border-radius: var(--r-lg);
+  color: var(--color-danger-fg);
+  background: var(--color-danger-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-meter-fill {
+    transition: none;
+  }
+}
+
+/* Hover-reveal actions take no width until shown, so names keep the room.
+   Still focusable (not display:none) — keyboard focus expands them. */
+.fx-slot-actions {
+  max-width: 0;
+  overflow: hidden;
+  transition:
+    max-width var(--duration-base) var(--easing-standard),
+    opacity var(--duration-base) var(--easing-standard);
+}
+
+.fx-slot:hover .fx-slot-actions,
+.fx-slot-actions:focus-within {
+  max-width: 96px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-slot-actions {
+    transition: none;
+  }
+}

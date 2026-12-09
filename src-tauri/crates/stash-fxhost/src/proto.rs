@@ -37,7 +37,7 @@ pub struct SlotSpec {
     /// VST3: bundle path. AU: unused.
     #[serde(default)]
     pub path: String,
-    /// VST3: class id (32 hex chars). AU: `type:subtype:manufacturer` (4CCs).
+    /// VST3: class id (32 hex chars). AU: `TYPE-SUBTYPE-MANUF` (4CCs as hex).
     pub uid: String,
     #[serde(default)]
     pub name: String,

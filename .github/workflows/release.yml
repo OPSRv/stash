@@ -103,6 +103,12 @@ jobs:
           mkdir -p target/aarch64-apple-darwin/release/deps
           cargo build -p stash-diarize --release --target aarch64-apple-darwin
 
+      # `stash-fxhost` hosts VST3 / AU plugins for the recorder out of
+      # process, so a crashing plugin can never take the app down.
+      - name: Build plugin host sidecar
+        working-directory: src-tauri
+        run: cargo build -p stash-fxhost --release --target aarch64-apple-darwin
+
       - name: Stage release artifacts
         id: stage
         run: |
@@ -159,6 +165,8 @@ jobs:
           # both expect the slim ~1 MB binary.
           cp "$SIDECAR_DIR/stash-diarize" release-assets/stash-diarize
           strip release-assets/stash-diarize || true
+          cp "$SIDECAR_DIR/stash-fxhost" release-assets/stash-fxhost
+          strip release-assets/stash-fxhost || true
           # The dylibs sherpa-rs already extracted. Glob across the
           # cache so a sherpa-rs version bump doesn't break the path.
           # `lib/` is the canonical subdir inside each extracted archive.
@@ -200,6 +208,7 @@ jobs:
             release-assets/Stash_arm64.app.tar.gz.sig
             release-assets/latest.json
             release-assets/stash-diarize
+            release-assets/stash-fxhost
             release-assets/libsherpa-onnx-c-api.dylib
             release-assets/libonnxruntime.1.17.1.dylib
         env:
