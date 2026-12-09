@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/stash-cli", "crates/stash-diarize"]
+members = [".", "crates/stash-cli", "crates/stash-diarize", "crates/stash-fxhost"]
 resolver = "2"
 
 # Workspace-wide clippy posture. Correctness, suspicious, and perf lints
