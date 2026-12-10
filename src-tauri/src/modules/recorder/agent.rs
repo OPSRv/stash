@@ -32,6 +32,39 @@ pub struct RecorderRemote {
     /// Which interface input feeds the take: `"stereo"`, `"left"` (input 1,
     /// centred) or `"right"` (input 2, centred).
     pub channel: Option<String>,
+    /// Count-in before a started take, in bars (0–4; 0 = none).
+    pub count_in: Option<u8>,
+    /// Cut the silent head/tail when the started take is saved.
+    pub auto_trim: Option<bool>,
+}
+
+/// Options that ride along with `start`: `count_in <0-4>` (alias `count`)
+/// and `auto_trim <on|off>` (alias `autotrim`).
+fn parse_start_opts(rest: &[&str]) -> Result<(Option<u8>, Option<bool>), String> {
+    let (mut count_in, mut auto_trim) = (None, None);
+    let mut it = rest.iter();
+    while let Some(key) = it.next() {
+        let val = it.next().map(|v| v.to_ascii_lowercase());
+        match key.to_ascii_lowercase().as_str() {
+            "count_in" | "count" | "countin" => {
+                count_in = Some(
+                    val.as_deref()
+                        .and_then(|v| v.parse::<u8>().ok())
+                        .filter(|n| *n <= 4)
+                        .ok_or("count_in must be 0–4 bars")?,
+                )
+            }
+            "auto_trim" | "autotrim" => {
+                auto_trim = Some(match val.as_deref() {
+                    Some("on" | "true" | "1") => true,
+                    Some("off" | "false" | "0") => false,
+                    _ => return Err("auto_trim must be `on` or `off`".into()),
+                })
+            }
+            other => return Err(format!("unknown option `{other}`")),
+        }
+    }
+    Ok((count_in, auto_trim))
 }
 
 /// Parse the recorder settings words shared by `/record` and the tool:
@@ -78,7 +111,7 @@ impl CommandHandler for RecordCmd {
         "Керувати рекордером у Valeton. Приклади: `start`, `stop`, `toggle`, `gain 1.5`."
     }
     fn usage(&self) -> &'static str {
-        "/record [start|stop|toggle|video|audio|gain <0..2>|mode <audio|video>|backing <on|off>|channel <stereo|1|2>]"
+        "/record [start|stop|toggle|video|audio [count_in <0-4>] [auto_trim <on|off>]|gain <0..2>|mode <audio|video>|backing <on|off>|channel <stereo|1|2>]"
     }
     async fn handle(&self, ctx: Ctx, args: &str) -> Reply {
         let mut toks = args.split_whitespace();
@@ -156,9 +189,16 @@ impl CommandHandler for RecordCmd {
         // so its `recorder:remote` listener is attached before we emit.
         reveal_tab(&ctx.app, "valeton-editor");
         let action = if mode.is_some() { "start".to_string() } else { action };
+        let rest: Vec<&str> = toks.collect();
+        let (count_in, auto_trim) = match parse_start_opts(&rest) {
+            Ok(o) => o,
+            Err(e) => return Reply::text(format!("⚠️ {e}\nUsage: {}", self.usage())),
+        };
         let payload = RecorderRemote {
             action: Some(action.clone()),
             mode,
+            count_in,
+            auto_trim,
             ..Default::default()
         };
         // The shell acks with the phase it ended up in, so a toggle reports
@@ -227,7 +267,24 @@ impl Tool for RecordControl {
          `gain` sets the input level as a linear multiplier (1.0 = unity, range \
          0..2), live and persisted. Settings persist for later takes. Start the \
          metronome or drums with their own tools. Capture runs on the user's \
-         machine — it only takes effect while the app window is open."
+         machine — it only takes effect while the app window is open. \
+         Editing saved takes (works with the window closed): \
+         `action:\"set_av_offset\"` with `offset_ms` sets a video take's TOTAL \
+         audio/video sync offset (lossless; positive delays the audio when the \
+         sound comes before the picture, negative delays the video; range \
+         ±2000 ms; 0 undoes it). `action:\"trim\"` with `start_ms` / `end_ms` \
+         keeps only that window of a take (re-encodes, destructive). \
+         `action:\"crop\"` exports a cropped copy of a video take as a NEW take \
+         (original untouched) for Reels/Shorts or close-ups: `aspect` \
+         (`9:16`, `1:1`, `4:5`, `16:9`) picks the largest such rect in the \
+         frame, `zoom` (1–3, default 1) tightens it, `focus_x` / `focus_y` \
+         (0..1, default 0.5) centre it (e.g. focus_x 0.3 = left third, where the \
+         fretting hand is), optional `start_ms` / `end_ms` export only that \
+         window. Edits target `take_id`, or the latest take when omitted (latest \
+         video take for set_av_offset / crop). With `action:\"start\"`: \
+         `count_in` (0–4 bars) plays a count-in before capture, `auto_trim:true` \
+         cuts the silent head/tail (reaching for the guitar / for Stop) when \
+         the take is saved."
     }
     fn schema(&self) -> Value {
         json!({
@@ -235,8 +292,30 @@ impl Tool for RecordControl {
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["start", "stop", "toggle"]
+                    "enum": ["start", "stop", "toggle", "set_av_offset", "trim", "crop"]
                 },
+                "take_id": {
+                    "type": "string",
+                    "description": "Take to edit (set_av_offset / trim / crop); omitted = latest take (latest video take for set_av_offset / crop)."
+                },
+                "offset_ms": {
+                    "type": "integer",
+                    "minimum": -2000,
+                    "maximum": 2000,
+                    "description": "set_av_offset: total A/V offset; > 0 delays audio, < 0 delays video."
+                },
+                "start_ms": { "type": "integer", "minimum": 0, "description": "trim / crop: window start." },
+                "end_ms": { "type": "integer", "minimum": 1, "description": "trim / crop: window end." },
+                "aspect": {
+                    "type": "string",
+                    "enum": ["9:16", "1:1", "4:5", "16:9"],
+                    "description": "crop: output aspect (9:16 Reels/Shorts, 4:5 feed, 1:1 square, 16:9 landscape)."
+                },
+                "zoom": { "type": "number", "minimum": 1, "maximum": 3, "description": "crop: 1 = largest rect of that aspect, 2 = half the size (closer)." },
+                "focus_x": { "type": "number", "minimum": 0, "maximum": 1, "description": "crop: horizontal centre, 0 = left edge, 1 = right edge." },
+                "focus_y": { "type": "number", "minimum": 0, "maximum": 1, "description": "crop: vertical centre, 0 = top, 1 = bottom." },
+                "count_in": { "type": "integer", "minimum": 0, "maximum": 4, "description": "start: count-in bars before capture." },
+                "auto_trim": { "type": "boolean", "description": "start: cut the silent head/tail when the take is saved." },
                 "gain": {
                     "type": "number",
                     "minimum": 0,
@@ -255,6 +334,10 @@ impl Tool for RecordControl {
     }
     async fn invoke(&self, ctx: &ToolCtx, args: Value) -> Result<Value, String> {
         let action = args.get("action").and_then(|v| v.as_str());
+        if let Some(a @ ("set_av_offset" | "trim" | "crop")) = action {
+            let app = ctx.app.as_ref().ok_or("app handle unavailable")?;
+            return edit_take(app, a, &args).await;
+        }
         let gain = args.get("gain").and_then(|v| v.as_f64());
         let mode = args.get("mode").and_then(|v| v.as_str());
         let backing = args.get("backing").and_then(|v| v.as_bool());
@@ -279,10 +362,68 @@ impl Tool for RecordControl {
             out = run_slash(ctx, "record", &format!("gain {g}")).await?;
         }
         if let Some(action) = action {
-            out = run_slash(ctx, "record", action).await?;
+            let mut cmd = action.to_string();
+            if matches!(action, "start" | "toggle") {
+                if let Some(n) = args.get("count_in").and_then(Value::as_u64) {
+                    cmd.push_str(&format!(" count_in {}", n.min(4)));
+                }
+                if let Some(t) = args.get("auto_trim").and_then(Value::as_bool) {
+                    cmd.push_str(if t { " auto_trim on" } else { " auto_trim off" });
+                }
+            }
+            out = run_slash(ctx, "record", &cmd).await?;
         }
         Ok(out)
     }
+}
+
+/// `set_av_offset` / `trim` / `crop` on a stored take — same core fns as the
+/// `recorder_set_av_offset` / `recorder_trim` / `recorder_crop` commands.
+async fn edit_take(app: &tauri::AppHandle, action: &str, args: &Value) -> Result<Value, String> {
+    use crate::modules::recorder::commands::{self as rc, RecorderState};
+    use crate::modules::recorder::edit;
+    let st = app
+        .try_state::<RecorderState>()
+        .ok_or("the recorder is not available")?;
+    let take = rc::take_or_latest(&st, args.get("take_id").and_then(Value::as_str), action != "trim")?;
+    let id = take.id;
+    let int = |k: &str| args.get(k).and_then(Value::as_i64).ok_or(format!("`{action}` needs `{k}`"));
+    let rec = match action {
+        "trim" => rc::trim(&st, &id, int("start_ms")?, int("end_ms")?).await?,
+        "crop" => {
+            let aspect_name = args.get("aspect").and_then(Value::as_str).ok_or("`crop` needs `aspect`")?;
+            let aspect = edit::parse_aspect(aspect_name)
+                .ok_or_else(|| format!("unknown aspect `{aspect_name}` — use 9:16, 1:1, 4:5 or 16:9"))?;
+            let num = |k: &str, d: f64| args.get(k).and_then(Value::as_f64).unwrap_or(d);
+            let path = std::path::PathBuf::from(&take.file_path);
+            let (fw, fh) = tauri::async_runtime::spawn_blocking(move || edit::probe_video_dims(&path))
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("couldn't read the video size — is ffmpeg installed?")?;
+            let rect = edit::aspect_rect(aspect, fw, fh, num("zoom", 1.0), num("focus_x", 0.5), num("focus_y", 0.5));
+            let opt = |k: &str| args.get(k).and_then(Value::as_i64);
+            rc::crop(&st, &id, rect, opt("start_ms"), opt("end_ms"), Some(aspect_name.trim().to_string())).await?
+        }
+        _ => rc::set_av_offset(&st, &id, int("offset_ms")?).await?,
+    };
+    Ok(json!({
+        "result": match action {
+            "trim" => format!("Trimmed \"{}\" to {:.2} s.", rec.name, rec.duration_ms as f64 / 1000.0),
+            "crop" => format!(
+                "Exported \"{}\" ({:.2} s) as a new take; the original is untouched.",
+                rec.name,
+                rec.duration_ms as f64 / 1000.0
+            ),
+            _ => format!("A/V offset of \"{}\" is now {} ms.", rec.name, rec.av_offset_ms),
+        },
+        "take": {
+            "id": rec.id,
+            "name": rec.name,
+            "duration_ms": rec.duration_ms,
+            "av_offset_ms": rec.av_offset_ms,
+            "has_video": rec.has_video,
+        }
+    }))
 }
 
 // -------------------- /fx + fx_chain (plugin FX) --------------------
@@ -636,6 +777,35 @@ mod tests {
         assert!(parse_setting("mode", Some("film")).is_err());
         assert!(parse_setting("channel", None).is_err());
         assert!(parse_setting("start", None).unwrap().is_none());
+    }
+
+    #[test]
+    fn parses_start_options() {
+        assert_eq!(parse_start_opts(&[]).unwrap(), (None, None));
+        assert_eq!(parse_start_opts(&["count_in", "2", "auto_trim", "on"]).unwrap(), (Some(2), Some(true)));
+        assert_eq!(parse_start_opts(&["autotrim", "OFF", "count", "0"]).unwrap(), (Some(0), Some(false)));
+        assert!(parse_start_opts(&["count_in", "5"]).is_err());
+        assert!(parse_start_opts(&["count_in"]).is_err());
+        assert!(parse_start_opts(&["auto_trim", "maybe"]).is_err());
+        assert!(parse_start_opts(&["bogus", "1"]).is_err());
+    }
+
+    #[test]
+    fn remote_payload_carries_start_options() {
+        let p = RecorderRemote { action: Some("start".into()), count_in: Some(2), auto_trim: Some(true), ..Default::default() };
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["count_in"], 2);
+        assert_eq!(v["auto_trim"], true);
+    }
+
+    #[test]
+    fn schema_lists_crop_and_start_options() {
+        let s = RecordControl.schema();
+        let actions = s["properties"]["action"]["enum"].as_array().unwrap();
+        assert!(actions.iter().any(|a| a == "crop"));
+        for k in ["aspect", "zoom", "focus_x", "focus_y", "count_in", "auto_trim"] {
+            assert!(s["properties"].get(k).is_some(), "{k}");
+        }
     }
 
     #[test]

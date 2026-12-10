@@ -511,3 +511,44 @@ export const ArrowDownIcon = ({ size = 14, className }: IconProps) => (
     <path d="M12 5v14M6 13l6 6 6-6" />
   </svg>
 );
+
+export const ChevronLeftIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="m15 6-6 6 6 6" />
+  </svg>
+);
+
+export const ChevronRightIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="m9 6 6 6-6 6" />
+  </svg>
+);
+
+export const SpeakerMutedIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="M11 5 6 9H3v6h3l5 4V5z" />
+    <path d="m16 9 5 6M21 9l-5 6" />
+  </svg>
+);
+
+export const FullscreenIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" />
+  </svg>
+);
+
+/** Mirror / flip horizontally (selfie view). */
+export const FlipHorizontalIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="M12 3v18" strokeDasharray="2 2" />
+    <path d="M9 7 3 17h6zM15 7l6 10h-6z" />
+  </svg>
+);
+
+/** Crop / reframe. */
+export const CropIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+    <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+  </svg>
+);

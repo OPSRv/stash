@@ -13,6 +13,7 @@ import {
 import { formatDuration } from '../../../shared/format/duration';
 import { shortDeviceLabel } from '../../../shared/util/deviceLabel';
 import { recorderStreamUrl } from '../api';
+import { useTakeThumbnail } from '../hooks/useTakeThumbnail';
 import type { Recording } from '../recorder.constants';
 
 type Props = {
@@ -23,8 +24,10 @@ type Props = {
   onToggleFavorite: () => void;
   onReveal: () => void;
   onDelete: () => void;
-  /** Open a camera take in the shared video player. */
+  /** Open a camera take in the take player. */
   onPlayVideo: () => void;
+  /** Bumped when the file was rewritten in place — busts the poster cache. */
+  revision?: number;
 };
 
 const formatWhen = (epochMs: number): string => {
@@ -45,11 +48,14 @@ export const RecordingRow = ({
   onReveal,
   onDelete,
   onPlayVideo,
+  revision = 0,
 }: Props) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(rec.name);
   const [url, setUrl] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const thumbRef = useRef<HTMLDivElement | null>(null);
+  const poster = useTakeThumbnail(thumbRef, rec.id, revision, rec.has_video);
 
   // Resolve the loopback stream URL through the shared media server, then hand
   // the ready `http://` URL to AudioPlayer's `url` loader (asset:// can't
@@ -89,6 +95,30 @@ export const RecordingRow = ({
   const row = (
     <div className="recorder-row-inner group relative flex flex-col gap-1.5 rounded-[8px] px-2 py-2 hover:bg-[var(--bg-hover)]">
       <div className="flex items-center gap-2">
+        {rec.has_video && (
+          // Mouse shortcut into the player; the Play button below is the
+          // accessible control, so the poster itself stays out of the a11y tree.
+          <div
+            ref={thumbRef}
+            className="take-thumb cursor-pointer"
+            onClick={onPlayVideo}
+            aria-hidden
+          >
+            {poster ? (
+              <img src={poster} alt="" className="h-full w-full object-cover" draggable={false} />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center t-tertiary">
+                <VideoIcon size={16} />
+              </div>
+            )}
+            <div className="take-thumb-play absolute inset-0 flex items-center justify-center bg-black/35 text-white">
+              <PlayIcon size={14} />
+            </div>
+            <span className="absolute bottom-0.5 right-0.5 rounded-[3px] bg-black/65 px-1 text-meta leading-tight tabular-nums text-white">
+              {formatDuration(rec.duration_ms, { unit: 'ms', includeHours: 'never' })}
+            </span>
+          </div>
+        )}
         <div
           className="min-w-0 flex-1"
           onDoubleClick={() => !editing && setEditing(true)}
@@ -117,10 +147,7 @@ export const RecordingRow = ({
                 {rec.name}
               </div>
               <div className="flex items-center gap-1 truncate text-meta t-tertiary">
-                {rec.has_video && <VideoIcon size={12} className="shrink-0" />}
                 {formatWhen(rec.created_at)}
-                {rec.has_video &&
-                  ` · ${formatDuration(rec.duration_ms, { unit: 'ms', includeHours: 'never' })}`}
                 {rec.device ? ` · ${shortDeviceLabel(rec.device)}` : ''}
               </div>
             </div>

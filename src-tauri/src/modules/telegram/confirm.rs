@@ -194,6 +194,11 @@ pub fn tool_needs_confirmation(name: &str, args: &Value) -> bool {
             .get("action")
             .and_then(Value::as_str)
             .is_some_and(|a| a.trim().eq_ignore_ascii_case("delete")),
+        // Trimming re-encodes a recorder take and discards the cut parts.
+        "record_control" => args
+            .get("action")
+            .and_then(Value::as_str)
+            .is_some_and(|a| a.trim().eq_ignore_ascii_case("trim")),
         // Saving overwrites a stored GP-5 patch on the device.
         "valeton_copy_block" | "valeton_apply_preset" => {
             args.get("save").and_then(Value::as_bool) == Some(true)
@@ -266,6 +271,7 @@ pub fn describe_tool(name: &str, args: &Value) -> String {
         "clipboard_delete" => Some("Видалити запис з історії буфера"),
         "clipboard_clear" => Some("Очистити історію буфера обміну"),
         "npm_run_script" => Some("Запустити npm-скрипт"),
+        "record_control" => Some("Обрізати запис рекордера"),
         "control_download" => Some(
             if args.get("purge_file").and_then(Value::as_bool) == Some(true) {
                 "Видалити завантаження разом із файлом"
@@ -454,6 +460,18 @@ mod tests {
         let d = describe_tool("control_download", &del);
         assert!(d.contains("разом із файлом"), "{d}");
         assert!(d.contains("\"action\":\"delete\""), "{d}");
+    }
+
+    #[test]
+    fn record_control_is_gated_only_for_trim() {
+        let trim = serde_json::json!({"action": "trim", "start_ms": 0, "end_ms": 1000});
+        assert!(tool_needs_confirmation("record_control", &trim));
+        let sync = serde_json::json!({"action": "set_av_offset", "offset_ms": 80});
+        assert!(!tool_needs_confirmation("record_control", &sync));
+        assert!(!tool_needs_confirmation("record_control", &serde_json::json!({"action": "start"})));
+        // Crop writes a new take and leaves the original alone.
+        let crop = serde_json::json!({"action": "crop", "aspect": "9:16"});
+        assert!(!tool_needs_confirmation("record_control", &crop));
     }
 
     #[test]

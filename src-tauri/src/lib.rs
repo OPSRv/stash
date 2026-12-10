@@ -207,8 +207,10 @@ use modules::metronome::commands::{
 };
 use modules::tuner::commands::{tuner_get_state, tuner_save_state, TunerStateHandle};
 use modules::recorder::commands::{
-    recorder_abort, recorder_begin, recorder_chunk, recorder_delete, recorder_finish, recorder_list,
-    recorder_rename, recorder_set_favorite,
+    recorder_abort, recorder_begin, recorder_chunk, recorder_crop, recorder_delete, recorder_finish,
+    recorder_list,
+    recorder_rename, recorder_set_av_offset, recorder_set_favorite, recorder_thumbnail,
+    recorder_trim,
     RecorderState,
 };
 use modules::recorder::fx::commands::{
@@ -777,6 +779,10 @@ pub fn run() {
             recorder_rename,
             recorder_set_favorite,
             recorder_delete,
+            recorder_set_av_offset,
+            recorder_trim,
+            recorder_thumbnail,
+            recorder_crop,
             recorder_fx_status,
             recorder_fx_install,
             recorder_fx_plugins,

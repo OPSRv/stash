@@ -10,6 +10,7 @@ import {
 } from '../../../shared/audio/audioClock';
 import { useSharedAudioHold } from '../../../shared/audio/useSharedAudioHold';
 import { getBackingBus } from '../../../shared/audio/backingBus';
+import { publishSessionTempo } from '../../../shared/audio/sessionTempo';
 import {
   type MetronomeState,
   type SoundPreset,
@@ -166,6 +167,12 @@ export const useMetronomeEngine = (cfg: EngineConfig): EngineHandle => {
     if (isPlaying) stop();
     else start();
   }, [isPlaying, start, stop]);
+
+  // Share the tempo with capture modules (Recorder count-in). Re-published on
+  // play so whichever tempo source is actually running wins.
+  useEffect(() => {
+    publishSessionTempo({ bpm: cfg.bpm, beatsPerBar: cfg.numerator });
+  }, [cfg.bpm, cfg.numerator, isPlaying]);
 
   // Restart the scheduling loop when the *bar structure* changes mid-play
   // (numerator/subdivision) — the scheduler reads `bpm` from `cfgRef.current`

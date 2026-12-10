@@ -10,7 +10,14 @@ import {
 } from '../../../shared/audio/audioClock';
 import { useSharedAudioHold } from '../../../shared/audio/useSharedAudioHold';
 import { getBackingBus } from '../../../shared/audio/backingBus';
-import { patternLength, stepDuration, type DrumsState, type DrumVoice } from '../lib/model';
+import { publishSessionTempo } from '../../../shared/audio/sessionTempo';
+import {
+  METER_GRID,
+  patternLength,
+  stepDuration,
+  type DrumsState,
+  type DrumVoice,
+} from '../lib/model';
 import { createMixer, triggerStep, type ChokeState, type DrumMixer } from '../lib/mixer';
 import { hitVoice } from '../lib/mixer';
 import { isSampledKit, loadKit, prefetchKit, type KitBuffers } from '../lib/samples';
@@ -177,6 +184,14 @@ export const useDrumEngine = (state: DrumsState): DrumEngine => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ensureGraph only touches refs
   }, []);
+
+  // Share the tempo with capture modules (Recorder count-in). Re-published on
+  // play so whichever tempo source is actually running wins.
+  useEffect(() => {
+    const grid = METER_GRID[state.meter];
+    if (!grid) return;
+    publishSessionTempo({ bpm: state.bpm, beatsPerBar: grid.stepsPerBar / grid.stepsPerBeat });
+  }, [state.bpm, state.meter, isPlaying]);
 
   // Mixer knobs → live gains.
   useEffect(() => {

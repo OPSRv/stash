@@ -298,3 +298,251 @@
     transition: none;
   }
 }
+
+/* ---- Take player (video takes) ---- */
+
+.take-player {
+  background: var(--bg-window);
+}
+
+/* Black letterbox regardless of theme — it frames the picture. */
+.take-stage {
+  background: #000;
+  border: 0.5px solid var(--hairline-strong);
+}
+
+.take-stage:fullscreen {
+  border: 0;
+  border-radius: 0;
+}
+
+.take-card {
+  padding: 8px;
+  border-radius: var(--r-lg);
+  background: var(--bg-pane);
+  border: 0.5px solid var(--hairline);
+}
+
+.take-badge {
+  padding: 0 6px;
+  border-radius: 9999px;
+  color: rgb(var(--stash-accent-rgb));
+  background: var(--accent-soft);
+}
+
+/* Timeline: a 24px hit area around a 4px rail. */
+.take-tl {
+  position: relative;
+  height: 24px;
+  flex-shrink: 0;
+  cursor: pointer;
+  touch-action: none;
+  border-radius: var(--r-md);
+}
+
+.take-tl-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--hairline-strong);
+  overflow: hidden;
+}
+
+.take-tl-played {
+  height: 100%;
+  background: rgb(var(--stash-accent-rgb));
+}
+
+.take-tl-region {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.take-tl-head {
+  position: absolute;
+  top: 6px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 9999px;
+  background: var(--fg);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+}
+
+/* IN / OUT markers: thin accent posts with a grab area wider than they look. */
+.take-tl-handle {
+  position: absolute;
+  top: 2px;
+  width: 10px;
+  height: 20px;
+  margin-left: -5px;
+  cursor: ew-resize;
+  border-radius: 3px;
+  outline: none;
+}
+
+.take-tl-handle::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: rgb(var(--stash-accent-rgb));
+}
+
+.take-tl-hover {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: var(--r-md);
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--fg);
+  background: var(--bg-elev);
+  border: 0.5px solid var(--hairline-strong);
+  box-shadow: var(--sh-floating);
+}
+
+.take-transport .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+/* Video-take thumbnail in the take list. */
+.take-thumb {
+  position: relative;
+  width: 64px;
+  height: 36px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  border: 0.5px solid var(--hairline);
+}
+
+.take-thumb-play {
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--easing-standard);
+}
+
+.take-thumb:hover .take-thumb-play,
+.take-thumb:focus-visible .take-thumb-play {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .take-thumb-play {
+    transition: none;
+  }
+}
+
+/* ---- Count-in ---- */
+
+.recorder-countin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.recorder-countin-num {
+  display: inline-block;
+  font-weight: 600;
+  color: var(--fg);
+  animation: recorder-countin-pop 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.recorder-countin[data-variant='transport'] .recorder-countin-num {
+  font-size: var(--text-heading);
+}
+
+/* Over the camera: big, white with a soft shadow so it reads on any picture. */
+.recorder-countin[data-variant='overlay'] .recorder-countin-num {
+  font-size: 64px;
+  color: #fff;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.55);
+}
+
+.recorder-countin[data-variant='overlay'] .recorder-countin-wait {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  color: #fff;
+  background: rgb(0 0 0 / 0.55);
+}
+
+/* Accented downbeat. */
+.recorder-countin .recorder-countin-num[data-downbeat] {
+  color: rgb(var(--stash-accent-rgb));
+}
+
+@keyframes recorder-countin-pop {
+  from {
+    opacity: 0.4;
+    transform: scale(1.35);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Record button while counting in: accent ring, stop glyph (= cancel). */
+.recorder-record-btn.is-countin {
+  border-color: rgb(var(--stash-accent-rgb));
+}
+
+.recorder-record-btn.is-countin .recorder-record-glyph {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: rgb(var(--stash-accent-rgb));
+}
+
+/* Informational save note (auto-trim) — fades out before it is removed. */
+.recorder-note-transient {
+  animation: recorder-note-out 600ms ease 4400ms forwards;
+}
+
+@keyframes recorder-note-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recorder-countin-num,
+  .recorder-note-transient {
+    animation: none;
+  }
+}
+
+/* ---- Take player: crop frame ---- */
+
+/* The huge spread shadow dims everything outside the frame; the wrapper
+   (sized to the picture's content box) clips it to the image. */
+.take-crop-frame {
+  cursor: move;
+  touch-action: none;
+  outline: none;
+  border: 1px solid #fff;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.55);
+  /* Rule-of-thirds guides. */
+  background-image:
+    linear-gradient(to right, transparent calc(33.333% - 0.5px), rgb(255 255 255 / 0.35) calc(33.333% - 0.5px), rgb(255 255 255 / 0.35) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px)),
+    linear-gradient(to right, transparent calc(66.667% - 0.5px), rgb(255 255 255 / 0.35) calc(66.667% - 0.5px), rgb(255 255 255 / 0.35) calc(66.667% + 0.5px), transparent calc(66.667% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(33.333% - 0.5px), rgb(255 255 255 / 0.35) calc(33.333% - 0.5px), rgb(255 255 255 / 0.35) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(66.667% - 0.5px), rgb(255 255 255 / 0.35) calc(66.667% - 0.5px), rgb(255 255 255 / 0.35) calc(66.667% + 0.5px), transparent calc(66.667% + 0.5px));
+}
+
+.take-crop-frame:focus-visible {
+  /* No ring-focus utility: it would replace the dimming box-shadow. */
+  border: 2px solid rgb(var(--stash-accent-rgb));
+}

@@ -13,11 +13,20 @@ export type Recording = {
   created_at: number;
   /** Camera take (video + audio) rather than audio-only. */
   has_video: boolean;
-  /** One-off note about how the take was saved (FX mux fallback). */
+  /** Label of the camera that shot a video take; null for audio takes. */
+  camera: string | null;
+  /** Current A/V offset baked into the file (ms). > 0 = audio delayed
+   *  relative to video (the fix when the picture lags). */
+  av_offset_ms: number;
+  /** One-off note about how the take was saved (FX mux fallback, "Trimmed
+   *  3.2 s of silence"). */
   note?: string;
 };
 
 export type RecordMode = 'audio' | 'video';
+
+/** Normalized (0..1) rectangle in SOURCE (unmirrored) frame coordinates. */
+export type CropRect = { x: number; y: number; w: number; h: number };
 
 /** Which interface input feeds the take. `left`/`right` take one input of a
  *  stereo interface (guitar in input 1) and centre it, instead of recording
@@ -78,6 +87,13 @@ export const MODE_PREF_KEY = 'stash:recorder:mode';
 export const CHANNEL_PREF_KEY = 'stash:recorder:inputChannel';
 export const BACKING_PREF_KEY = 'stash:recorder:includeBacking';
 
+/** Remembered count-in length (bars, 0 = off) and silence auto-trim toggle. */
+export const COUNT_IN_PREF_KEY = 'stash:recorder:countInBars';
+export const AUTO_TRIM_PREF_KEY = 'stash:recorder:autoTrim';
+
+/** Count-in bars accepted from the UI / assistant. */
+export const COUNT_IN_MAX_BARS = 4;
+
 /** Remembered input gain (linear multiplier), scoped to the recorder. */
 export const GAIN_PREF_KEY = 'stash:recorder:inputGain';
 
@@ -88,3 +104,16 @@ export const GAIN_PREF_KEY = 'stash:recorder:inputGain';
 export const GAIN_MIN = 0;
 export const GAIN_MAX = 4;
 export const GAIN_DEFAULT = 1;
+
+/** Per-camera A/V calibration: camera label → offset (ms) that puts takes from
+ *  that camera in sync. Applied automatically to new takes on save. */
+export const AV_OFFSET_BY_CAMERA_KEY = 'stash:recorder:avOffsetByCamera';
+
+/** Take player: remembered mirror (selfie) view. */
+export const PLAYER_MIRROR_KEY = 'stash:recorder:playerMirror';
+
+/** A/V offset bounds (ms) — mirrors the backend clamp. */
+export const AV_OFFSET_LIMIT_MS = 2000;
+
+/** One video frame at 30 fps — the frame-step / ±1 frame nudge unit. */
+export const FRAME_SEC = 1 / 30;

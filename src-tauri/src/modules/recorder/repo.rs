@@ -16,6 +16,12 @@ pub struct RecordingRow {
     pub created_at: i64,
     /// `true` for camera takes (video + audio), `false` for audio-only.
     pub has_video: bool,
+    /// Camera label the take was shot with (video takes), for per-camera
+    /// A/V offset memory in the frontend.
+    pub camera: Option<String>,
+    /// A/V sync offset already baked into the file, ms. `> 0` = audio was
+    /// delayed relative to video; `< 0` = video was delayed.
+    pub av_offset_ms: i64,
 }
 
 pub struct RecorderRepo {
@@ -41,13 +47,18 @@ impl RecorderRepo {
         )?;
         // v2: camera takes. Older databases predate the column — add it in
         // place; every existing row is an audio take, so the default fits.
-        let has_video_col: bool = conn
-            .prepare("SELECT 1 FROM pragma_table_info('recordings') WHERE name = 'has_video'")?
-            .exists([])?;
-        if !has_video_col {
-            conn.execute_batch(
-                "ALTER TABLE recordings ADD COLUMN has_video INTEGER NOT NULL DEFAULT 0;",
-            )?;
+        // v3: per-take camera label + baked-in A/V sync offset.
+        for (col, ddl) in [
+            ("has_video", "has_video INTEGER NOT NULL DEFAULT 0"),
+            ("camera", "camera TEXT"),
+            ("av_offset_ms", "av_offset_ms INTEGER NOT NULL DEFAULT 0"),
+        ] {
+            let exists: bool = conn
+                .prepare("SELECT 1 FROM pragma_table_info('recordings') WHERE name = ?1")?
+                .exists([col])?;
+            if !exists {
+                conn.execute_batch(&format!("ALTER TABLE recordings ADD COLUMN {ddl};"))?;
+            }
         }
         Ok(Self { conn })
     }
@@ -56,8 +67,8 @@ impl RecorderRepo {
         self.conn.execute(
             "INSERT INTO recordings
                 (id, name, file_name, ext, duration_ms, size_bytes, device, favorite, created_at,
-                 has_video)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                 has_video, camera, av_offset_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 row.id,
                 row.name,
@@ -69,6 +80,8 @@ impl RecorderRepo {
                 row.favorite as i64,
                 row.created_at,
                 row.has_video as i64,
+                row.camera,
+                row.av_offset_ms,
             ],
         )?;
         Ok(())
@@ -79,7 +92,7 @@ impl RecorderRepo {
     pub fn list(&self) -> Result<Vec<RecordingRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, file_name, ext, duration_ms, size_bytes, device, favorite, created_at,
-                    has_video
+                    has_video, camera, av_offset_ms
              FROM recordings
              ORDER BY created_at DESC",
         )?;
@@ -90,7 +103,7 @@ impl RecorderRepo {
     pub fn get(&self, id: &str) -> Result<Option<RecordingRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, file_name, ext, duration_ms, size_bytes, device, favorite, created_at,
-                    has_video
+                    has_video, camera, av_offset_ms
              FROM recordings WHERE id = ?1",
         )?;
         let mut rows = stmt.query(params![id])?;
@@ -114,6 +127,22 @@ impl RecorderRepo {
         Ok(())
     }
 
+    /// Record the result of an in-place file edit (sync shift / trim).
+    pub fn update_media(
+        &mut self,
+        id: &str,
+        duration_ms: i64,
+        size_bytes: i64,
+        av_offset_ms: i64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE recordings SET duration_ms = ?1, size_bytes = ?2, av_offset_ms = ?3
+             WHERE id = ?4",
+            params![duration_ms, size_bytes, av_offset_ms, id],
+        )?;
+        Ok(())
+    }
+
     pub fn delete(&mut self, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM recordings WHERE id = ?1", params![id])?;
@@ -132,6 +161,8 @@ impl RecorderRepo {
             favorite: row.get::<_, i64>("favorite")? != 0,
             created_at: row.get("created_at")?,
             has_video: row.get::<_, i64>("has_video")? != 0,
+            camera: row.get("camera")?,
+            av_offset_ms: row.get("av_offset_ms")?,
         })
     }
 }
@@ -156,6 +187,8 @@ mod tests {
             favorite: false,
             created_at,
             has_video: false,
+            camera: None,
+            av_offset_ms: 0,
         }
     }
 
@@ -206,9 +239,47 @@ mod tests {
         let r = RecorderRepo::new(conn).unwrap();
         let old = r.get("old").unwrap().unwrap();
         assert!(!old.has_video);
+        assert_eq!(old.camera, None);
+        assert_eq!(old.av_offset_ms, 0);
         // Re-opening an already-migrated schema must be a no-op.
         let r = RecorderRepo::new(r.conn).unwrap();
         assert_eq!(r.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn camera_and_offset_roundtrip_and_update_media() {
+        let mut r = repo();
+        let mut v = sample("v", 100);
+        v.has_video = true;
+        v.camera = Some("iPhone Camera".into());
+        v.av_offset_ms = 80;
+        r.insert(&v).unwrap();
+        let got = r.get("v").unwrap().unwrap();
+        assert_eq!(got.camera.as_deref(), Some("iPhone Camera"));
+        assert_eq!(got.av_offset_ms, 80);
+        r.update_media("v", 900, 1234, -40).unwrap();
+        let got = r.get("v").unwrap().unwrap();
+        assert_eq!((got.duration_ms, got.size_bytes, got.av_offset_ms), (900, 1234, -40));
+    }
+
+    #[test]
+    fn migrates_v2_schema_with_video_column() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE recordings (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, file_name TEXT NOT NULL,
+                ext TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+                size_bytes INTEGER NOT NULL DEFAULT 0, device TEXT,
+                favorite INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+                has_video INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO recordings (id, name, file_name, ext, created_at, has_video)
+                VALUES ('v', 'Vid', 'v.mp4', 'mp4', 1, 1);",
+        )
+        .unwrap();
+        let r = RecorderRepo::new(conn).unwrap();
+        let v = r.get("v").unwrap().unwrap();
+        assert!(v.has_video);
+        assert_eq!((v.camera, v.av_offset_ms), (None, 0));
     }
 
     #[test]

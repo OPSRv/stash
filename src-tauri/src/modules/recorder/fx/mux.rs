@@ -77,11 +77,22 @@ pub fn plan(web: &Path, fx: &Path, out: &Path, web_take: WebTake, offset_ms: f64
     Some(args)
 }
 
-pub fn run_ffmpeg(args: &[String]) -> Result<(), String> {
-    let dir = crate::modules::downloader::resolver::find_ffmpeg_dir(
+/// Directory holding `ffmpeg` + `ffprobe`. `why` completes the sentence
+/// "ffmpeg is needed to …" in the error shown when it isn't installed.
+pub fn ffmpeg_dir(why: &str) -> Result<std::path::PathBuf, String> {
+    crate::modules::downloader::resolver::find_ffmpeg_dir(
         &crate::modules::converter::commands::downloader_extras(),
     )
-    .ok_or("ffmpeg is needed to combine FX audio with video — install it in Settings → Downloads")?;
+    .ok_or_else(|| format!("ffmpeg is needed to {why} — install it in Settings → Downloads"))
+}
+
+pub fn run_ffmpeg(args: &[String]) -> Result<(), String> {
+    run_ffmpeg_for(args, "combine FX audio with video")
+}
+
+/// Run ffmpeg with `args`; on failure returns its last stderr line.
+pub fn run_ffmpeg_for(args: &[String], why: &str) -> Result<(), String> {
+    let dir = ffmpeg_dir(why)?;
     let output = std::process::Command::new(dir.join("ffmpeg"))
         .args(args)
         .output()

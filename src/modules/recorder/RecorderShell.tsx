@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { emit, listen } from '@tauri-apps/api/event';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
@@ -6,7 +6,6 @@ import { RangeSlider } from '../../shared/ui/RangeSlider';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Select } from '../../shared/ui/Select';
 import { Toggle } from '../../shared/ui/Toggle';
-import { VideoPlayer } from '../../shared/ui/VideoPlayer';
 import { IconButton } from '../../shared/ui/IconButton';
 import { MicIcon, SlidersIcon, VideoIcon } from '../../shared/ui/icons';
 import { formatDuration } from '../../shared/format/duration';
@@ -19,8 +18,10 @@ import {
   recorderRename,
   recorderSetFavorite,
 } from './api';
+import { cameraAvOffset } from './recorder.utils';
 import { useRecorderEngine } from './hooks/useRecorderEngine';
 import { CameraPreview } from './components/CameraPreview';
+import { CountInDisplay } from './components/CountInDisplay';
 import { RecordingRow } from './components/RecordingRow';
 import { FxPanel } from './fx/FxPanel';
 import { useFx, useFxMeter } from './fx/useFx';
@@ -35,14 +36,37 @@ type RecorderRemote = {
   /** Mix the Metronome / Drums backing bus into the take. */
   backing?: boolean | null;
   channel?: InputChannel | null;
+  /** Count-in bars (0 = off) — persisted, and applies to this start. */
+  count_in?: number | null;
+  /** Trim silence at the take's start & end when it's saved. */
+  auto_trim?: boolean | null;
   /** Echoed back on `recorder:remote:ack`; re-emits reuse the same id. */
   ack_id?: number | null;
 };
+
+// The player is only needed on demand — keep it (and its CSS-heavy tree) out of
+// the Valeton tab's initial chunk.
+const TakePlayer = lazy(() =>
+  import('./components/TakePlayer').then((m) => ({ default: m.TakePlayer })),
+);
 
 const formatClock = (ms: number) => formatDuration(ms, { unit: 'ms', includeHours: 'never' });
 
 /** Camera picker value that means "no camera — audio-only take". */
 const AUDIO_ONLY = '__audio_only';
+
+/** Save notes that are pure information (auto-trim) fade out on their own;
+ *  anything else (FX mux fallback) stays until the next take. */
+const TRANSIENT_NOTE_RE = /^trimmed\b/i;
+const NOTE_DISMISS_MS = 5000;
+
+type SaveNote = { text: string; transient: boolean; key: number };
+
+const COUNT_IN_OPTIONS = [
+  { value: '0', label: 'Off', title: 'Start recording right away' },
+  { value: '1', label: '1 bar', title: 'One bar of clicks before the take' },
+  { value: '2', label: '2 bars', title: 'Two bars of clicks before the take' },
+] as const;
 
 const CHANNEL_OPTIONS = [
   { value: 'stereo', label: 'Stereo', title: 'Record both inputs as stereo' },
@@ -66,15 +90,23 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
   const engine = useRecorderEngine();
   const fx = useFx();
   const [fxOpen, setFxOpen] = useState(false);
-  const [saveNote, setSaveNote] = useState<string | null>(null);
+  const [saveNote, setSaveNote] = useState<SaveNote | null>(null);
+  useEffect(() => {
+    if (!saveNote?.transient) return;
+    const id = window.setTimeout(() => setSaveNote(null), NOTE_DISMISS_MS);
+    return () => window.clearTimeout(id);
+  }, [saveNote]);
   const fxInput = fx.status?.engine?.input ?? null;
   // Takes follow the FX engine: on → the processed interface signal is
   // recorded by the FX host, the WebView only adds camera + backing.
   useEffect(() => {
     engine.setFx({ active: fx.active, device: fxInput });
   }, [engine.setFx, fx.active, fxInput]);
-  const [playing, setPlaying] = useState<Recording | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
   const [recordings, setRecordings] = useState<Recording[]>([]);
+  // Per-take edit counter: files are rewritten in place (trim / A/V sync), so
+  // stream URLs and posters carry it as a cache-buster.
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
   const [pendingDelete, setPendingDelete] = useState<Recording | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   // Id of the take that just landed — drives a one-shot entrance animation on
@@ -110,6 +142,16 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
     refresh();
   }, [refresh]);
 
+  /** Prepend a new take (fresh capture or a cropped export) with its one-shot
+   *  entrance animation. */
+  const addRecording = useCallback((rec: Recording) => {
+    setRecordings((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)]);
+    setJustAddedId(rec.id);
+    window.setTimeout(() => {
+      setJustAddedId((id) => (id === rec.id ? null : id));
+    }, 400);
+  }, []);
+
   const stopAndSave = useCallback(async () => {
     setSaveError(null);
     setSaveNote(null);
@@ -127,18 +169,24 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
           minute: '2-digit',
         })}`,
         device: take.device ?? undefined,
+        camera: take.camera ?? undefined,
+        // Pre-correct with this camera's remembered calibration.
+        avOffsetMs: take.hasVideo ? cameraAvOffset(take.camera) : undefined,
         fx: take.fx,
+        autoTrim: take.autoTrim,
       });
-      if (saved.note) setSaveNote(saved.note);
-      setRecordings((prev) => [saved, ...prev]);
-      setJustAddedId(saved.id);
-      window.setTimeout(() => {
-        setJustAddedId((id) => (id === saved.id ? null : id));
-      }, 400);
+      if (saved.note) {
+        setSaveNote({
+          text: saved.note,
+          transient: TRANSIENT_NOTE_RE.test(saved.note),
+          key: Date.now(),
+        });
+      }
+      addRecording(saved);
     } catch (e) {
       setSaveError(String(e));
     }
-  }, [engine]);
+  }, [engine, addRecording]);
 
   // Agent surface — start/stop from the assistant / CLI, mirroring the
   // Metronome's `metronome:remote`. Only fires while this shell is mounted
@@ -158,7 +206,8 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
       const p = e.payload ?? {};
       const eng = engineRef.current;
       const ackId = typeof p.ack_id === 'number' ? p.ack_id : null;
-      let recording = eng.phase === 'recording';
+      // A running count-in counts as recording: the take is armed.
+      let recording = eng.phase === 'recording' || eng.phase === 'countin';
       if (ackId === null || ackId !== lastAckRef.current) {
         lastAckRef.current = ackId;
         if (typeof p.gain === 'number') eng.setGain(p.gain);
@@ -169,6 +218,8 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
           }
         }
         if (typeof p.backing === 'boolean') eng.setBacking(p.backing);
+        if (typeof p.count_in === 'number') eng.setCountIn(p.count_in);
+        if (typeof p.auto_trim === 'boolean') eng.setAutoTrim(p.auto_trim);
         const wantStop = p.action === 'stop' || (p.action === 'toggle' && recording);
         const wantStart = p.action === 'start' || (p.action === 'toggle' && !recording);
         if (wantStop && recording) {
@@ -215,6 +266,19 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
     [],
   );
 
+  /** The player rewrote a take's file — swap it in and bump its revision. */
+  const replaceEdited = useCallback((updated: Recording) => {
+    setRecordings((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    setRevisions((prev) => ({ ...prev, [updated.id]: (prev[updated.id] ?? 0) + 1 }));
+  }, []);
+
+  const videoTakes = useMemo(() => recordings.filter((r) => r.has_video), [recordings]);
+  const playingIndex = playingId ? videoTakes.findIndex((r) => r.id === playingId) : -1;
+  const playing = playingIndex >= 0 ? videoTakes[playingIndex] : null;
+  const prevTake = playingIndex > 0 ? videoTakes[playingIndex - 1] : null;
+  const nextTake = playingIndex >= 0 ? (videoTakes[playingIndex + 1] ?? null) : null;
+  const closePlayer = useCallback(() => setPlayingId(null), []);
+
   const requestDelete = useCallback(
     (rec: Recording) => {
       // Favorites get a confirmation gate; plain takes delete immediately.
@@ -225,7 +289,34 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
   );
 
   const recording = engine.phase === 'recording';
-  const busy = recording || engine.phase === 'saving';
+  const countingIn = engine.phase === 'countin';
+  const busy = recording || countingIn || engine.phase === 'saving';
+
+  // Esc cancels a count-in. Capture phase so the host tab's own Esc handling
+  // (and pedal shortcuts) never sees it while the clicks are running.
+  useEffect(() => {
+    if (!countingIn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      void stopAndSaveRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [countingIn]);
+
+  const countInOptions =
+    engine.countIn > 2
+      ? [
+          ...COUNT_IN_OPTIONS,
+          {
+            value: String(engine.countIn),
+            label: `${engine.countIn} bars`,
+            title: `${engine.countIn} bars of clicks before the take`,
+          },
+        ]
+      : COUNT_IN_OPTIONS;
   const video = engine.mode === 'video';
   // While recording through FX, the divider meter follows the processed signal.
   const fxLevel = useFxMeter(fx.active && recording, 'out');
@@ -267,6 +358,7 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
     <CameraPreview
       stream={engine.preview}
       recording={recording}
+      countInBeat={countingIn ? engine.countInBeat : undefined}
       clock={formatClock(engine.elapsedMs)}
       onClose={() => engine.setMode('audio')}
     />
@@ -307,7 +399,8 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
                 onRename={(name) => rename(rec.id, name)}
                 onToggleFavorite={() => toggleFavorite(rec)}
                 onReveal={() => void revealFile(rec.file_path)}
-                onPlayVideo={() => setPlaying(rec)}
+                onPlayVideo={() => setPlayingId(rec.id)}
+                revision={revisions[rec.id] ?? 0}
                 onDelete={() => requestDelete(rec)}
               />
             ))}
@@ -344,7 +437,17 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
         {saveError && (
           <p className="t-secondary text-meta leading-relaxed mb-2">Couldn't save: {saveError}</p>
         )}
-        {saveNote && <p className="t-secondary text-meta leading-relaxed mb-2">{saveNote}</p>}
+        {saveNote && (
+          <p
+            key={saveNote.key}
+            className={`t-secondary text-meta leading-relaxed mb-2 ${
+              saveNote.transient ? 'recorder-note-transient' : ''
+            }`}
+            role="status"
+          >
+            {saveNote.text}
+          </p>
+        )}
 
         <div className="grid grid-cols-3 items-center h-[25px]">
           {/* Left: input + camera pickers (idle) / recording badge */}
@@ -352,7 +455,15 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
             {busy ? (
               <div className="flex items-center gap-2 t-secondary text-meta uppercase tracking-wider">
                 <span className="recorder-rec-dot" aria-hidden />
-                {recording ? `Rec${video ? ' · Video' : ''}${fx.active ? ' · FX' : ''}` : 'Saving'}
+                {countingIn
+                  ? `Count-in${
+                      engine.countInBeat && engine.countInBeat.bars > 1
+                        ? ` · ${engine.countInBeat.bar}/${engine.countInBeat.bars}`
+                        : ''
+                    }`
+                  : recording
+                    ? `Rec${video ? ' · Video' : ''}${fx.active ? ' · FX' : ''}`
+                    : 'Saving'}
               </div>
             ) : (
               <>
@@ -369,8 +480,8 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
                       options={engine.devices}
                       placement="auto"
                       footer={
-                        // Every capture-source setting lives under the input
-                        // list, so the transport row stays uncluttered.
+                        // Input-level settings (WebAudio path only — hidden
+                        // with Plugin FX, whose host owns the input).
                         <div className="flex flex-col gap-2">
                           <div className="flex items-center gap-2">
                             <span className="t-tertiary text-meta shrink-0 w-12">Gain</span>
@@ -399,14 +510,6 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
                               onChange={engine.setChannel}
                             />
                           </div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="t-secondary text-meta">Mix metronome &amp; drums</span>
-                            <Toggle
-                              checked={engine.backing}
-                              onChange={engine.setBacking}
-                              label="Mix metronome and drums into the take"
-                            />
-                          </div>
                         </div>
                       }
                     />
@@ -425,6 +528,40 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
                     onChange={pickCamera}
                     options={cameraOptions}
                     placement="auto"
+                    footer={
+                      // Take options live here (not under the audio input) so
+                      // they stay reachable with Plugin FX on, when the input
+                      // picker is hidden — they apply to every kind of take.
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="t-tertiary text-meta shrink-0 w-12">Count-in</span>
+                          <SegmentedControl
+                            size="sm"
+                            ariaLabel="Count-in"
+                            className="[&_button]:whitespace-nowrap"
+                            options={countInOptions}
+                            value={String(engine.countIn)}
+                            onChange={(v) => engine.setCountIn(Number(v))}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="t-secondary text-meta">Trim silence at start &amp; end</span>
+                          <Toggle
+                            checked={engine.autoTrim}
+                            onChange={engine.setAutoTrim}
+                            label="Trim silence at the start and end of each take"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="t-secondary text-meta">Mix metronome &amp; drums</span>
+                          <Toggle
+                            checked={engine.backing}
+                            onChange={engine.setBacking}
+                            label="Mix metronome and drums into the take"
+                          />
+                        </div>
+                      </div>
+                    }
                   />
                 </span>
                 <IconButton
@@ -441,19 +578,34 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
           {/* Center: round record / stop button */}
           <button
             type="button"
-            onClick={() => (recording ? void stopAndSave() : void engine.start())}
+            onClick={() =>
+              recording || countingIn ? void stopAndSave() : void engine.start()
+            }
             disabled={engine.phase === 'saving'}
             className={`recorder-record-btn ring-focus justify-self-center ${
-              recording ? 'is-recording' : ''
+              recording ? 'is-recording' : countingIn ? 'is-countin' : ''
             }`}
-            aria-label={recording ? 'Stop and save' : video ? 'Record video' : 'Record'}
-            data-testid={recording ? 'recorder-stop' : 'recorder-record'}
+            aria-label={
+              countingIn
+                ? 'Cancel count-in'
+                : recording
+                  ? 'Stop and save'
+                  : video
+                    ? 'Record video'
+                    : engine.countIn > 0
+                      ? `Record (count-in ${engine.countIn} bar${engine.countIn > 1 ? 's' : ''})`
+                      : 'Record'
+            }
+            data-testid={
+              countingIn ? 'recorder-cancel-countin' : recording ? 'recorder-stop' : 'recorder-record'
+            }
           >
             <span className="recorder-record-glyph" aria-hidden />
           </button>
 
-          {/* Right: elapsed clock while recording */}
+          {/* Right: count-in beat / elapsed clock while recording */}
           <div className="justify-self-end">
+            {countingIn && <CountInDisplay beat={engine.countInBeat} variant="transport" />}
             {recording && (
               <span className="t-primary tabular-nums text-body">
                 {formatClock(engine.elapsedMs)}
@@ -468,7 +620,22 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
         document.body,
       )}
 
-      {playing && <VideoPlayer src={playing.file_path} onClose={() => setPlaying(null)} />}
+      {playing && (
+        <Suspense fallback={null}>
+          <TakePlayer
+            rec={playing}
+            revision={revisions[playing.id] ?? 0}
+            onClose={closePlayer}
+            onPrev={prevTake ? () => setPlayingId(prevTake.id) : undefined}
+            onNext={nextTake ? () => setPlayingId(nextTake.id) : undefined}
+            onToggleFavorite={() => toggleFavorite(playing)}
+            onRename={(name) => rename(playing.id, name)}
+            onEdited={replaceEdited}
+            onCreated={addRecording}
+            onOpenTake={setPlayingId}
+          />
+        </Suspense>
+      )}
 
       <ConfirmDialog
         open={pendingDelete !== null}

@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackingBus } from '../../../shared/audio/backingBus';
 import { resumeSharedAudioContext } from '../../../shared/audio/sharedAudioContext';
+import { getSessionTempo } from '../../../shared/audio/sessionTempo';
 import { useSharedAudioHold } from '../../../shared/audio/useSharedAudioHold';
 import { shortDeviceLabel } from '../../../shared/util/deviceLabel';
 import { fxRecordStart, recorderAbort, recorderBegin, recorderChunk } from '../api';
+import { beatTime, scheduleCountIn, type CountInPlan } from '../countIn';
 import {
   AUDIO_BITRATE,
+  AUTO_TRIM_PREF_KEY,
   BACKING_PREF_KEY,
   CAMERA_PREF_KEY,
   CHANNEL_PREF_KEY,
   CHUNK_MS,
+  COUNT_IN_MAX_BARS,
+  COUNT_IN_PREF_KEY,
   GAIN_DEFAULT,
   GAIN_MAX,
   GAIN_MIN,
@@ -22,7 +27,20 @@ import {
   type RecordMode,
 } from '../recorder.constants';
 
-export type RecorderPhase = 'idle' | 'recording' | 'saving' | 'denied' | 'error';
+export type RecorderPhase = 'idle' | 'countin' | 'recording' | 'saving' | 'denied' | 'error';
+
+/** The count-in click currently sounding. */
+export type CountInBeat = {
+  /** 0-based click index across the whole count-in. */
+  index: number;
+  /** Beats left in this bar, including this one ("4 3 2 1"). */
+  remaining: number;
+  /** First beat of a bar — accented. */
+  downbeat: boolean;
+  /** 1-based bar of the count-in, out of `bars`. */
+  bar: number;
+  bars: number;
+};
 
 /** A take that has been fully streamed to disk and is ready to be indexed
  *  with `recorderFinish`. */
@@ -32,8 +50,13 @@ export type CapturedTake = {
   /** Human label of the input the take was captured on, when known. */
   device: string | null;
   hasVideo: boolean;
+  /** Label of the camera that shot a video take (per-camera A/V calibration
+   *  key); null for audio takes. */
+  camera: string | null;
   /** Present when the audio came from the plugin FX host. */
   fx?: { web_start_ms: number; web_has_audio: boolean };
+  /** Trim leading / trailing silence when indexing (setting at stop time). */
+  autoTrim: boolean;
 };
 
 /** Plugin FX capture: the FX host owns the interface input, so the WebView
@@ -74,6 +97,11 @@ const readSavedGain = (): number => {
 const realId = (id: string | null): string | null => (id && !id.startsWith('__') ? id : null);
 
 const readSavedMode = (): RecordMode => (read(MODE_PREF_KEY) === 'video' ? 'video' : 'audio');
+
+const clampBars = (n: number): number =>
+  Number.isFinite(n) ? Math.min(COUNT_IN_MAX_BARS, Math.max(0, Math.round(n))) : 0;
+
+const readSavedCountIn = (): number => clampBars(parseInt(read(COUNT_IN_PREF_KEY) ?? '0', 10));
 
 const readSavedChannel = (): InputChannel => {
   const v = read(CHANNEL_PREF_KEY);
@@ -133,6 +161,24 @@ const outputLatency = (ctx: AudioContext): number =>
 
 const wallClockMs = (): number => performance.timeOrigin + performance.now();
 
+/** Gap between pressing Record (once armed) and the first count-in click, so
+ *  the first one is never clipped by scheduling slack. */
+const COUNT_IN_LEAD_SEC = 0.12;
+
+/** Map a context time to the `performance.now()` at which it is heard.
+ *  `getOutputTimestamp` already accounts for the output path; the fallback
+ *  snapshot adds the reported output latency. */
+const contextToPerf = (ctx: AudioContext): ((t: number) => number) => {
+  const ts = ctx.getOutputTimestamp?.();
+  if (ts && typeof ts.contextTime === 'number' && typeof ts.performanceTime === 'number' && ts.performanceTime > 0) {
+    const { contextTime, performanceTime } = ts;
+    return (t) => performanceTime + (t - contextTime) * 1000;
+  }
+  const ctxNow = ctx.currentTime;
+  const perfNow = performance.now() + ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000;
+  return (t) => perfNow + (t - ctxNow) * 1000;
+};
+
 const isPermissionError = (e: unknown): boolean => {
   const name = (e as DOMException | undefined)?.name;
   return name === 'NotAllowedError' || name === 'SecurityError';
@@ -152,7 +198,7 @@ const isPermissionError = (e: unknown): boolean => {
  */
 export const useRecorderEngine = () => {
   const [phase, setPhase] = useState<RecorderPhase>('idle');
-  useSharedAudioHold('recorder', phase === 'recording');
+  useSharedAudioHold('recorder', phase === 'recording' || phase === 'countin');
   const [elapsedMs, setElapsedMs] = useState(0);
   const [level, setLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -164,10 +210,20 @@ export const useRecorderEngine = () => {
   const [mode, setModeState] = useState<RecordMode>(readSavedMode());
   const [channel, setChannelState] = useState<InputChannel>(readSavedChannel());
   const [backing, setBackingState] = useState<boolean>(read(BACKING_PREF_KEY) !== '0');
+  const [countIn, setCountInState] = useState<number>(readSavedCountIn());
+  const [autoTrim, setAutoTrimState] = useState<boolean>(read(AUTO_TRIM_PREF_KEY) !== '0');
+  const [countInBeat, setCountInBeat] = useState<CountInBeat | null>(null);
   const [preview, setPreview] = useState<MediaStream | null>(null);
 
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  /** Set the phase and its ref together, so handlers firing before the next
+   *  render (remote toggles, Stop during arming) see the transition. */
+  const enter = (next: RecorderPhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  };
+  const capturing = () => phaseRef.current === 'recording' || phaseRef.current === 'countin';
   const streamRef = useRef<MediaStream | null>(null);
   const cameraRef = useRef<MediaStream | null>(null);
   const recordStreamRef = useRef<MediaStream | null>(null);
@@ -175,7 +231,15 @@ export const useRecorderEngine = () => {
   const takeIdRef = useRef<string | null>(null);
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
   const writeErrorRef = useRef<unknown>(null);
+  /** `performance.now()` the take clock counts from (the downbeat). */
   const startedAtRef = useRef(0);
+  /** `performance.now()` the encoder actually started — the file's t = 0,
+   *  one beat before the downbeat with a count-in. */
+  const recStartedAtRef = useRef(0);
+  /** Bumped to invalidate an in-flight `start` (count-in cancelled). */
+  const genRef = useRef(0);
+  /** Cancels a running count-in (clicks + timers). */
+  const countInRef = useRef<(() => void) | null>(null);
   const rafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   // Undo steps for every node / edge we added — run on teardown. The shared
@@ -186,8 +250,8 @@ export const useRecorderEngine = () => {
   // Mirrors of state read inside `start` / remote handlers without re-creating
   // the callbacks on every nudge.
   const gainRef = useRef(gain);
-  const settingsRef = useRef({ mode, channel, backing, deviceId, cameraId });
-  settingsRef.current = { mode, channel, backing, deviceId, cameraId };
+  const settingsRef = useRef({ mode, channel, backing, deviceId, cameraId, countIn, autoTrim });
+  settingsRef.current = { mode, channel, backing, deviceId, cameraId, countIn, autoTrim };
   const deviceLabelRef = useRef<string | null>(null);
   const fxRef = useRef<FxCapture>({ active: false, device: null });
   // Per-take FX bookkeeping: set when the take is routed through the FX host.
@@ -267,6 +331,7 @@ export const useRecorderEngine = () => {
   /** Release the audio capture graph + recorder. The camera preview is
    *  separate (`closePreview`) so it can stay up between takes. */
   const teardown = useCallback(() => {
+    countInRef.current?.();
     stopMeter();
     const rec = recorderRef.current;
     if (rec && rec.state !== 'inactive') {
@@ -291,7 +356,7 @@ export const useRecorderEngine = () => {
   }, []);
 
   const closePreview = useCallback(() => {
-    if (phaseRef.current === 'recording') return;
+    if (capturing()) return;
     cameraRef.current?.getTracks().forEach((t) => t.stop());
     cameraRef.current = null;
     setPreview(null);
@@ -374,7 +439,7 @@ export const useRecorderEngine = () => {
    *  so the framing follows the pick. Locked while recording. */
   const setCamera = useCallback(
     (id: string) => {
-      if (phaseRef.current === 'recording') return;
+      if (capturing()) return;
       setCameraId(id);
       write(CAMERA_PREF_KEY, id);
       settingsRef.current = { ...settingsRef.current, cameraId: id };
@@ -391,7 +456,7 @@ export const useRecorderEngine = () => {
    *  video mode releases the camera. */
   const setMode = useCallback(
     (next: RecordMode) => {
-      if (phaseRef.current === 'recording') return;
+      if (capturing()) return;
       setModeState(next);
       write(MODE_PREF_KEY, next);
       settingsRef.current = { ...settingsRef.current, mode: next };
@@ -413,6 +478,21 @@ export const useRecorderEngine = () => {
     settingsRef.current = { ...settingsRef.current, backing: on };
   }, []);
 
+  /** Count-in length in bars (0 = off). Applies to the next start. */
+  const setCountIn = useCallback((bars: number) => {
+    const next = clampBars(bars);
+    setCountInState(next);
+    write(COUNT_IN_PREF_KEY, String(next));
+    settingsRef.current = { ...settingsRef.current, countIn: next };
+  }, []);
+
+  /** Trim silence at the take's edges when it is saved. */
+  const setAutoTrim = useCallback((on: boolean) => {
+    setAutoTrimState(on);
+    write(AUTO_TRIM_PREF_KEY, on ? '1' : '0');
+    settingsRef.current = { ...settingsRef.current, autoTrim: on };
+  }, []);
+
   /** Set the input gain. Applies live to an in-flight take (meter and captured
    *  signal track the slider immediately) and persists for the next. */
   const setGain = useCallback((next: number) => {
@@ -429,10 +509,10 @@ export const useRecorderEngine = () => {
 
   const fail = useCallback(
     (e: unknown) => {
-      if (isPermissionError(e)) setPhase('denied');
+      if (isPermissionError(e)) enter('denied');
       else {
         setError((e as Error)?.message ?? String(e));
-        setPhase('error');
+        enter('error');
       }
       teardown();
       abortTake();
@@ -445,94 +525,200 @@ export const useRecorderEngine = () => {
     fxRef.current = fx;
   }, []);
 
-  /** FX take: the FX host records the processed interface input; the WebView
-   *  only captures what the host can't — camera video and the backing bus. */
-  const startFx = useCallback(async () => {
-    const { mode: takeMode, backing: withBacking } = settingsRef.current;
-    let camera: MediaStream | null = null;
-    let tracks: MediaStreamTrack[] = [];
-    try {
-      if (takeMode === 'video') camera = await openCamera();
-      const ctx = resumeSharedAudioContext();
-      const cleanup: Array<() => void> = [];
-      cleanupRef.current = cleanup;
-      audioCtxRef.current = ctx;
-      if (withBacking) {
-        const bus = getBackingBus(ctx);
-        const delay = ctx.createDelay(1);
-        cleanup.push(() => delay.disconnect());
-        delay.delayTime.value = outputLatency(ctx);
-        const dest = ctx.createMediaStreamDestination();
-        cleanup.push(() => dest.disconnect());
-        bus.connect(delay);
-        cleanup.push(() => bus.disconnect(delay));
-        delay.connect(dest);
-        recordStreamRef.current = dest.stream;
-        tracks = dest.stream.getAudioTracks();
-      }
-      tracks = [...(camera?.getVideoTracks() ?? []), ...tracks];
-    } catch (e) {
-      return fail(e);
-    }
-    const webHasAudio = withBacking;
-    const fmt = tracks.length > 0 ? pickRecordFormat(takeMode) : { mime: '', ext: 'wav' };
-    try {
-      takeIdRef.current = await recorderBegin(fmt.ext);
-      await fxRecordStart(takeIdRef.current);
-    } catch (e) {
-      return fail(e);
-    }
-    const takeId = takeIdRef.current;
-    fxTakeRef.current = { webStartMs: 0, webHasAudio };
-    deviceLabelRef.current = fxRef.current.device;
-    writeChainRef.current = Promise.resolve();
-    writeErrorRef.current = null;
-    if (tracks.length > 0) {
-      try {
-        const opts: MediaRecorderOptions = { audioBitsPerSecond: AUDIO_BITRATE };
-        if (fmt.mime) opts.mimeType = fmt.mime;
-        if (takeMode === 'video') opts.videoBitsPerSecond = VIDEO_BITRATE;
-        const rec = new MediaRecorder(new MediaStream(tracks), opts);
-        rec.onstart = () => {
-          if (fxTakeRef.current) fxTakeRef.current.webStartMs = wallClockMs();
-        };
-        rec.ondataavailable = (e) => {
-          if (!e.data || e.data.size === 0) return;
-          const blob = e.data;
-          writeChainRef.current = writeChainRef.current
-            .then(() => blob.arrayBuffer())
-            .then((buf) => recorderChunk(takeId, new Uint8Array(buf)))
-            .catch((err) => {
-              writeErrorRef.current ??= err;
-            });
-        };
-        rec.start(CHUNK_MS);
-        recorderRef.current = rec;
-      } catch (e) {
-        return fail(e);
-      }
-    }
-    startedAtRef.current = performance.now();
+  /** Start the take clock (and the input meter when we own the audio graph).
+   *  `t0` is the `performance.now()` the clock counts from — the downbeat
+   *  after a count-in, or right now. */
+  const startClock = useCallback((t0: number, withMeter: boolean) => {
+    startedAtRef.current = t0;
     setElapsedMs(0);
     setLevel(0);
-    setPhase('recording');
-    // Level comes from the FX host's meter; only the clock ticks here.
+    enter('recording');
+    const analyser = withMeter ? analyserRef.current : null;
+    const buf = analyser ? new Uint8Array(analyser.fftSize) : null;
     const tick = () => {
-      setElapsedMs(performance.now() - startedAtRef.current);
+      setElapsedMs(Math.max(0, performance.now() - startedAtRef.current));
+      if (analyserRef.current && buf) setLevel(readLevel(analyserRef.current, buf));
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [fail, openCamera]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `enter` only touches refs / setters
+  }, []);
+
+  /** Play the count-in on the shared context. `preRoll` runs at the start of
+   *  the LAST beat (capture begins one beat early so pickup notes survive —
+   *  auto-trim removes the silence). Resolves the `performance.now()` of the
+   *  downbeat, or null when cancelled. */
+  const playCountIn = useCallback(
+    async (ctx: AudioContext, bars: number, preRoll: () => void): Promise<number | null> => {
+      // A context the idle-suspend / autoplay policy left suspended has a
+      // frozen clock — give `resume()` a moment before scheduling against it.
+      if (ctx.state !== 'running') {
+        await Promise.race([
+          ctx.resume().catch(() => {}),
+          new Promise((r) => window.setTimeout(r, 400)),
+        ]);
+      }
+      return new Promise<number | null>((resolve) => {
+        const { bpm, beatsPerBar } = getSessionTempo();
+        const plan: CountInPlan = {
+          startAt: ctx.currentTime + COUNT_IN_LEAD_SEC,
+          beatSec: 60 / bpm,
+          beats: bars * beatsPerBar,
+          beatsPerBar,
+        };
+        const perfAt = contextToPerf(ctx);
+        const cancelClicks = scheduleCountIn(ctx, plan);
+        const timers: number[] = [];
+        const at = (t: number, fn: () => void) =>
+          timers.push(window.setTimeout(fn, Math.max(0, perfAt(t) - performance.now())));
+        for (let i = 0; i < plan.beats; i++) {
+          const inBar = i % beatsPerBar;
+          const beat: CountInBeat = {
+            index: i,
+            remaining: beatsPerBar - inBar,
+            downbeat: inBar === 0,
+            bar: Math.floor(i / beatsPerBar) + 1,
+            bars,
+          };
+          at(beatTime(plan, i), () => setCountInBeat(beat));
+        }
+        at(beatTime(plan, plan.beats - 1), preRoll);
+        const downbeat = beatTime(plan, plan.beats);
+        let settled = false;
+        const finish = (value: number | null) => {
+          if (settled) return;
+          settled = true;
+          timers.forEach((id) => window.clearTimeout(id));
+          cancelClicks();
+          countInRef.current = null;
+          setCountInBeat(null);
+          resolve(value);
+        };
+        at(downbeat, () => finish(perfAt(downbeat)));
+        countInRef.current = () => finish(null);
+      });
+    },
+    [],
+  );
+
+  /** FX take: the FX host records the processed interface input; the WebView
+   *  only captures what the host can't — camera video and the backing bus. */
+  const startFx = useCallback(
+    async (gen: number, bars: number) => {
+      const cancelled = () => gen !== genRef.current;
+      const { mode: takeMode, backing: withBacking } = settingsRef.current;
+      let camera: MediaStream | null = null;
+      let tracks: MediaStreamTrack[] = [];
+      let ctx: AudioContext;
+      try {
+        if (takeMode === 'video') camera = await openCamera();
+        if (cancelled()) return;
+        ctx = resumeSharedAudioContext();
+        const cleanup: Array<() => void> = [];
+        cleanupRef.current = cleanup;
+        audioCtxRef.current = ctx;
+        if (withBacking) {
+          const bus = getBackingBus(ctx);
+          const delay = ctx.createDelay(1);
+          cleanup.push(() => delay.disconnect());
+          delay.delayTime.value = outputLatency(ctx);
+          const dest = ctx.createMediaStreamDestination();
+          cleanup.push(() => dest.disconnect());
+          bus.connect(delay);
+          cleanup.push(() => bus.disconnect(delay));
+          delay.connect(dest);
+          recordStreamRef.current = dest.stream;
+          tracks = dest.stream.getAudioTracks();
+        }
+        tracks = [...(camera?.getVideoTracks() ?? []), ...tracks];
+      } catch (e) {
+        return fail(e);
+      }
+      const webHasAudio = withBacking;
+      const fmt = tracks.length > 0 ? pickRecordFormat(takeMode) : { mime: '', ext: 'wav' };
+      try {
+        takeIdRef.current = await recorderBegin(fmt.ext);
+      } catch (e) {
+        return fail(e);
+      }
+      if (cancelled()) {
+        teardown();
+        abortTake();
+        return;
+      }
+      const takeId = takeIdRef.current;
+      fxTakeRef.current = { webStartMs: 0, webHasAudio };
+      deviceLabelRef.current = fxRef.current.device;
+      writeChainRef.current = Promise.resolve();
+      writeErrorRef.current = null;
+      let rec: MediaRecorder | null = null;
+      if (tracks.length > 0) {
+        try {
+          const opts: MediaRecorderOptions = { audioBitsPerSecond: AUDIO_BITRATE };
+          if (fmt.mime) opts.mimeType = fmt.mime;
+          if (takeMode === 'video') opts.videoBitsPerSecond = VIDEO_BITRATE;
+          rec = new MediaRecorder(new MediaStream(tracks), opts);
+          rec.onstart = () => {
+            if (fxTakeRef.current) fxTakeRef.current.webStartMs = wallClockMs();
+          };
+          rec.ondataavailable = (e) => {
+            if (!e.data || e.data.size === 0) return;
+            const blob = e.data;
+            writeChainRef.current = writeChainRef.current
+              .then(() => blob.arrayBuffer())
+              .then((buf) => recorderChunk(takeId, new Uint8Array(buf)))
+              .catch((err) => {
+                writeErrorRef.current ??= err;
+              });
+          };
+          recorderRef.current = rec;
+        } catch (e) {
+          return fail(e);
+        }
+      }
+      const begin = async () => {
+        await fxRecordStart(takeId);
+        if (cancelled()) return;
+        recStartedAtRef.current = performance.now();
+        rec?.start(CHUNK_MS);
+      };
+      if (bars > 0) {
+        const down = await playCountIn(ctx, bars, () => {
+          begin().catch(fail);
+        });
+        if (down === null || cancelled()) return;
+        // Level comes from the FX host's meter; only the clock ticks here.
+        startClock(down, false);
+      } else {
+        try {
+          await begin();
+        } catch (e) {
+          return fail(e);
+        }
+        startClock(performance.now(), false);
+      }
+    },
+    [fail, openCamera, teardown, abortTake, playCountIn, startClock],
+  );
 
   const start = useCallback(async () => {
-    if (phaseRef.current === 'recording' || phaseRef.current === 'saving') return;
+    const now = phaseRef.current;
+    if (now === 'recording' || now === 'saving' || now === 'countin') return;
     setError(null);
     fxTakeRef.current = null;
-    if (fxRef.current.active) return startFx();
+    const gen = ++genRef.current;
+    const cancelled = () => gen !== genRef.current;
+    const bars = settingsRef.current.countIn;
+    // Count-in: the button turns into "Cancel" right away, while inputs arm.
+    if (bars > 0) {
+      setCountInBeat(null);
+      enter('countin');
+    }
+    if (fxRef.current.active) return startFx(gen, bars);
     const nav = globalThis.navigator;
     if (!nav?.mediaDevices?.getUserMedia) {
       setError('Audio input is unavailable in this environment.');
-      setPhase('error');
+      enter('error');
       return;
     }
     const { mode: takeMode, channel: ch, backing: withBacking } = settingsRef.current;
@@ -558,7 +744,12 @@ export const useRecorderEngine = () => {
         stream = await nav.mediaDevices.getUserMedia({ audio: RAW_AUDIO_CONSTRAINTS });
       }
     } catch (e) {
+      if (cancelled()) return;
       return fail(e);
+    }
+    if (cancelled()) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
     }
     streamRef.current = stream;
     const track = stream.getAudioTracks()[0];
@@ -569,8 +760,9 @@ export const useRecorderEngine = () => {
     // 2. Graph on the *shared* context — a private context would drag the
     //    device sample rate around and stutter a running metronome.
     let takeStream: MediaStream;
+    let ctx: AudioContext;
     try {
-      const ctx = resumeSharedAudioContext();
+      ctx = resumeSharedAudioContext();
       // Registered up front so a throw mid-build still unwinds what exists.
       const cleanup: Array<() => void> = [];
       cleanupRef.current = cleanup;
@@ -619,21 +811,28 @@ export const useRecorderEngine = () => {
       return fail(e);
     }
 
-    // 3. Open the take on disk, then start encoding into it.
+    // 3. Open the take on disk and arm the encoder. With a count-in it only
+    //    starts on the last click, so arming latency never delays the take.
     const fmt = pickRecordFormat(takeMode);
     try {
       takeIdRef.current = await recorderBegin(fmt.ext);
     } catch (e) {
       return fail(e);
     }
+    if (cancelled()) {
+      teardown();
+      abortTake();
+      return;
+    }
     const takeId = takeIdRef.current;
     writeChainRef.current = Promise.resolve();
     writeErrorRef.current = null;
+    let rec: MediaRecorder;
     try {
       const opts: MediaRecorderOptions = { audioBitsPerSecond: AUDIO_BITRATE };
       if (fmt.mime) opts.mimeType = fmt.mime;
       if (takeMode === 'video') opts.videoBitsPerSecond = VIDEO_BITRATE;
-      const rec = new MediaRecorder(takeStream, opts);
+      rec = new MediaRecorder(takeStream, opts);
       rec.ondataavailable = (e) => {
         if (!e.data || e.data.size === 0) return;
         const blob = e.data;
@@ -645,33 +844,57 @@ export const useRecorderEngine = () => {
             writeErrorRef.current ??= err;
           });
       };
-      rec.start(CHUNK_MS);
       recorderRef.current = rec;
     } catch (e) {
       return fail(e);
     }
+    const begin = () => {
+      recStartedAtRef.current = performance.now();
+      rec.start(CHUNK_MS);
+    };
 
     // Now that permission is granted, labels resolve — refresh the pickers.
     void refreshDevices();
 
-    startedAtRef.current = performance.now();
-    setElapsedMs(0);
-    setLevel(0);
-    setPhase('recording');
+    if (bars > 0) {
+      const down = await playCountIn(ctx, bars, () => {
+        try {
+          begin();
+        } catch (e) {
+          fail(e);
+        }
+      });
+      if (down === null || cancelled()) return;
+      startClock(down, true);
+    } else {
+      try {
+        begin();
+      } catch (e) {
+        return fail(e);
+      }
+      startClock(performance.now(), true);
+    }
+  }, [fail, openCamera, refreshDevices, startFx, teardown, abortTake, playCountIn, startClock]);
 
-    const buf = new Uint8Array(analyserRef.current!.fftSize);
-    const tick = () => {
-      setElapsedMs(performance.now() - startedAtRef.current);
-      if (analyserRef.current) setLevel(readLevel(analyserRef.current, buf));
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-  }, [fail, openCamera, refreshDevices, startFx]);
+  /** Abort a count-in (or the arming before it): no take is created. */
+  const cancelCountIn = useCallback(() => {
+    genRef.current++;
+    teardown();
+    abortTake();
+    setCountInBeat(null);
+    enter('idle');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `enter` only touches refs / setters
+  }, [teardown, abortTake]);
 
   /** Stops the recorder, waits for every chunk to hit disk and resolves the
    *  take (null if nothing was recorded). The caller indexes it via
    *  `recorderFinish`. Throws when a chunk failed to write. */
   const stop = useCallback(async (): Promise<CapturedTake | null> => {
+    if (phaseRef.current === 'countin') {
+      cancelCountIn();
+      return null;
+    }
+    const autoTrimTake = settingsRef.current.autoTrim;
     const rec = recorderRef.current;
     const takeId = takeIdRef.current;
     const fxTake = fxTakeRef.current;
@@ -680,7 +903,7 @@ export const useRecorderEngine = () => {
       // Pure FX take (audio only, no backing): nothing to drain on this side.
       setPhase('saving');
       stopMeter();
-      const durationMs = Math.max(0, Math.round(performance.now() - startedAtRef.current));
+      const durationMs = Math.max(0, Math.round(performance.now() - recStartedAtRef.current));
       teardown();
       setElapsedMs(0);
       takeIdRef.current = null;
@@ -690,7 +913,9 @@ export const useRecorderEngine = () => {
         durationMs,
         device: deviceLabelRef.current,
         hasVideo: false,
+        camera: null,
         fx: { web_start_ms: 0, web_has_audio: false },
+        autoTrim: autoTrimTake,
       };
     }
     if (!rec || rec.state === 'inactive' || !takeId) {
@@ -701,7 +926,8 @@ export const useRecorderEngine = () => {
     }
     setPhase('saving');
     stopMeter();
-    const durationMs = Math.max(0, Math.round(performance.now() - startedAtRef.current));
+    // File length — from when the encoder started, pre-roll included.
+    const durationMs = Math.max(0, Math.round(performance.now() - recStartedAtRef.current));
     const stopped = new Promise<void>((resolve) => {
       rec.onstop = () => resolve();
     });
@@ -710,7 +936,9 @@ export const useRecorderEngine = () => {
     // `onstop` fires after the final `dataavailable`, so the chain is complete.
     await writeChainRef.current;
     const device = deviceLabelRef.current;
-    const hasVideo = rec.stream.getVideoTracks().length > 0;
+    const videoTrack = rec.stream.getVideoTracks()[0];
+    const hasVideo = videoTrack !== undefined;
+    const camera = videoTrack?.label || null;
     recorderRef.current = null;
     teardown();
     setElapsedMs(0);
@@ -726,8 +954,8 @@ export const useRecorderEngine = () => {
     const fx = fxTake
       ? { web_start_ms: fxTake.webStartMs, web_has_audio: fxTake.webHasAudio }
       : undefined;
-    return { takeId, durationMs, device, hasVideo, fx };
-  }, [teardown, abortTake]);
+    return { takeId, durationMs, device, hasVideo, camera, fx, autoTrim: autoTrimTake };
+  }, [teardown, abortTake, cancelCountIn]);
 
   const reset = useCallback(() => {
     teardown();
@@ -755,6 +983,11 @@ export const useRecorderEngine = () => {
     setChannel,
     backing,
     setBacking,
+    countIn,
+    setCountIn,
+    countInBeat,
+    autoTrim,
+    setAutoTrim,
     preview,
     openPreview,
     closePreview,
