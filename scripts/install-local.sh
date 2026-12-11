@@ -8,9 +8,9 @@
 #
 # Builds only the `.app` (no DMG, no updater artefacts — those need the
 # release signing key that lives in CI), quits the running Stash, replaces
-# /Applications/Stash.app and relaunches it. Signs with the local
-# self-signed identity from `.env.signing` when it is usable (see
-# sign-local.sh), otherwise ad-hoc, like the CI build.
+# /Applications/Stash.app and relaunches it. Re-signs the bundle with the
+# local self-signed identity (see sign-local.sh) when there is one, so macOS
+# permissions survive reinstalls; otherwise it stays ad-hoc like the CI build.
 
 set -euo pipefail
 
@@ -28,15 +28,19 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-# Signing identity: the self-signed one if codesign can actually use it.
-if [[ -f .env.signing ]]; then
-  set -a; . ./.env.signing; set +a
-fi
-if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]] ||
-  ! security find-identity -v -p codesigning | grep -qF "\"$APPLE_SIGNING_IDENTITY\""; then
-  export APPLE_SIGNING_IDENTITY="-"
-fi
-log "Signing identity: ${APPLE_SIGNING_IDENTITY}"
+# Tauri signs the bundle ad-hoc; the stable signature is applied below.
+export APPLE_SIGNING_IDENTITY="-"
+
+# Stable local identity (see sign-local.sh). An ad-hoc signature pins the
+# app to its cdhash, which changes on every build, so macOS (TCC) treats
+# each install as a new app: Camera / Microphone / Accessibility show as
+# allowed in System Settings yet are denied. Signing with the same
+# certificate keeps the designated requirement — and the grants — stable.
+# The cert is addressed by SHA-1 so a duplicate or not-yet-trusted entry
+# with the same name still works.
+SIGN_CN="${STASH_SIGN_CN:-Stash Self-Signed}"
+SIGN_HASH="$(security find-identity -p codesigning |
+  awk -v cn="\"$SIGN_CN\"" 'index($0, cn) { print $2; exit }')"
 
 # Half-installed Command Line Tools ship an empty libc++ include dir; fall
 # back to the SDK copy so C++ deps (whisper, ggml) compile.
@@ -50,6 +54,16 @@ npm run tauri build -- --bundles app \
   --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 [[ -d "$BUILT" ]] || { echo "build produced no $BUILT" >&2; exit 1; }
+
+if [[ -n "$SIGN_HASH" ]]; then
+  log "Signing with \"${SIGN_CN}\" (${SIGN_HASH})"
+  # Inside out: the bundled CLI first, then the app that seals it.
+  codesign --force --sign "$SIGN_HASH" "$BUILT/Contents/Resources/bin/stash"
+  codesign --force --sign "$SIGN_HASH" "$BUILT"
+  codesign --verify --strict "$BUILT"
+else
+  log "No \"${SIGN_CN}\" identity (run scripts/sign-local.sh) — keeping the ad-hoc signature; macOS will re-ask for permissions"
+fi
 
 log "Quitting the running Stash…"
 osascript -e 'tell application id "com.opsrv.stash" to quit' >/dev/null 2>&1 || true
