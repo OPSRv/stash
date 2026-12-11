@@ -96,7 +96,9 @@ export const TunerShell = () => {
   // Rendered inside a modal surface (`--bg-pane`), so the "cards" here are
   // the bento inner surfaces: `--bg-elev` at `--r-card-inner`, split by gaps.
   return (
-    <div className="flex w-full flex-col gap-3" data-testid="tuner-shell">
+    // Query container (it stretches to the host modal's width), so the
+    // pickers stack when the modal is phone-narrow.
+    <div className="@container flex w-full flex-col gap-3" data-testid="tuner-shell">
       {/* Hero — note name, cents and the flat meter. */}
       <section className="tuner-surface" aria-label="Tuner reading">
         <CardHeader
@@ -156,7 +158,7 @@ export const TunerShell = () => {
       </section>
 
       {/* Tuning + input pickers. */}
-      <section className="tuner-surface grid grid-cols-2 gap-3" aria-label="Tuner setup">
+      <section className="tuner-surface grid grid-cols-2 gap-3 @max-md:grid-cols-1" aria-label="Tuner setup">
         <label className="flex min-w-0 flex-col gap-1.5">
           <span className="text-meta t-secondary">Tuning</span>
           <TuningSelect value={tuning} onChange={setTuning} />

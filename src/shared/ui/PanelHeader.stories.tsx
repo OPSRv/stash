@@ -69,3 +69,43 @@ export const DiskHogsWithSegment: Story = {
     return <Demo />;
   },
 };
+
+/** Compact container (< 672 px — the card is an `@container`): glyph + title
+ *  on the first line, `inlineRight` and `trailing` each on their own line. */
+export const CompactContainer: Story = {
+  render: () => {
+    const Demo = () => {
+      const [sort, setSort] = useState<'size' | 'recent'>('size');
+      return (
+        <div className="@container pane rounded-xl overflow-hidden" style={{ width: 360 }}>
+          <PanelHeader
+            icon={<SearchIcon size={22} />}
+            title="Large files"
+            description="Files over 500 MB in your home folder"
+            inlineRight={
+              <SegmentedControl<'size' | 'recent'>
+                size="sm"
+                value={sort}
+                onChange={setSort}
+                options={[
+                  { value: 'size', label: 'By size' },
+                  { value: 'recent', label: 'Recent' },
+                ]}
+              />
+            }
+            trailing={
+              <>
+                <div className="t-primary font-semibold tabular-nums">24.1 GB</div>
+                <Button size="sm" variant="soft">Rescan</Button>
+                <Button size="sm" variant="soft" leadingIcon={<TrashIcon size={12} />}>
+                  Trash selected
+                </Button>
+              </>
+            }
+          />
+        </div>
+      );
+    };
+    return <Demo />;
+  },
+};

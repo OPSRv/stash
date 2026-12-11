@@ -26,6 +26,12 @@ vi.mock('./webchatApi', () => ({
 }));
 
 // openUrl isn't in the global mock — stub it here so the module imports cleanly.
+// The test setup reports every element as 600 px wide, which is the compact
+// container tier (forced icon rail). These tests cover the desktop sidebar.
+vi.mock('../../shared/hooks/useContainerTier', () => ({
+  useContainerTier: () => 'wide',
+}));
+
 vi.mock('@tauri-apps/plugin-opener', () => ({
   openUrl: vi.fn().mockResolvedValue(undefined),
   revealItemInDir: vi.fn().mockResolvedValue(undefined),

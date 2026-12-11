@@ -174,7 +174,9 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
 
       {hasParams ? (
         <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
-          <div className="flex flex-wrap justify-center gap-y-6 pb-1 [&>*]:w-1/3">
+          {/* 3 per row in the 420 px side card; once the card spans the
+              stacked column (< 1024 px) more fit per row, back to 3 on a phone. */}
+          <div className="flex flex-wrap justify-center gap-y-6 pb-1 [&>*]:w-1/3 @max-5xl:[&>*]:w-1/5 @max-3xl:[&>*]:w-1/4 @max-2xl:[&>*]:w-1/3">
             {defs.map((def, i) => {
               if (!def[0]) return null;
               const value = params?.[i] ?? def[2];

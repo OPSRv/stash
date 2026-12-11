@@ -34,7 +34,7 @@ export const DetectedPreviewCard = ({
     rounded="card"
     className={`shrink-0 flex flex-wrap gap-5 items-center stash-fade-in${muted ? ' opacity-85' : ''}`}
   >
-    <div className="w-40 h-[90px] rounded-[var(--r-card-inner)] overflow-hidden relative shrink-0 [background:var(--bg-elev)]">
+    <div className="w-40 h-[90px] @max-2xl:w-full @max-2xl:h-auto @max-2xl:aspect-video rounded-[var(--r-card-inner)] overflow-hidden relative shrink-0 [background:var(--bg-elev)]">
       {thumbnail && (
         <img src={thumbnail} alt="" className="w-full h-full object-cover" />
       )}
@@ -51,7 +51,7 @@ export const DetectedPreviewCard = ({
       {footerText && <div className="mt-0.5 t-tertiary text-meta truncate">{footerText}</div>}
     </div>
     {trailing && (
-      <div className="flex items-center gap-2 flex-wrap basis-full md:basis-auto justify-end">
+      <div className="flex items-center gap-2 flex-wrap basis-full @5xl:basis-auto justify-end">
         {trailing}
       </div>
     )}

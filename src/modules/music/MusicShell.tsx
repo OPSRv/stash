@@ -135,7 +135,9 @@ export const MusicShell = () => {
   const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
   return (
-    <PageCanvas scroll={false} ariaLabel="YouTube Music">
+    // stackScroll off: the native webview sits over the sizer's measured rect
+    // and does not follow canvas scrolling, so the canvas stays fixed.
+    <PageCanvas scroll={false} stackScroll={false} ariaLabel="YouTube Music">
       <Card
         rounded="card"
         padding="lg"

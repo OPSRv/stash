@@ -349,7 +349,7 @@ export const AudioRecorder = ({ open, onCancel, onComplete }: Props) => {
       // (elevated flat surface, hairline-strong border, 12 px radius,
       // 18 px padding, the floating-overlay shadow stack). Bespoke surface
       // utilities (`.modal-surface`) retired here.
-      panelClassName="modal-panel w-[360px] flex flex-col items-center gap-3.5"
+      panelClassName="modal-panel w-[360px] max-w-full flex flex-col items-center gap-3.5"
     >
         {state === 'recording' && (
           <>

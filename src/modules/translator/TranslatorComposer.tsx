@@ -69,7 +69,7 @@ export const TranslatorComposer = ({
           form the card's bottom row instead of a window-wide footer. */}
       <section
         aria-label="Source text"
-        className="min-h-0 h-full flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] p-(--sp-card)"
+        className="min-h-0 h-full flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] p-(--sp-card) @max-2xl:h-auto @max-2xl:min-h-[15rem]"
       >
         <div className="shrink-0 flex items-center gap-2 min-h-9 mb-4">
           <span className="h-8 px-3.5 rounded-full inline-flex items-center gap-2 min-w-0 [background:var(--bg-elev)]">
@@ -154,7 +154,7 @@ export const TranslatorComposer = ({
           card tints accent once a live translation is on screen. */}
       <section
         aria-label="Translation"
-        className={`min-h-0 h-full flex flex-col rounded-[var(--r-card)] p-(--sp-card) transition-colors ${
+        className={`min-h-0 h-full flex flex-col rounded-[var(--r-card)] p-(--sp-card) transition-colors @max-2xl:h-auto @max-2xl:min-h-[13rem] ${
           hasLiveResult ? 'stash-card stash-card--accent' : '[background:var(--bg-pane)]'
         }`}
       >
@@ -175,7 +175,7 @@ export const TranslatorComposer = ({
           )}
         </div>
         <div
-          className="stash-selectable flex-1 min-h-0 t-primary text-title leading-relaxed whitespace-pre-wrap break-words overflow-y-auto"
+          className="stash-selectable flex-1 min-h-0 @max-2xl:flex-none t-primary text-title leading-relaxed whitespace-pre-wrap break-words overflow-y-auto"
           dir={isRtl(target) ? 'rtl' : 'auto'}
           aria-live="polite"
           aria-label={`Translation in ${toLabel}`}

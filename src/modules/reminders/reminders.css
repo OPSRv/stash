@@ -87,3 +87,25 @@
   height: 6px;
   border-radius: 999px;
 }
+
+/* Compact tier (< 672 px — phone or a narrow column): cells shrink to
+ * ~40 px, too narrow for the count chip beside the day number. Centre the
+ * day, drop the chip and keep the dot as the "has reminders" cue (the
+ * selected day's list below still shows every reminder). */
+@container (max-width: 671.98px) {
+  .stash-rem-cell {
+    padding: 6px 4px;
+    align-items: center;
+    justify-content: center;
+  }
+  .stash-rem-cell-count {
+    display: none;
+  }
+  .stash-rem-cell-dot {
+    left: 50%;
+    bottom: 5px;
+    width: 5px;
+    height: 5px;
+    transform: translateX(-50%);
+  }
+}

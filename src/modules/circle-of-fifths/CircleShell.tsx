@@ -90,18 +90,21 @@ export const CircleShell = () => {
   }, []);
 
   return (
+    // Responds to the host section's width (container tiers): wheel beside
+    // the workbench on a wide host; stacked below 1024 px (wheel card on
+    // top, the key text beside the wheel), then fully single-column.
     <div
       ref={rootRef}
-      className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.75fr)_minmax(0,1fr)] gap-(--sp-gap)"
+      className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.75fr)_minmax(0,1fr)] gap-(--sp-gap) @max-5xl:grid-cols-1"
     >
       {/* Hero: the selected key at display size over the wheel. */}
       <Card
         rounded="card"
         padding="lg"
-        className="flex min-h-0 min-w-0 flex-col"
+        className="flex min-h-0 min-w-0 flex-col @max-5xl:flex-row @max-5xl:items-start @max-5xl:gap-(--sp-gap) @max-md:flex-col @max-md:items-stretch @max-md:gap-0"
         ariaLabel="Circle of fifths"
       >
-        <div className="flex shrink-0 items-start gap-3">
+        <div className="flex shrink-0 items-start gap-3 @max-5xl:min-w-0 @max-5xl:flex-1 @max-md:flex-none">
           <div className="min-w-0 flex-1">
             <div className="t-tertiary text-meta">Key</div>
             <div className="truncate text-display t-primary" aria-live="polite">
@@ -118,7 +121,9 @@ export const CircleShell = () => {
             {soundOn ? <SpeakerIcon size={18} /> : <SpeakerMutedIcon size={18} />}
           </IconButton>
         </div>
-        <div className="relative mt-4 min-h-0 flex-1">
+        {/* Wide: the wheel fills the card height beside the workbench.
+            Stacked: a square that scales with the card, capped at 22rem. */}
+        <div className="relative mt-4 min-h-[240px] flex-1 @max-5xl:mt-0 @max-5xl:aspect-square @max-5xl:min-h-0 @max-5xl:w-[min(22rem,55%)] @max-5xl:flex-none @max-md:mt-4 @max-md:w-full @max-md:max-w-[22rem] @max-md:self-center">
           <div className="absolute inset-0">
             <CircleSvg onAltSelect={transposeTo} />
           </div>
@@ -127,7 +132,7 @@ export const CircleShell = () => {
 
       {/* Workbench: key chords + assistant over the progression and neck. */}
       <div className="flex min-h-0 min-w-0 flex-col gap-(--sp-gap)">
-        <div className="grid min-h-0 flex-1 grid-cols-2 gap-(--sp-gap)">
+        <div className="grid min-h-0 flex-1 grid-cols-2 gap-(--sp-gap) @max-2xl:grid-cols-1">
           <KeyPanel />
           <AiPanel />
         </div>

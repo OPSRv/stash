@@ -22,9 +22,10 @@ type CardHeaderProps = {
 /// The bento card header row: title (+ caption) on the left, one action
 /// on the right. Rendered by `Card` when `heading` is passed; exported so
 /// custom surfaces (virtualised lists, split cards) can reuse the exact
-/// same row.
+/// same row. Narrow cards: the title truncates down to 8rem, below that the
+/// action wraps onto its own line (right-aligned) instead of crushing it.
 export const CardHeader = ({ title, subtitle, action, icon, className = '' }: CardHeaderProps) => (
-  <div className={`flex items-center gap-3 min-h-9 ${className}`}>
+  <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 min-h-9 ${className}`}>
     {icon != null && (
       <span
         aria-hidden
@@ -33,11 +34,15 @@ export const CardHeader = ({ title, subtitle, action, icon, className = '' }: Ca
         {icon}
       </span>
     )}
-    <div className="min-w-0 flex-1">
+    <div className="min-w-[min(8rem,100%)] flex-1 basis-0">
       <div className="t-primary text-title font-medium truncate">{title}</div>
       {subtitle != null && <div className="t-tertiary text-meta truncate">{subtitle}</div>}
     </div>
-    {action != null && <div className="shrink-0 flex items-center gap-2">{action}</div>}
+    {action != null && (
+      <div className="shrink-0 max-w-full ml-auto flex flex-wrap items-center justify-end gap-2">
+        {action}
+      </div>
+    )}
   </div>
 );
 

@@ -380,6 +380,31 @@
     -webkit-font-smoothing: antialiased;
     height: 100%;
   }
+  /* Responsive — phone viewport (< 640 px, same edge as Tailwind `max-sm:`).
+   * Tighter bento rhythm and one step smaller `text-display`, so every
+   * consumer of the tokens adapts without per-module overrides. */
+  @media (width < 40rem) {
+    :root {
+      --sp-canvas: 12px;
+      --sp-gap: 12px;
+      --sp-card: 16px;
+      --r-card: 18px;
+      --text-display: 36px;
+      --text-display--line-height: 40px;
+      /* Room kept free above the floating bottom tab bar (48 px pill + 12 px
+       * offset + 16 px air) — PopupShell's content padding, toasts. */
+      --shell-bottom-nav-space: 76px;
+    }
+  }
+  /* Safe areas (notch / home indicator) — `viewport-fit=cover` in
+   * index.html makes `env(safe-area-inset-*)` non-zero on phones; on the
+   * desktop popup they resolve to 0, so this is a no-op there. */
+  #root {
+    /* Dynamic viewport height: excludes collapsing mobile browser chrome. */
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
   html.light,
   html.light body {
     color: rgba(20, 22, 28, 0.92);
@@ -1447,3 +1472,119 @@ code,
 .notes-md img { max-width: 100%; border-radius: 6px; margin: 8px 0; }
 .notes-md a { color: rgba(var(--stash-accent-rgb), 1); text-decoration: underline; text-decoration-style: dotted; }
 
+
+/* ─── Responsive contract ──────────────────────────────────────────────────
+ * Content layouts respond to their CONTAINER (Tailwind `@max-5xl:` medium
+ * < 1024 px, `@max-2xl:` compact < 672 px); the shell and overlays respond
+ * to the VIEWPORT (`max-sm:` phone < 640 px, `max-lg:` tablet < 1024 px).
+ * Query containers: each PopupShell tab, PageCanvas, both SplitPane panes,
+ * CollapsibleSection bodies. See CLAUDE.md → "Responsive". */
+
+@layer components {
+  /* CardGrid: the column template lives in custom properties so it can
+   * change per container tier (an inline `grid-template-columns` could not).
+   * `--cg-cols` = desktop, `--cg-cols-md` = medium, `--cg-cols-sm` = compact
+   * (CardGrid always sets all three, so nested grids never inherit). */
+  .card-grid {
+    grid-template-columns: var(--cg-cols);
+  }
+  .card-grid--fill {
+    flex: 1 1 0%;
+    min-height: 0;
+  }
+  @container (width < 64rem) {
+    .card-grid {
+      grid-template-columns: var(--cg-cols-md);
+    }
+  }
+  @container (width < 42rem) {
+    .card-grid {
+      grid-template-columns: var(--cg-cols-sm);
+    }
+    /* Stacked fill grids size to their content (the canvas scrolls). */
+    .card-grid--fill {
+      flex: none;
+    }
+  }
+
+  /* SplitPane: side by side by default (the stacked tier is below,
+   * unlayered). */
+  .split-pane__start {
+    flex: 0 0 var(--split-ratio);
+  }
+  .split-pane__end {
+    flex: 1 1 0%;
+  }
+
+  /* Touch: ≥ 44 px hit area for the shared controls without changing their
+   * painted size — an invisible pseudo-element extends the box to 44 × 44
+   * when it is smaller (never shrinks a bigger control). Opt in elsewhere
+   * with `.hit-slop`. */
+  @media (pointer: coarse) {
+    .stash-btn,
+    .icon-btn,
+    .seg button,
+    .hit-slop {
+      position: relative;
+    }
+    .stash-btn::after,
+    .icon-btn::after,
+    .seg button::after,
+    .hit-slop::after {
+      content: '';
+      position: absolute;
+      top: min(0px, calc(50% - 22px));
+      bottom: min(0px, calc(50% - 22px));
+      left: min(0px, calc(50% - 22px));
+      right: min(0px, calc(50% - 22px));
+    }
+  }
+}
+
+/* SplitPane stacked (below the medium tier of its host). Unlayered so it
+ * beats the panes' `min-h-0` utilities. */
+@container (width < 64rem) {
+  .split-pane {
+    flex-direction: column;
+    gap: var(--sp-gap);
+    overflow-y: auto;
+  }
+  .split-pane__sep {
+    display: none;
+  }
+  .split-pane__start,
+  .split-pane__end {
+    flex: none;
+  }
+  .split-pane__start {
+    min-height: var(--split-stack-min-h, 24rem);
+  }
+}
+
+/* PageCanvas `scroll={false}` (fixed-height screen with one `flex-1 min-h-0`
+ * child) turns into a vertical scroller in the compact tier: rows stop
+ * shrinking, and the fill child keeps a usable height instead of being
+ * squeezed to nothing. Unlayered so it beats the `.flex-1` utility. */
+@container (width < 42rem) {
+  .page-canvas[data-stack-scroll] {
+    overflow-y: auto;
+  }
+  .page-canvas[data-stack-scroll] > * {
+    flex-shrink: 0;
+  }
+  .page-canvas[data-stack-scroll] > .flex-1:not(.card-grid) {
+    min-height: var(--stack-fill-min-h, 60dvh);
+  }
+}
+
+/* Touch devices have no hover: reveal the hover-only controls
+ * (`opacity-0 group-hover:opacity-100`) permanently. Matches the canonical
+ * class pattern automatically; anything else opts in with `.touch-reveal`.
+ * Unlayered so it beats the `.opacity-0` utility. */
+@media (hover: none) {
+  [class*='group-hover:opacity-100'],
+  [class*='group-hover/'][class*='opacity-100'],
+  .touch-reveal {
+    opacity: 1;
+  }
+}

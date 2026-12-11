@@ -51,7 +51,7 @@ export const TranslatorHistoryPanel = ({
   return (
     <section
       aria-label="Translation history"
-      className="min-h-0 h-full flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden"
+      className="min-h-0 h-full flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden @max-5xl:col-span-2 @max-2xl:col-span-1 @max-2xl:h-auto @max-2xl:min-h-[60dvh]"
     >
       <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-3 flex flex-col gap-3">
         <CardHeader

@@ -121,7 +121,7 @@ export function DigestPanel() {
         title="Digest days"
         description="Weekdays the digest goes out."
         control={
-          <div role="group" aria-label="Digest days" className="flex items-center gap-1">
+          <div role="group" aria-label="Digest days" className="flex flex-wrap items-center gap-1">
             {DAYS.map((d, i) => {
               const bit = 1 << i;
               const on = (settings.weekdays & bit) !== 0;

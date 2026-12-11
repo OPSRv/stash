@@ -78,34 +78,44 @@ export const StudioShell = () => {
     // the shared tokens; every tool renders its own cards on the canvas.
     <div className="relative h-full min-h-0">
       <PageCanvas scroll={false} ariaLabel="Studio">
+      {/* Named query container = the SplitPane's own width, so the tools
+          column can tell "stacked" (< 1024 px) from "narrow side column". */}
+      <div className="@container/studio h-full min-h-0 w-full">
       <SplitPane
         ratio={layout.ratio}
         onRatioChange={setRatio}
         min={RATIO_MIN}
         max={RATIO_MAX}
         label="Resize recorder and tools"
+        // Stacked (narrow Studio): the recorder keeps room for its hero, a
+        // few takes and the backing footer above the tools.
+        stackMinHeight="min(32rem, 75dvh)"
         start={
           <section aria-label="Recorder" className="flex min-h-0 flex-1">
             <RecorderShell embedded previewHost={previewHost} renderDrums={renderDrums} />
           </section>
         }
         end={
-          <div className="flex min-h-0 flex-1 flex-col gap-(--sp-gap) overflow-y-auto overflow-x-hidden">
+          // Side by side this column scrolls on its own; stacked (< 1024 px)
+          // the SplitPane itself scrolls, so the column just grows with its
+          // content — no nested scroller fighting the page scroll.
+          <div className="flex min-h-0 flex-1 flex-col gap-(--sp-gap) overflow-y-auto overflow-x-hidden @max-5xl/studio:flex-none @max-5xl/studio:overflow-visible">
             <CollapsibleSection
               title="Metronome"
               open={layout.open.metronome}
               onOpenChange={(o) => setOpen('metronome', o)}
-              bodyClassName="flex h-[320px] shrink-0"
+              bodyClassName="flex min-h-[300px] shrink-0"
             >
               {/* Always mounted (hidden when collapsed) so the click keeps
-                  ticking and `metronome:remote` stays answered. */}
+                  ticking and `metronome:remote` stays answered. Section
+                  bodies size to their tool's content (no fixed heights). */}
               <MetronomeShell embedded />
             </CollapsibleSection>
             <CollapsibleSection
               title="Drums"
               open={layout.open.drums}
               onOpenChange={(o) => setOpen('drums', o)}
-              bodyClassName="flex h-[520px] shrink-0 flex-col"
+              bodyClassName="flex shrink-0 flex-col"
             >
               {drumsMounted && (
                 <Suspense fallback={<CenterSpinner />}>
@@ -117,7 +127,7 @@ export const StudioShell = () => {
               title="Circle of fifths"
               open={layout.open.circle}
               onOpenChange={(o) => setOpen('circle', o)}
-              bodyClassName="flex h-[480px] shrink-0 flex-col"
+              bodyClassName="flex shrink-0 flex-col"
             >
               {layout.open.circle && (
                 <Suspense fallback={<CenterSpinner />}>
@@ -140,6 +150,7 @@ export const StudioShell = () => {
           </div>
         }
       />
+      </div>
       </PageCanvas>
       {/* Overlay layer for the recorder's floating camera preview — spans the
           whole Studio so the framing stays in sight whichever tool you're

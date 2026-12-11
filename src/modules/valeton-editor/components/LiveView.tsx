@@ -23,13 +23,13 @@ export const LiveView = () => {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-(--sp-gap)">
-      <div className="flex shrink-0 items-center gap-6 rounded-[var(--r-card)] p-(--sp-card) [background:var(--bg-pane)]">
+      <div className="flex shrink-0 items-center gap-6 rounded-[var(--r-card)] p-(--sp-card) [background:var(--bg-pane)] @max-2xl:gap-2">
         <span>
           <IconButton size="lg" data-testid="live_prev" title="Previous patch" disabled={locked} onClick={() => prevPatch()}>
             <IconChevronLeft />
           </IconButton>
         </span>
-        <div className="flex min-w-0 flex-1 items-baseline justify-center gap-5">
+        <div className="flex min-w-0 flex-1 items-baseline justify-center gap-5 @max-2xl:gap-3">
           <strong data-id="live_number" className="text-display accent-fg tabular-nums">
             {String(number).padStart(2, '0')}
           </strong>
@@ -44,7 +44,7 @@ export const LiveView = () => {
         </span>
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-5 grid-rows-2 gap-(--sp-gap)">
+      <div className="grid min-h-0 flex-1 grid-cols-5 grid-rows-2 gap-(--sp-gap) @max-2xl:flex-none @max-2xl:grid-cols-2 @max-2xl:grid-rows-none @max-2xl:auto-rows-[9rem]">
         {LIVE_ORDER.map((b) => {
           const block = BLOCKS[b];
           const on = enabled[b];
@@ -56,7 +56,7 @@ export const LiveView = () => {
               data-id={`${block.key}_live`}
               aria-pressed={on}
               aria-label={`${block.label} — ${model}`}
-              className={`ve-chain-card flex min-h-0 flex-col items-center justify-center gap-3 p-4 text-center ring-focus disabled:opacity-50 ${
+              className={`ve-chain-card flex min-h-0 min-w-0 flex-col items-center justify-center gap-3 p-4 text-center @max-2xl:gap-2 ring-focus disabled:opacity-50 ${
                 on ? 've-chain-card--on' : ''
               }`}
               disabled={locked}

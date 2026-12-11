@@ -12,7 +12,11 @@ type DropPos = 'before' | 'after' | null;
    (slot code, block glyph, model name, on/off switch) with drag&drop
    reordering. Click opens the block's parameter card; double-click or the
    switch toggles it. On = accent-soft surface + accent glyph, off = muted;
-   the open block carries the accent ring. */
+   the open block carries the accent ring.
+   Responsive: once stacked above the parameter card (< 1024 px) the rows get
+   a fixed height; below 768 px the chain becomes one horizontally swipeable
+   row (the chain is linear, the open block's knobs stay right below it, and
+   drag&drop keeps its left/right drop logic). */
 export const SignalChain = () => {
   const order = useStore((s) => s.order);
   const enabled = useStore((s) => s.enabled);
@@ -55,7 +59,7 @@ export const SignalChain = () => {
   return (
     <div
       id="btn_list"
-      className="grid min-h-0 flex-1 grid-cols-5 grid-rows-2 gap-(--sp-gap)"
+      className="grid min-h-0 flex-1 grid-cols-5 grid-rows-2 gap-(--sp-gap) @max-5xl:flex-none @max-5xl:grid-rows-[repeat(2,10rem)] @max-3xl:grid-flow-col @max-3xl:grid-cols-none @max-3xl:grid-rows-[10rem] @max-3xl:auto-cols-[9.5rem] @max-3xl:snap-x @max-3xl:snap-mandatory @max-3xl:overflow-x-auto"
       aria-label="Signal chain"
     >
       {order.map((b, pos) => {
@@ -78,7 +82,7 @@ export const SignalChain = () => {
           <div
             key={b}
             data-id={`order_${b}`}
-            className={`ve-chain-card group relative min-h-0 ${surface} ${isOpen ? 've-chain-card--open' : ''} ${
+            className={`ve-chain-card group relative min-h-0 @max-3xl:snap-start ${surface} ${isOpen ? 've-chain-card--open' : ''} ${
               block.draggable && !locked ? 'cursor-grab' : ''
             } ${dragged === b ? 'opacity-50' : ''} ${locked ? 'opacity-50' : ''}`}
             draggable={block.draggable && !locked}

@@ -240,10 +240,9 @@ export function ConverterShell() {
 
   return (
     <PageCanvas scroll={false} ariaLabel="Convert">
-      <div
-        className="flex-1 min-h-0 grid gap-(--sp-gap)"
-        style={{ gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)' }}
-      >
+      {/* Medium (< 1024 px): Activity stacks below Source/Options and this
+          grid scrolls; compact: the canvas scrolls instead. */}
+      <div className="flex-1 min-h-0 grid gap-(--sp-gap) grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] @max-5xl:grid-cols-1 @max-5xl:content-start @max-5xl:overflow-y-auto @max-2xl:flex-none @max-2xl:overflow-visible">
         {/* Left column: source (drop) card, then the options for the
             loaded file. */}
         <div className="min-h-0 flex flex-col gap-(--sp-gap)">
@@ -287,7 +286,7 @@ export function ConverterShell() {
               padding="lg"
               heading="Options"
               subheading="Load a file to see what it can become"
-              className="flex-1 min-h-0 flex flex-col"
+              className="flex-1 min-h-0 flex flex-col @max-5xl:min-h-[18rem] @max-2xl:min-h-0"
             >
               <div className="flex-1 flex items-center justify-center">
                 <EmptyState
@@ -306,7 +305,7 @@ export function ConverterShell() {
           rounded="card"
           padding="none"
           ariaLabel="Conversion activity"
-          className="min-h-0 flex flex-col overflow-hidden"
+          className="min-h-0 flex flex-col overflow-hidden @max-5xl:min-h-[20rem]"
         >
           <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-3">
             <CardHeader

@@ -367,8 +367,10 @@ export const AiShell = () => {
   const model = modelLabel(settings.aiProvider, settings.aiModel);
 
   return (
-    <PageCanvas scroll={false}>
-      <div className="flex-1 min-h-0 flex gap-(--sp-gap)">
+    // Compact: the session list stacks above the thread as a short strip
+    // (toggled by the same chevron) so the composer stays on screen.
+    <PageCanvas scroll={false} stackScroll={false}>
+      <div className="flex-1 min-h-0 flex gap-(--sp-gap) @max-2xl:flex-col">
         <SessionSidebar
           sessions={sessions}
           activeId={activeId}
@@ -393,7 +395,7 @@ export const AiShell = () => {
               tooltipSide="bottom"
               size="lg"
             >
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="@max-2xl:rotate-90">
                 <path
                   d={sidebarExpanded ? 'M9 3 L5 7 L9 11' : 'M5 3 L9 7 L5 11'}
                   fill="none"
@@ -422,7 +424,7 @@ export const AiShell = () => {
             </div>
             <span
               title={model}
-              className="shrink min-w-0 max-w-[360px] h-9 px-4 rounded-full inline-flex items-center gap-2 [background:var(--bg-elev)] t-secondary text-meta"
+              className="shrink min-w-0 max-w-[360px] @max-2xl:max-w-[45%] h-9 px-4 rounded-full inline-flex items-center gap-2 [background:var(--bg-elev)] t-secondary text-meta"
             >
               <span aria-hidden className="shrink-0 w-2 h-2 rounded-full [background:var(--stash-accent)]" />
               <span className="truncate">{model}</span>

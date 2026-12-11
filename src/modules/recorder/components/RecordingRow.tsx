@@ -103,7 +103,7 @@ export const RecordingRow = ({
 
   const row = (
     <div className="recorder-row-inner recorder-take group relative flex flex-col gap-2 p-3">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {!rec.has_video && (
           <span className="recorder-take-icon" aria-hidden>
             <MicIcon size={16} />
@@ -134,7 +134,7 @@ export const RecordingRow = ({
           </div>
         )}
         <div
-          className="min-w-0 flex-1"
+          className="min-w-[min(9rem,100%)] flex-1 basis-0"
           onDoubleClick={() => !editing && setEditing(true)}
         >
           {editing ? (
@@ -166,6 +166,9 @@ export const RecordingRow = ({
           )}
         </div>
 
+        {/* Actions cluster — in a narrow column it wraps under the name as
+            one right-aligned row instead of crushing the title. */}
+        <div className="ml-auto flex shrink-0 items-center">
         {rec.has_video && (
           <IconButton onClick={onPlayVideo} title="Play video">
             <PlayIcon size={13} />
@@ -211,6 +214,7 @@ export const RecordingRow = ({
             </IconButton>
           </div>
         )}
+        </div>
       </div>
 
       {url && !rec.has_video && (

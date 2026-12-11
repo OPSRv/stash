@@ -20,7 +20,8 @@ type CollapsibleSectionProps = {
 /// `open` (and its persistence). Bento look: the header is a flat pill on the
 /// `--bg-pane` surface (card hover tint), so a collapsed section reads as a
 /// slim card on the canvas; the body (usually the tool's own cards) sits
-/// under it. The chevron rotation respects reduced motion.
+/// under it. The chevron rotation respects reduced motion. The body is a
+/// CSS query container (responsive contract, see PageCanvas).
 export const CollapsibleSection = ({
   title,
   open,
@@ -59,7 +60,9 @@ export const CollapsibleSection = ({
         </button>
         {trailing}
       </div>
-      <div id={bodyId} hidden={!open} className={open ? `pt-3 ${bodyClassName}` : undefined}>
+      {/* Query container: tools embedded here respond to the section's
+          width via `@max-5xl:` / `@max-2xl:`. */}
+      <div id={bodyId} hidden={!open} className={open ? `@container pt-3 ${bodyClassName}` : '@container'}>
         {children}
       </div>
     </section>

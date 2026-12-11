@@ -300,7 +300,7 @@ export const SmartScanPanel = () => {
         ))}
       </div>
 
-      <div className="px-4 py-3 border-t hair flex items-center justify-between">
+      <div className="px-4 py-3 border-t hair flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <Button size="sm" variant="ghost" onClick={scan} disabled={scanning || cleaning}>
           Rescan
         </Button>

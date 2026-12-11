@@ -4,6 +4,7 @@ import { Badge } from '../../shared/ui/Badge';
 import { IconButton } from '../../shared/ui/IconButton';
 import { SearchInput } from '../../shared/ui/SearchInput';
 import { SideNav, type SideNavGroup } from '../../shared/ui/SideNav';
+import { SideNavLayout } from '../../shared/ui/SideNavLayout';
 import { PanelLeftIcon } from '../../shared/ui/icons';
 import { SmartScanPanel } from './SmartScanPanel';
 import { DockerPanel } from './DockerPanel';
@@ -324,8 +325,8 @@ export const SystemShell = () => {
   }));
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="shrink-0 h-full min-h-0 py-(--sp-canvas) pl-(--sp-canvas)">
+    <SideNavLayout
+      nav={
         <SideNav
           ariaLabel="System module sections"
           groups={navGroups}
@@ -368,19 +369,20 @@ export const SystemShell = () => {
             ) : undefined
           }
         />
-      </div>
+      }
+    >
       <section className="flex-1 min-w-0 min-h-0 flex flex-col">
         {CANVAS_PANELS.has(tab) ? (
           body
         ) : (
           <div className="flex-1 min-h-0 flex flex-col p-(--sp-canvas)">
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)]">
+            <div className="@container flex-1 min-h-0 flex flex-col overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)]">
               {body}
             </div>
           </div>
         )}
       </section>
-    </div>
+    </SideNavLayout>
   );
 };
 

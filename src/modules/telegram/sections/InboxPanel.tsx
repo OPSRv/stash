@@ -328,7 +328,9 @@ export function InboxPanel() {
   const selCount = selection.size;
 
   return (
-    <div className="flex-1 min-h-0 flex gap-(--sp-gap)">
+    // Medium: the summary column becomes a row of cards under the thread;
+    // compact: everything stacks (thread first) and the canvas scrolls.
+    <div className="flex-1 min-h-0 flex gap-(--sp-gap) @max-5xl:flex-col @max-2xl:flex-none">
       <InboxSummary items={allItems} loaded={loaded} connection={connection} />
 
       {/* Thread card: header row (title + search, or the bulk actions
@@ -336,7 +338,7 @@ export function InboxPanel() {
       <section
         ref={panelRef}
         aria-label="Telegram inbox"
-        className="flex-1 min-w-0 min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden"
+        className="flex-1 min-w-0 min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden @max-2xl:flex-none @max-2xl:h-[75dvh]"
       >
         <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-3">
           {selCount > 0 ? (
@@ -381,7 +383,7 @@ export function InboxPanel() {
               }
               action={
                 hasItems ? (
-                  <div className="w-[300px]">
+                  <div className="w-[300px] max-w-full">
                     <SearchInput
                       variant="surface"
                       value={query}
@@ -517,7 +519,10 @@ const InboxSummary = ({ items, loaded, connection }: InboxSummaryProps) => {
     : { label: 'Unknown', hint: 'Connection status could not be read.' };
 
   return (
-    <aside aria-label="Inbox summary" className="w-[340px] shrink-0 min-h-0 flex flex-col gap-(--sp-gap) overflow-y-auto">
+    <aside
+      aria-label="Inbox summary"
+      className="w-[340px] shrink-0 min-h-0 flex flex-col gap-(--sp-gap) overflow-y-auto @max-5xl:order-last @max-5xl:w-full @max-5xl:max-h-[40%] @max-5xl:grid @max-5xl:grid-cols-3 @max-5xl:items-start @max-2xl:grid-cols-1 @max-2xl:max-h-none @max-2xl:overflow-visible"
+    >
       <Card rounded="card" padding="lg" heading="Inbox" headerIcon={<PlaneGlyph />}>
         <div className="flex items-end justify-between gap-3">
           <div>
@@ -744,7 +749,7 @@ const InboxRow = ({
         : '[background:var(--bg-elev)] hover:[box-shadow:inset_0_0_0_1px_var(--hairline-strong)]'
     }`}
   >
-    <div className="flex items-center gap-2 text-meta t-tertiary">
+    <div className="flex flex-wrap items-center gap-2 text-meta t-tertiary">
       {/* Hidden checkbox kept purely for assistive tech + form
           semantics — the visible "click anywhere on the row" affordance
           is the li itself. `sr-only` removes it from the layout while

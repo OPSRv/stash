@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import type React from 'react';
 import { fn } from 'storybook/test';
 import { PageCanvas, CardGrid } from './PageCanvas';
 import { Card } from './Card';
@@ -14,6 +15,7 @@ const meta = {
   parameters: { layout: 'fullscreen' },
   argTypes: {
     scroll: { control: 'boolean' },
+    stackScroll: { control: 'boolean' },
     title: { control: 'text' },
     subtitle: { control: 'text' },
   },
@@ -21,6 +23,7 @@ const meta = {
     title: 'System overview',
     subtitle: 'Live metrics, updated every 1.5 s',
     scroll: true,
+    stackScroll: true,
     children: null,
   },
   decorators: [
@@ -95,4 +98,78 @@ export const FixedListCard: Story = {
       </Card>
     ),
   },
+};
+
+/** Fixed width frame for the responsive stories: PageCanvas is a query
+ *  container, so its content reacts to this width, not the viewport. */
+const Frame = ({ width, children }: { width: number; children: React.ReactNode }) => (
+  <div style={{ width, height: '100%' }}>{children}</div>
+);
+
+const dashboardChildren = Dashboard.args?.children;
+
+/** Medium tier (< 1024 px): `cols={4}` drops to 2 columns, the asymmetric
+ *  row keeps its template. */
+export const MediumContainer: Story = {
+  args: { ...Dashboard.args, children: dashboardChildren },
+  render: (args) => (
+    <Frame width={820}>
+      <PageCanvas {...args} />
+    </Frame>
+  ),
+};
+
+/** Compact tier (< 672 px): every `cols` / custom-template grid is one
+ *  column, the header wraps (title above actions). */
+export const CompactContainer: Story = {
+  args: { ...Dashboard.args, children: dashboardChildren },
+  render: (args) => (
+    <Frame width={390}>
+      <PageCanvas {...args} />
+    </Frame>
+  ),
+};
+
+/** Per-grid override: keep 2 columns even when compact. */
+export const CompactGridOverride: Story = {
+  args: {
+    title: 'Overrides',
+    subtitle: 'colsMedium={3} colsCompact={2}',
+    children: (
+      <CardGrid cols={4} colsMedium={3} colsCompact={2}>
+        <StatCard eyebrow="CPU" value="34%" />
+        <StatCard eyebrow="Memory" value="19 GB" />
+        <StatCard eyebrow="Disk" value="276 GB" />
+        <StatCard eyebrow="Battery" value="88%" />
+      </CardGrid>
+    ),
+  },
+  render: (args) => (
+    <Frame width={390}>
+      <PageCanvas {...args} />
+    </Frame>
+  ),
+};
+
+/** `scroll={false}` in the compact tier: the fixed-height column becomes a
+ *  vertical scroller and the `flex-1` list keeps a usable height. */
+export const FixedListCardCompact: Story = {
+  args: {
+    ...FixedListCard.args,
+    children: (
+      <>
+        <CardGrid cols={3}>
+          <StatCard eyebrow="Total" value="12 GB" />
+          <StatCard eyebrow="Apps" value="41" />
+          <StatCard eyebrow="Oldest" value="3 mo" />
+        </CardGrid>
+        {FixedListCard.args?.children}
+      </>
+    ),
+  },
+  render: (args) => (
+    <Frame width={390}>
+      <PageCanvas {...args} />
+    </Frame>
+  ),
 };

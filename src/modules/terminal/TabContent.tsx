@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
+
+import { useContainerTier } from '../../shared/hooks/useContainerTier';
 
 import {
   MAX_PANES_PER_TAB,
@@ -74,6 +76,11 @@ export const TabContent = ({
   const leafCount = countLeaves(tab.root);
   const canSplit = leafCount < MAX_PANES_PER_TAB;
   const isSplit = leafCount > 1;
+  // Compact tier (phone / narrow column): side-by-side panes would be a few
+  // columns wide, so every split renders stacked. Layout only — the stored
+  // orientation and ratios are untouched and come back at wider widths.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const stacked = useContainerTier(rootRef) === 'compact';
 
   const render = (node: PaneNode, path: number[]): React.ReactNode => {
     if (node.kind === 'leaf') {
@@ -102,6 +109,7 @@ export const TabContent = ({
       );
     }
 
+    const direction: Orientation = stacked ? 'column' : node.orientation;
     const items: React.ReactNode[] = [];
     const maximizedLiveInChild = node.children.map((c) =>
       maximizedPane ? collectLeafIds(c).includes(maximizedPane) : false,
@@ -141,7 +149,7 @@ export const TabContent = ({
         items.push(
           <Splitter
             key={`s-${i}`}
-            orientation={node.orientation}
+            orientation={direction}
             onDrag={(pct) => onRatios(path, i, pct)}
           />,
         );
@@ -152,7 +160,7 @@ export const TabContent = ({
       <div
         style={{
           display: 'flex',
-          flexDirection: node.orientation,
+          flexDirection: direction,
           flex: 1,
           minWidth: 0,
           minHeight: 0,
@@ -166,6 +174,7 @@ export const TabContent = ({
 
   return (
     <div
+      ref={rootRef}
       style={{
         position: 'absolute',
         inset: 0,

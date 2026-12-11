@@ -64,3 +64,27 @@ export const WithDisabled: Story = {
     return <Demo />;
   },
 };
+
+/** In a container narrower than its segments the track scrolls inside
+ *  itself (swipe / wheel, no scrollbar) instead of overflowing the parent. */
+export const NarrowContainer: Story = {
+  render: () => {
+    const Demo = () => {
+      const [v, setV] = useState('all');
+      return (
+        <div style={{ width: 240 }} className="p-2 [background:var(--bg-pane)]">
+          <SegmentedControl
+            ariaLabel="Filter"
+            value={v}
+            onChange={setV}
+            options={['all', 'text', 'images', 'links', 'files'].map((o) => ({
+              value: o,
+              label: o[0].toUpperCase() + o.slice(1),
+            }))}
+          />
+        </div>
+      );
+    };
+    return <Demo />;
+  },
+};

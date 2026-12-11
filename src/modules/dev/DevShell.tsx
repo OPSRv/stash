@@ -89,8 +89,8 @@ export function DevShell() {
         {/* Floating nav pill row on the canvas — back + tool identity on
             the left, a quick switcher between tools on the right. No
             edge-glued header strip. */}
-        <div className="shrink-0 flex items-center justify-between gap-3">
-          <div className="min-w-0 flex items-center gap-3 rounded-full p-1 pr-5 [background:var(--bg-pane)]">
+        <div className="shrink-0 flex items-center justify-between gap-3 @max-2xl:flex-wrap @max-2xl:gap-2">
+          <div className="min-w-0 flex items-center gap-3 rounded-full p-1 pr-5 [background:var(--bg-pane)] @max-2xl:w-full">
             <IconButton onClick={back} title="Back to all tools" size="lg">
               <ChevronLeft />
             </IconButton>
@@ -110,7 +110,7 @@ export function DevShell() {
             </span>
           </div>
           {DEV_TOOLS.length > 1 && (
-            <div className="shrink-0 rounded-full p-1 [background:var(--bg-pane)]">
+            <div className="shrink-0 max-w-full rounded-full p-1 [background:var(--bg-pane)]">
               <SegmentedControl
                 size="sm"
                 ariaLabel="Switch dev tool"
@@ -121,7 +121,9 @@ export function DevShell() {
             </div>
           )}
         </div>
-        <div className="flex-1 min-h-0 flex flex-col">
+        {/* Compact: the stacked tool cards set their own heights, so the
+            slot grows to its content inside the scrolling canvas. */}
+        <div className="flex-1 min-h-0 flex flex-col @max-2xl:flex-none">
           <Suspense fallback={<CenterSpinner />}>
             <ToolView />
           </Suspense>

@@ -46,7 +46,7 @@ export const TerminalTab = ({ settings, onChange }: TerminalTabProps) => (
             onChange={(e) =>
               onChange('terminalClaudeCommand', e.currentTarget.value)
             }
-            className="w-[260px] font-mono"
+            className="w-[260px] max-w-full font-mono"
           />
         }
       />
@@ -123,7 +123,7 @@ export const TerminalTab = ({ settings, onChange }: TerminalTabProps) => (
               onChange={(e) =>
                 updateSnippet(settings, onChange, i, { label: e.currentTarget.value })
               }
-              className="w-[140px]"
+              className="w-[140px] @max-2xl:w-24 shrink-0"
             />
             <Input
               size="sm"
@@ -133,7 +133,7 @@ export const TerminalTab = ({ settings, onChange }: TerminalTabProps) => (
               onChange={(e) =>
                 updateSnippet(settings, onChange, i, { command: e.currentTarget.value })
               }
-              className="flex-1 font-mono"
+              className="flex-1 min-w-0 font-mono"
             />
             <Button
               size="sm"

@@ -33,7 +33,13 @@ export const SegmentedControl = <T extends string>({
   className = '',
   ariaLabel,
 }: SegmentedControlProps<T>) => (
-  <div className={`seg flex font-medium ${className}`} role="radiogroup" aria-label={ariaLabel}>
+  // `max-w-full` + own horizontal scroll: in a narrow container the track
+  // never pushes its parent wider — extra segments swipe (no scrollbar).
+  <div
+    className={`seg no-scrollbar flex max-w-full min-w-0 overflow-x-auto font-medium ${className}`}
+    role="radiogroup"
+    aria-label={ariaLabel}
+  >
     {options.map((opt) => {
       const active = opt.value === value;
       return (
@@ -46,7 +52,7 @@ export const SegmentedControl = <T extends string>({
             disabled={opt.disabled}
             data-seg-title={opt.title}
             onClick={() => onChange(opt.value)}
-            className={`rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap ring-focus disabled:opacity-35 disabled:cursor-not-allowed ${padding[size]} ${active ? 'on' : ''}`}
+            className={`shrink-0 rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap ring-focus disabled:opacity-35 disabled:cursor-not-allowed ${padding[size]} ${active ? 'on' : ''}`}
           >
             {opt.icon}
             {opt.label}

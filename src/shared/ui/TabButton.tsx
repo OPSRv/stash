@@ -28,7 +28,7 @@ export const TabButton = forwardRef<HTMLButtonElement, TabButtonProps>(
           onFocus={onHover}
           aria-current={active ? 'true' : undefined}
           aria-label={label}
-          className={`relative h-10 rounded-full text-body font-semibold inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap cursor-pointer ring-focus transition-colors duration-150 motion-reduce:transition-none [&_svg]:w-[18px] [&_svg]:h-[18px] ${
+          className={`hit-slop relative h-10 rounded-full text-body font-semibold inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap cursor-pointer ring-focus transition-colors duration-150 motion-reduce:transition-none [&_svg]:w-[18px] [&_svg]:h-[18px] ${
             showLabel ? 'pl-3 pr-4' : 'w-10'
           } ${
             active

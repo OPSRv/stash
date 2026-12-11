@@ -38,6 +38,15 @@ import {
 import type { DetectSession } from './useVideoDetect';
 import { notesCreate } from '../notes/api';
 
+
+// Compact: the three stat cards become slim rows (icon + label left, value
+// right, hint underneath) instead of three 140 px-tall tiles.
+const STAT_COMPACT =
+  '@max-2xl:flex-row @max-2xl:flex-wrap @max-2xl:items-center @max-2xl:gap-x-3 @max-2xl:py-3 ' +
+  '@max-2xl:[&>:first-child]:flex-1 @max-2xl:[&>:first-child]:min-w-0 @max-2xl:[&>:first-child]:flex-row-reverse ' +
+  '@max-2xl:[&>:nth-child(2)]:mt-0 @max-2xl:[&>:nth-child(2)]:text-title ' +
+  '@max-2xl:[&>:nth-child(3)]:basis-full @max-2xl:[&>:nth-child(3)]:mt-0 @max-2xl:[&>:nth-child(3)]:pl-12 @max-2xl:[&>:nth-child(3)]:text-meta';
+
 export const DownloadsShell = () => {
   const [url, setUrl] = useState('');
   const [playing, setPlaying] = useState<string | null>(null);
@@ -349,6 +358,7 @@ export const DownloadsShell = () => {
 
         <CardGrid cols={3}>
           <StatCard
+            className={STAT_COMPACT}
             eyebrow="In progress"
             icon={<DownloadIcon size={18} />}
             value={active.length}
@@ -359,12 +369,14 @@ export const DownloadsShell = () => {
             }
           />
           <StatCard
+            className={STAT_COMPACT}
             eyebrow="Library"
             icon={<VideoIcon size={18} />}
             value={doneJobs.length}
             hint={failedCount > 0 ? `${failedCount} failed` : 'Finished downloads'}
           />
           <StatCard
+            className={STAT_COMPACT}
             eyebrow="On disk"
             icon={<FolderIcon size={18} />}
             value={libraryBytes > 0 ? formatBytes(libraryBytes) : '—'}
@@ -392,7 +404,9 @@ export const DownloadsShell = () => {
           </Card>
         ) : (
           <div
-            className="flex-1 min-h-[320px] grid gap-(--sp-gap) items-start"
+            // Medium/compact: Active stacks above Completed (the inline
+            // two-column template would squeeze the tile grid).
+            className="flex-1 min-h-[320px] grid gap-(--sp-gap) items-start @max-5xl:grid-cols-1!"
             style={{
               gridTemplateColumns: active.length > 0 ? 'minmax(0, 440px) minmax(0, 1fr)' : 'minmax(0, 1fr)',
             }}

@@ -20,7 +20,7 @@ export const Toggle = ({ checked, onChange, label, disabled, dataId }: TogglePro
     disabled={disabled}
     data-id={dataId}
     onClick={() => onChange(!checked)}
-    className="relative shrink-0 w-11 h-[26px] rounded-full ring-focus disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 motion-reduce:transition-none"
+    className="hit-slop relative shrink-0 w-11 h-[26px] rounded-full ring-focus disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-150 motion-reduce:transition-none"
     style={{
       background: checked ? 'var(--stash-accent)' : 'var(--bg-track)',
     }}

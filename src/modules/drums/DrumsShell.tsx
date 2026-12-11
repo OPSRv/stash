@@ -254,8 +254,10 @@ export const DrumsShell = () => {
 
   return (
     <div ref={rootRef} className="drums-root flex h-full min-h-0 flex-1 flex-col gap-(--sp-gap)">
-      {/* Top row: Tempo (hero) · Groove · Feel. */}
-      <div className="grid shrink-0 grid-cols-[minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,1fr)] gap-(--sp-gap)">
+      {/* Top row: Tempo (hero) · Groove · Feel. Responds to the host
+          section's width (container tiers): three across on a wide host,
+          Tempo over Groove · Feel below 1024 px, one column below 576 px. */}
+      <div className="grid shrink-0 grid-cols-[minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,1fr)] gap-(--sp-gap) @max-5xl:grid-cols-2 @max-5xl:[&>:first-child]:col-span-2 @max-xl:grid-cols-1 @max-xl:[&>:first-child]:col-span-1">
         <TransportBar
           state={state}
           isPlaying={engine.isPlaying}
@@ -267,12 +269,14 @@ export const DrumsShell = () => {
         />
       </div>
       {/* Pattern + mixer — same card header height and row rhythm, so each
-          fader lines up with its lane. */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-(--sp-gap)">
+          fader lines up with its lane. Narrow hosts stack the mixer under
+          the pattern (its strips then carry their own voice names). The
+          floor keeps the lanes playable when the host sizes to content. */}
+      <div className="grid min-h-[340px] flex-1 grid-cols-[minmax(0,1fr)_300px] gap-(--sp-gap) @max-2xl:min-h-0 @max-2xl:grid-cols-1">
         <Card
           rounded="card"
           padding="lg"
-          className="flex min-h-0 min-w-0 flex-col"
+          className="flex min-h-0 min-w-0 flex-col @max-2xl:min-h-[320px]"
           ariaLabel="Pattern"
           heading="Pattern"
           subheading="Click a step to add a hit · ⌥-click for an accent · drag to paint · click a name to preview"

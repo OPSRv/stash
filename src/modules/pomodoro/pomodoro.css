@@ -18,14 +18,16 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.05em;
   font-weight: 200;
-  font-size: 124px;
+  /* cqi = the enclosing PageCanvas container: full 124px on desktop, scales
+   * down so "49:59" still fits the hero card on a phone. */
+  font-size: clamp(64px, 20cqi, 124px);
   line-height: 0.95;
   padding-right: 0.08em;
   color: var(--fg);
 }
 .pom-clock-paused { opacity: 0.55; }
 .pom-clock-unit {
-  font-size: 44px;
+  font-size: clamp(24px, 7cqi, 44px);
   margin-left: 6px;
   color: var(--fg-mute);
 }

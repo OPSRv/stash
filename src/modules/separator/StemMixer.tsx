@@ -1226,7 +1226,7 @@ function Transport({
           <span className="opacity-50 ml-0.5">bpm</span>
         </span>
       )}
-      <div className="flex-1 min-w-0">
+      <div className="stash-stem-seek-wrap flex-1 min-w-0">
         <RangeSlider
           value={Math.min(position, duration || 0.01)}
           onChange={onSeek}
@@ -2012,10 +2012,10 @@ function StemLane({
 
   return (
     <li
-      className="group flex items-stretch gap-2 px-2 py-1.5 hover:[background:var(--bg-hover)]"
+      className="group flex items-stretch gap-2 px-2 py-1.5 hover:[background:var(--bg-hover)] @max-2xl:flex-wrap"
       data-testid={`mixer-lane-${name}`}
     >
-      <div className="flex flex-col gap-1 w-28 shrink-0 justify-between">
+      <div className="flex flex-col gap-1 w-28 shrink-0 justify-between @max-2xl:w-auto @max-2xl:min-w-0 @max-2xl:flex-1">
         <div
           className="flex items-center gap-1.5 min-w-0 cursor-grab active:cursor-grabbing select-none"
           onMouseDown={(e) => {
@@ -2123,7 +2123,7 @@ function StemLane({
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         data-stem-wave
-        className="relative flex-1 h-12 rounded-sm cursor-crosshair select-none"
+        className="relative flex-1 h-12 rounded-sm cursor-crosshair select-none @max-2xl:basis-full"
         style={{
           background: `rgba(${rgb}, 0.05)`,
           boxShadow: `inset 0 0 0 1px rgba(${rgb}, 0.18)`,

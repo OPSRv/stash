@@ -158,7 +158,7 @@ export const ProcessesPanel = () => {
         />
       </div>
 
-      <div className="flex items-center justify-between px-(--sp-card) py-2 border-b hair t-secondary text-meta">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-(--sp-card) py-2 border-b hair t-secondary text-meta">
         <div className="flex items-center gap-2">
           <span>
             Sort:
@@ -214,14 +214,13 @@ export const ProcessesPanel = () => {
                 regardless of scroll position. Grid template matches the
                 rows below so columns align. */}
             <div
-              className="grid border-b hair px-0 py-1.5 t-tertiary text-meta"
-              style={{ gridTemplateColumns: '1fr 90px 60px 70px 140px' }}
+              className="grid grid-cols-[1fr_90px_60px_70px_140px] @max-2xl:grid-cols-[minmax(0,1fr)_76px_48px_116px] border-b hair px-0 py-1.5 t-tertiary text-meta"
               role="row"
             >
               <div className="px-3">Process</div>
               <div className="px-2 text-right">RAM</div>
               <div className="px-2 text-right">CPU</div>
-              <div className="px-2">PID</div>
+              <div className="px-2 @max-2xl:hidden">PID</div>
               <div />
             </div>
             <div
@@ -239,9 +238,8 @@ export const ProcessesPanel = () => {
                     <div
                       key={p.pid}
                       role="row"
-                      className="grid items-center border-t hair hover:bg-[var(--color-surface-hover)] text-meta absolute inset-x-0"
+                      className="grid grid-cols-[1fr_90px_60px_70px_140px] @max-2xl:grid-cols-[minmax(0,1fr)_76px_48px_116px] items-center border-t hair hover:bg-[var(--color-surface-hover)] text-meta absolute inset-x-0"
                       style={{
-                        gridTemplateColumns: '1fr 90px 60px 70px 140px',
                         transform: `translateY(${vrow.start}px)`,
                         height: ROW_HEIGHT,
                       }}
@@ -272,7 +270,7 @@ export const ProcessesPanel = () => {
                       <div className="px-2 text-right tabular-nums t-secondary">
                         {formatCpu(p.cpu_percent)}
                       </div>
-                      <div className="px-2 tabular-nums t-tertiary">{p.pid}</div>
+                      <div className="px-2 tabular-nums t-tertiary @max-2xl:hidden">{p.pid}</div>
                       <div className="px-2 flex items-center justify-end gap-1">
                         <Button
                           size="sm"

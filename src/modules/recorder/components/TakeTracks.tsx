@@ -450,7 +450,9 @@ export const TakeTracks = ({
   return (
     <section className="take-tracks flex shrink-0 flex-col gap-1" aria-label="Tracks">
       {/* Toolbar */}
-      <div className="flex h-7 min-w-0 items-center gap-1">
+      {/* Phone (lives in the fixed take-player overlay → viewport variants):
+          the sync actions wrap onto their own line. */}
+      <div className="flex h-7 min-w-0 items-center gap-1 max-md:h-auto max-md:min-h-7 max-md:flex-wrap max-md:gap-y-1">
         <span className="shrink-0 text-body font-medium t-primary">A/V sync</span>
         <span className="ml-1 shrink-0 text-meta tabular-nums t-primary" aria-live="polite">
           {formatAvOffset(pending)}
@@ -461,7 +463,7 @@ export const TakeTracks = ({
             {hint}
           </span>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1 max-md:max-w-full max-md:flex-wrap max-md:justify-end">
           {hasVideo && (
             <IconButton
               onClick={onToggleReference}

@@ -58,7 +58,7 @@ export const Modal = ({
   return (
     <div
       data-modal-backdrop
-      className="stash-fade-in modal-backdrop absolute inset-0 flex items-center justify-center p-6"
+      className="stash-fade-in modal-backdrop absolute inset-0 flex items-center justify-center p-6 max-sm:p-3"
       style={{
         zIndex: 'var(--z-modal)' as unknown as number,
       }}
@@ -70,7 +70,9 @@ export const Modal = ({
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}
-        className={`stash-pop-in ${panelClassName}`}
+        // Phone: near-full-width sheet (the backdrop's 12 px inset) with its own
+        // scroll once taller than the viewport.
+        className={`stash-pop-in max-sm:max-h-full max-sm:max-w-full max-sm:overflow-y-auto ${panelClassName}`}
         style={maxWidth ? { maxWidth, width: '100%' } : undefined}
         onClick={(e) => e.stopPropagation()}
       >

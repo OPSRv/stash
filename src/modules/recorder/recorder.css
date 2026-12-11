@@ -221,7 +221,8 @@
   position: absolute;
   top: 12px;
   right: 12px;
-  width: 288px;
+  /* Phone-width Studio: never cover more than about half the screen. */
+  width: min(288px, 45%);
   aspect-ratio: 16 / 9;
   pointer-events: auto;
   animation: recorder-cam-in 180ms ease-out;

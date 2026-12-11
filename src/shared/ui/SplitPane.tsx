@@ -1,4 +1,11 @@
-import { useCallback, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 
 type SplitPaneProps = {
   /** Left pane. */
@@ -17,6 +24,9 @@ type SplitPaneProps = {
   step?: number;
   /** Accessible name of the separator. */
   label?: string;
+  /** Minimum height of the start pane once stacked (CSS length, default
+   *  `24rem`). */
+  stackMinHeight?: string;
   className?: string;
 };
 
@@ -29,6 +39,10 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 /// focusable `role="separator"` exposing `aria-valuenow`; ←/→ nudge it,
 /// Home/End jump to the clamps. No animation on resize, so reduced-motion
 /// needs no special casing beyond the hover-colour transition.
+/// Responsive: an outer host is the query container, so below the medium
+/// tier of the SplitPane's own width (< 1024 px) the panes stack (start
+/// above end), the separator hides, `ratio` is ignored and the stack
+/// scrolls. Both panes are query containers for their content.
 export const SplitPane = ({
   start,
   end,
@@ -38,6 +52,7 @@ export const SplitPane = ({
   max = 80,
   step = 2,
   label = 'Resize panes',
+  stackMinHeight,
   className = '',
 }: SplitPaneProps) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -84,34 +99,43 @@ export const SplitPane = ({
   };
 
   return (
-    <div ref={rootRef} className={`flex h-full min-h-0 w-full min-w-0 ${className}`}>
-      <div className="flex min-h-0 min-w-0 flex-col" style={{ flex: `0 0 ${value}%` }}>
-        {start}
-      </div>
+    <div className="@container h-full min-h-0 w-full min-w-0">
       <div
-        role="separator"
-        tabIndex={0}
-        aria-orientation="vertical"
-        aria-label={label}
-        aria-valuenow={Math.round(value)}
-        aria-valuemin={min}
-        aria-valuemax={max}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onKeyDown={onKeyDown}
-        className="group relative w-(--sp-gap) shrink-0 cursor-col-resize touch-none outline-none"
+        ref={rootRef}
+        className={`split-pane flex h-full min-h-0 w-full min-w-0 ${className}`}
+        style={
+          {
+            '--split-ratio': `${value}%`,
+            ...(stackMinHeight != null && { '--split-stack-min-h': stackMinHeight }),
+          } as CSSProperties
+        }
       >
-        {/* Bento: the gutter is the card gap itself — no full-height hairline,
-            just a short pill grip centred in it that lights up on hover /
-            keyboard focus. */}
-        <span
-          aria-hidden
-          className="absolute top-1/2 left-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bg-track)] transition-colors motion-reduce:transition-none group-hover:bg-[rgba(var(--stash-accent-rgb),0.7)] group-focus-visible:w-1.5 group-focus-visible:bg-[rgb(var(--stash-accent-rgb))]"
-        />
+        <div className="split-pane__start @container flex min-h-0 min-w-0 flex-col">{start}</div>
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-orientation="vertical"
+          aria-label={label}
+          aria-valuenow={Math.round(value)}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onKeyDown={onKeyDown}
+          className="split-pane__sep group relative w-(--sp-gap) shrink-0 cursor-col-resize touch-none outline-none"
+        >
+          {/* Bento: the gutter is the card gap itself — no full-height hairline,
+              just a short pill grip centred in it that lights up on hover /
+              keyboard focus. */}
+          <span
+            aria-hidden
+            className="absolute top-1/2 left-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bg-track)] transition-colors motion-reduce:transition-none group-hover:bg-[rgba(var(--stash-accent-rgb),0.7)] group-focus-visible:w-1.5 group-focus-visible:bg-[rgb(var(--stash-accent-rgb))]"
+          />
+        </div>
+        <div className="split-pane__end @container flex min-h-0 min-w-0 flex-col">{end}</div>
       </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{end}</div>
     </div>
   );
 };

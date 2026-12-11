@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { SideNav, type SideNavGroup } from './SideNav';
+import { SideNavLayout } from './SideNavLayout';
 import { Badge } from './Badge';
 import { SearchInput } from './SearchInput';
 
@@ -87,3 +88,27 @@ export const Default: Story = { render: (a) => <Interactive semantics={a.semanti
 export const Tabs: Story = { render: () => <Interactive semantics="tabs" header={undefined} /> };
 
 export const Collapsed: Story = { render: () => <Interactive collapsed header={undefined} /> };
+
+/** Inside a `SideNavLayout` narrower than 672 px the nav renders as a
+ *  horizontal, swipeable pill strip (all groups flattened). */
+export const CompactStrip: Story = {
+  render: () => (
+    <div style={{ width: 390, height: '100%' }}>
+      <SideNavLayout nav={<Interactive semantics="tabs" />}>
+        <main className="flex-1 min-w-0 min-h-0 p-(--sp-canvas) t-secondary text-body">Content</main>
+      </SideNavLayout>
+    </div>
+  ),
+};
+
+/** Inside a `SideNavLayout` between 672 and 1024 px: forced icon rail
+ *  (header / footer slots hidden). */
+export const MediumRail: Story = {
+  render: () => (
+    <div style={{ width: 820, height: '100%' }}>
+      <SideNavLayout nav={<Interactive />}>
+        <main className="flex-1 min-w-0 min-h-0 p-(--sp-canvas) t-secondary text-body">Content</main>
+      </SideNavLayout>
+    </div>
+  ),
+};

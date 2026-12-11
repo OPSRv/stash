@@ -103,7 +103,8 @@ export const Drawer = ({
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}
-        className={`absolute top-0 bottom-0 ${panelClassName}`}
+        // Phone: the drawer takes the full width (beats the inline `width`).
+        className={`absolute top-0 bottom-0 max-sm:!w-full ${panelClassName}`}
         style={panelStyle}
         onClick={(e) => e.stopPropagation()}
       >

@@ -155,7 +155,7 @@ export const DuplicatesPanel = () => {
       />
 
       {groups && groups.length > 0 && (
-        <div className="px-4 py-1.5 border-b hair t-secondary text-meta flex items-center justify-between">
+        <div className="px-4 py-1.5 border-b hair t-secondary text-meta flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <div>
             Found <span className="t-primary font-medium">{groups.length}</span> groups ·
             reclaimable{' '}

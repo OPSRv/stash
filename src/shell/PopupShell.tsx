@@ -694,21 +694,22 @@ export const PopupShell = () => {
           window.addEventListener('mouseup', restore);
           window.addEventListener('blur', restore);
         }}
-        className="relative shrink-0 grid items-center gap-3 px-(--sp-canvas) pt-3 cursor-grab active:cursor-grabbing"
+        // Scope reflow caused by the active-tab pill sweep and rail
+        // scrolling to the header itself, so panning the tabs never re-lays
+        // out the tab content or native overlays below. Phone (`max-sm:`):
+        // containment off — it would trap the fixed bottom tab bar — and the
+        // header shrinks to the right-aligned action cluster.
+        className="relative shrink-0 grid items-center gap-3 px-(--sp-canvas) pt-3 cursor-grab active:cursor-grabbing [contain:layout_style] max-sm:flex max-sm:justify-end max-sm:[contain:none]"
         style={{
           // Three-column header: drag spacer | floating pill nav | actions.
           // The side columns reserve room for the two round actions so the
           // pill stays visually centred; the middle column shrinks (and the
           // rail scrolls) only when the window is narrower than the tabs.
           gridTemplateColumns: 'minmax(84px, 1fr) minmax(0, auto) minmax(84px, 1fr)',
-          // Scope reflow caused by the active-tab pill sweep and rail
-          // scrolling to the header itself, so panning the tabs never
-          // re-lays out the tab content or native overlays below.
-          contain: 'layout style',
         }}
       >
         {/* Left drag spacer — balances the action cluster on the right. */}
-        <div data-tauri-drag-region className="h-full" />
+        <div data-tauri-drag-region className="h-full max-sm:hidden" />
         {/*
           Floating pill nav. A rounded-full `--bg-pane` container inset from
           the window edges; inactive tabs are round icon buttons, the active
@@ -719,7 +720,9 @@ export const PopupShell = () => {
         <nav
           aria-label="Modules"
           data-tauri-drag-region
-          className="min-w-0 flex items-center gap-1 rounded-full p-1 [background:var(--bg-pane)]"
+          // Phone: a floating pill bar at the bottom of the window (the root
+          // padding keeps it above the safe-area inset), centred, swipeable.
+          className="min-w-0 flex items-center gap-1 rounded-full p-1 [background:var(--bg-pane)] max-sm:fixed max-sm:inset-x-3 max-sm:bottom-3 max-sm:z-40 max-sm:mx-auto max-sm:w-fit max-sm:max-w-[calc(100%-24px)] max-sm:[box-shadow:var(--sh-floating)]"
         >
           {/*
             Left scroll arrow — fallback only: shown when the rail overflows
@@ -727,6 +730,8 @@ export const PopupShell = () => {
             is via these arrows (and ⌘⌥n / hover), never a scrollbar.
           */}
           {railOverflows && (
+            // Hidden on phone: the bar is swiped there.
+            <span className="contents max-sm:hidden">
             <IconButton
               title="Scroll tabs left"
               disabled={!railScroll.left}
@@ -735,6 +740,7 @@ export const PopupShell = () => {
             >
               <TabChevron dir="left" />
             </IconButton>
+            </span>
           )}
           {/*
             Scrollable tab rail. `overflow-x-auto` + `.no-scrollbar` gives a
@@ -799,6 +805,7 @@ export const PopupShell = () => {
           </div>
           {/* Right scroll arrow — mirror of the left one. */}
           {railOverflows && (
+            <span className="contents max-sm:hidden">
             <IconButton
               title="Scroll tabs right"
               disabled={!railScroll.right}
@@ -807,6 +814,7 @@ export const PopupShell = () => {
             >
               <TabChevron dir="right" />
             </IconButton>
+            </span>
           )}
         </nav>
         <div data-tauri-drag-region className="flex items-center justify-end gap-2">
@@ -927,7 +935,8 @@ export const PopupShell = () => {
           )}
         </div>
       )}
-      <main className="flex-1 overflow-hidden relative">
+      {/* Phone: bottom padding keeps content clear of the floating tab bar. */}
+      <main className="flex-1 overflow-hidden relative max-sm:pb-(--shell-bottom-nav-space)">
         {visibleModules
           .filter((m) => visitedIds.has(m.id) && m.PopupView)
           .map((m) => {
@@ -937,7 +946,9 @@ export const PopupShell = () => {
               <div
                 key={m.id}
                 hidden={!isActive}
-                className={isActive ? 'h-full w-full' : ''}
+                // Query container: module layouts outside a PageCanvas can
+                // still use `@max-5xl:` / `@max-2xl:` against the tab width.
+                className={isActive ? '@container h-full w-full' : ''}
               >
                 <Suspense
                   fallback={

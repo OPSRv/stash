@@ -251,9 +251,12 @@ export const FretboardHint = () => {
         </>
       }
     >
+      {/* The neck scales with the card down to a legible floor, then
+          scrolls sideways inside it (bar hidden by the global rules). */}
+      <div className="min-w-0 overflow-x-auto">
       <svg
         viewBox={`0 0 ${VIEW_W} ${viewH}`}
-        className="circle-fretboard max-h-[150px]"
+        className="circle-fretboard max-h-[150px] min-w-[400px]"
         role="group"
         aria-label="Fretboard"
         tabIndex={0}
@@ -379,6 +382,7 @@ export const FretboardHint = () => {
           );
         })}
       </svg>
+      </div>
 
     </Card>
   );

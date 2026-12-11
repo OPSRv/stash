@@ -215,10 +215,9 @@ export function SeparatorShell() {
 
   return (
     <PageCanvas scroll={false} ariaLabel="Stems">
-      <div
-        className="flex-1 min-h-0 grid gap-(--sp-gap)"
-        style={{ gridTemplateColumns: 'minmax(360px, 420px) minmax(0, 1fr)' }}
-      >
+      {/* Medium (< 1024 px): list column stacks above the detail card and
+          this grid scrolls; compact: the canvas scrolls instead. */}
+      <div className="flex-1 min-h-0 grid gap-(--sp-gap) grid-cols-[minmax(360px,420px)_minmax(0,1fr)] @max-5xl:grid-cols-1 @max-5xl:content-start @max-5xl:overflow-y-auto @max-2xl:flex-none @max-2xl:overflow-visible">
         {/* Left column: intake card on top, library list below. */}
         <div className="min-h-0 flex flex-col gap-(--sp-gap)">
           <Card
@@ -246,7 +245,7 @@ export function SeparatorShell() {
             rounded="card"
             padding="none"
             ariaLabel="Stems library"
-            className="flex-1 min-h-0 flex flex-col overflow-hidden"
+            className="flex-1 min-h-0 flex flex-col overflow-hidden @max-5xl:max-h-[24rem]"
           >
             <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-3">
               <CardHeader
@@ -318,7 +317,7 @@ export function SeparatorShell() {
           rounded="card"
           padding="none"
           ariaLabel="Split details"
-          className="min-h-0 flex flex-col overflow-hidden"
+          className="min-h-0 flex flex-col overflow-hidden @max-5xl:min-h-[20rem]"
         >
           {selected ? (
             <CompletedRow

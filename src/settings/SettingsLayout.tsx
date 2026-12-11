@@ -4,7 +4,8 @@ import { CardHeader } from '../shared/ui/Card';
 interface SettingsTabProps {
   children: ReactNode;
   /// `columns` (default): sections flow into two masonry columns so short
-  /// cards use the window width instead of a narrow centred strip.
+  /// cards use the window width instead of a narrow centred strip; one
+  /// column in the compact tier (< 672 px).
   /// `single`: one full-width column, for tabs whose content is a single
   /// composed layout (About).
   layout?: 'columns' | 'single';
@@ -18,7 +19,7 @@ export const SettingsTab = ({ children, layout = 'columns' }: SettingsTabProps) 
   <div
     className={
       layout === 'columns'
-        ? 'columns-2 gap-(--sp-gap) [&>*]:break-inside-avoid [&>*]:mb-(--sp-gap)'
+        ? 'columns-2 @max-2xl:columns-1 gap-(--sp-gap) [&>*]:break-inside-avoid [&>*]:mb-(--sp-gap)'
         : 'flex flex-col gap-(--sp-gap)'
     }
   >

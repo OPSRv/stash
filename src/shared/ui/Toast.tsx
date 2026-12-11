@@ -80,7 +80,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
     <ToastContext.Provider value={{ toast, dismiss }}>
       {children}
       <div
-        className="pointer-events-none absolute bottom-3 right-3 flex flex-col gap-2 max-w-[340px] z-50"
+        className="pointer-events-none absolute bottom-3 right-3 flex flex-col gap-2 max-w-[340px] z-50 max-sm:left-3 max-sm:max-w-none max-sm:bottom-[var(--shell-bottom-nav-space,12px)]"
         aria-live="polite"
       >
         {items.map((item) => (

@@ -141,7 +141,7 @@ export const Cheatsheet = ({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex items-center justify-center p-6"
+      className="absolute inset-0 z-50 flex items-center justify-center p-6 max-sm:p-3"
       style={{ background: 'var(--color-scrim-strong)', backdropFilter: 'blur(8px)' }}
       onClick={onClose}
     >

@@ -80,7 +80,9 @@ export const TransportBar = ({ state, isPlaying, onToggle, onPreset, onPatch, on
           </Button>
         }
       >
-        <div className="flex items-center gap-4">
+        {/* Wraps in a narrow card: the typed entry + nudges drop under the
+            play button / numeral instead of overlapping the numeral. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <Button
             variant="solid"
             tone="accent"
@@ -146,7 +148,8 @@ export const TransportBar = ({ state, isPlaying, onToggle, onPreset, onPatch, on
           </Button>
         }
       >
-        <div className="grid grid-cols-2 gap-3">
+        {/* Selects stretch to their grid cell (Select has no width prop). */}
+        <div className="grid grid-cols-2 gap-3 [&_.relative.inline-block]:w-full [&_.relative.inline-block>button]:w-full">
           <div className="flex min-w-0 flex-col gap-1.5">
             <FieldLabel>Genre</FieldLabel>
             <Select<string>
@@ -195,26 +198,31 @@ export const TransportBar = ({ state, isPlaying, onToggle, onPreset, onPatch, on
       </Card>
 
       <Card rounded="card" padding="lg" className="flex min-w-0 flex-col" ariaLabel="Feel" heading="Feel">
-        <div className="grid grid-cols-[auto_auto] justify-start gap-x-4 gap-y-1.5">
-          <FieldLabel>Time signature</FieldLabel>
-          <FieldLabel>Length</FieldLabel>
-          <SegmentedControl<Meter>
-            size="sm"
-            value={state.meter}
-            onChange={(meter) => onPatch({ meter })}
-            options={METERS.map((m) => ({ value: m, label: m }))}
-            ariaLabel="Time signature"
-          />
-          <SegmentedControl<'1' | '2'>
-            size="sm"
-            value={state.bars === 2 ? '2' : '1'}
-            onChange={(b) => onPatch({ bars: b === '2' ? 2 : 1 })}
-            options={[
-              { value: '1', label: '1 bar' },
-              { value: '2', label: '2 bars', title: 'Two-bar pattern — room for a fill' },
-            ]}
-            ariaLabel="Pattern length"
-          />
+        {/* Two fields that wrap onto separate lines in a narrow card. */}
+        <div className="flex flex-wrap gap-x-4 gap-y-3">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <FieldLabel>Time signature</FieldLabel>
+            <SegmentedControl<Meter>
+              size="sm"
+              value={state.meter}
+              onChange={(meter) => onPatch({ meter })}
+              options={METERS.map((m) => ({ value: m, label: m }))}
+              ariaLabel="Time signature"
+            />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <FieldLabel>Length</FieldLabel>
+            <SegmentedControl<'1' | '2'>
+              size="sm"
+              value={state.bars === 2 ? '2' : '1'}
+              onChange={(b) => onPatch({ bars: b === '2' ? 2 : 1 })}
+              options={[
+                { value: '1', label: '1 bar' },
+                { value: '2', label: '2 bars', title: 'Two-bar pattern — room for a fill' },
+              ]}
+              ariaLabel="Pattern length"
+            />
+          </div>
         </div>
         <div className={`mt-3 flex flex-col gap-1.5 ${tripletGrid ? 'opacity-40' : ''}`}>
           <div className="flex items-center justify-between">

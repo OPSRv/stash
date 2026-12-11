@@ -355,9 +355,11 @@ export const CanvasShell = () => {
       onDrop={onDrop}
     >
       <PageCanvas scroll={false} ariaLabel="Canvas editor">
-      {/* Floating pill row on the canvas: project tabs left, actions right. */}
-      <div className="flex shrink-0 items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-1 rounded-full p-1 [background:var(--bg-pane)]">
+      {/* Floating pill row on the canvas: project tabs left, actions right.
+          Compact: the two pills wrap onto their own full-width lines and the
+          action pill scrolls sideways inside itself (bar hidden). */}
+      <div className="flex shrink-0 items-center justify-between gap-3 @max-2xl:flex-wrap @max-2xl:gap-(--sp-gap)">
+        <div className="flex min-w-0 items-center gap-1 rounded-full p-1 [background:var(--bg-pane)] @max-2xl:max-w-full">
           <div className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
             {state.projects.map((p) => {
               const active = p.id === project.id;
@@ -411,7 +413,7 @@ export const CanvasShell = () => {
           </IconButton>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 rounded-full p-1 [background:var(--bg-pane)]">
+        <div className="no-scrollbar flex shrink-0 items-center gap-1 rounded-full p-1 [background:var(--bg-pane)] @max-2xl:w-full @max-2xl:shrink @max-2xl:overflow-x-auto @max-2xl:[&>*]:shrink-0">
           <IconButton title="Capture region → annotate (⌘⇧S)" onClick={() => void onCaptureImage()}>
             <CaptureImgIcon />
           </IconButton>
@@ -449,10 +451,12 @@ export const CanvasShell = () => {
         </div>
       </div>
 
-      {/* editor body: floating tool pill · stage card · side cards */}
-      <div className="flex min-h-0 flex-1 gap-(--sp-gap)">
+      {/* editor body: floating tool pill · stage card · side cards.
+          Compact: tool strip on top, stage card, then the side cards
+          full-width below it (the page scrolls), never over the stage. */}
+      <div className="flex min-h-0 flex-1 gap-(--sp-gap) @max-2xl:flex-col">
         <ToolRail tool={ui.tool} onPick={(t) => canvasStore.setTool(project.id, t)} />
-        <div className="flex min-w-0 flex-1 flex-col rounded-[var(--r-card)] p-2 [background:var(--bg-pane)]">
+        <div className="flex min-w-0 flex-1 flex-col rounded-[var(--r-card)] p-2 [background:var(--bg-pane)] @max-2xl:h-[60dvh] @max-2xl:flex-none">
           {/* The measured box: CanvasStage's own `h-full w-full` container
               is observed by its ResizeObserver, so this wrapper must keep a
               definite flex size. */}
@@ -469,14 +473,14 @@ export const CanvasShell = () => {
           </div>
         </div>
         {panelOpen && (
-          <div className="flex w-72 shrink-0 flex-col gap-(--sp-gap)">
+          <div className="flex w-72 shrink-0 flex-col gap-(--sp-gap) @max-5xl:w-60 @max-2xl:w-full">
             {/* Layers is an accordion card: open, it takes the flexible
                 space and scrolls internally while the Inspector card keeps a
                 fixed share; collapsed, it shrinks to its header so the
                 Inspector card claims the whole column. */}
             <div
               className={`overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)] ${
-                layersOpen ? 'min-h-0 flex-1' : 'shrink-0'
+                layersOpen ? 'min-h-0 flex-1 @max-2xl:flex-none' : 'shrink-0'
               }`}
             >
               <LayersPanel
@@ -487,8 +491,8 @@ export const CanvasShell = () => {
               />
             </div>
             <div
-              className={`no-scrollbar overflow-y-auto rounded-[var(--r-card)] [background:var(--bg-pane)] ${
-                layersOpen ? 'shrink-0' : 'min-h-0 flex-1'
+              className={`no-scrollbar overflow-y-auto rounded-[var(--r-card)] [background:var(--bg-pane)] @max-2xl:h-auto! @max-2xl:overflow-visible ${
+                layersOpen ? 'shrink-0' : 'min-h-0 flex-1 @max-2xl:flex-none'
               }`}
               style={layersOpen ? { height: '46%' } : undefined}
             >

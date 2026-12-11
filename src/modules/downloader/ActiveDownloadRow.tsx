@@ -26,8 +26,8 @@ export const ActiveDownloadRow = ({
   const isPaused = job.status === 'paused';
 
   return (
-    <div className="group flex items-center gap-4 p-3 rounded-[var(--r-card-inner)] [background:var(--bg-elev)]">
-      <div className="w-20 h-[45px] rounded-[10px] shrink-0 overflow-hidden [background:var(--bg-hover)]">
+    <div className="group flex items-center gap-4 @max-2xl:gap-3 p-3 rounded-[var(--r-card-inner)] [background:var(--bg-elev)]">
+      <div className="w-20 h-[45px] rounded-[10px] shrink-0 overflow-hidden @max-2xl:hidden [background:var(--bg-hover)]">
         {job.thumbnail_url && (
           <img
             src={job.thumbnail_url}
@@ -51,8 +51,8 @@ export const ActiveDownloadRow = ({
             style={{ width: `${progressPct}%` }}
           />
         </div>
-        <div className="flex items-center justify-between mt-1.5">
-          <span className="t-secondary text-meta font-mono">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 mt-1.5">
+          <span className="min-w-0 truncate t-secondary text-meta font-mono">
             {progressPct}% · {bytesLabel ?? STATUS_LABELS[job.status]}
             {job.bytes_total ? ` / ${formatBytes(job.bytes_total)}` : ''}
           </span>

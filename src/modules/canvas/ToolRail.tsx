@@ -16,7 +16,7 @@ export const ToolRail = ({ tool, onPick }: Props) => (
     role="toolbar"
     aria-label="Canvas tools"
     aria-orientation="vertical"
-    className="no-scrollbar flex max-h-full shrink-0 flex-col items-center gap-1 self-start overflow-y-auto rounded-full p-1 [background:var(--bg-pane)]"
+    className="no-scrollbar flex max-h-full shrink-0 flex-col items-center gap-1 self-start overflow-y-auto rounded-full p-1 [background:var(--bg-pane)] @max-2xl:max-w-full @max-2xl:flex-row @max-2xl:overflow-x-auto @max-2xl:overflow-y-hidden @max-2xl:[&>*]:shrink-0"
   >
     {TOOLS.map((t) => (
       <IconButton

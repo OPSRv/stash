@@ -52,7 +52,7 @@ export const VideoNoteItem = ({ filePath, durationSec }: VideoNoteItemProps) => 
   <InlineVideo
     src={filePath}
     durationSec={durationSec}
-    className="w-[200px] h-[200px] aspect-square rounded-full object-cover"
+    className="w-[200px] max-w-full h-auto aspect-square rounded-full object-cover"
   />
 );
 
@@ -86,7 +86,7 @@ export const DocumentItem = ({ filePath, mimeType, caption }: DocumentItemProps)
       <div className="flex flex-col gap-1">
         <AudioPlayer src={filePath} caption={basename(filePath)} />
         {caption && (
-          <p className="text-body t-secondary whitespace-pre-wrap">
+          <p className="text-body t-secondary whitespace-pre-wrap [overflow-wrap:anywhere]">
             {caption}
           </p>
         )}
@@ -110,7 +110,7 @@ export const TextItem = ({ content }: TextItemProps) => {
   const urls = extractUrls(content);
   const first = urls[0];
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5 min-w-0 [overflow-wrap:anywhere]">
       <LinkifiedText content={content} />
       {first && (
         <>

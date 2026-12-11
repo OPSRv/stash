@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { PageCanvas } from '../shared/ui/PageCanvas';
 import { SideNav } from '../shared/ui/SideNav';
+import { SideNavLayout } from '../shared/ui/SideNavLayout';
 import {
   setCookiesBrowser,
   setDownloadsDir,
@@ -329,8 +330,8 @@ export const SettingsShell = () => {
   };
 
   return (
-    <div className="h-full min-h-0 flex">
-      <div className="shrink-0 h-full min-h-0 py-(--sp-canvas) pl-(--sp-canvas)">
+    <SideNavLayout
+      nav={
         <SideNav
           semantics="tabs"
           ariaLabel="Settings sections"
@@ -339,7 +340,8 @@ export const SettingsShell = () => {
           value={tab}
           onChange={setTab}
         />
-      </div>
+      }
+    >
       <main className="flex-1 min-w-0 min-h-0">
         <PageCanvas title={activeTab.label} subtitle={activeTab.subtitle}>
         {tab === 'general' && (
@@ -372,6 +374,6 @@ export const SettingsShell = () => {
         {tab === 'about' && <AboutTab />}
         </PageCanvas>
       </main>
-    </div>
+    </SideNavLayout>
   );
 };

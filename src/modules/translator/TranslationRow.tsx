@@ -66,7 +66,7 @@ export const TranslationRow = memo(
           {row.original}
         </div>
       </button>
-      <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full px-1 py-0.5 [background:var(--bg-pane)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity">
+      <div className="absolute top-2 right-2 pointer-coarse:static pointer-coarse:w-fit pointer-coarse:ml-auto pointer-coarse:mt-2 pointer-coarse:pointer-events-auto flex items-center gap-1 rounded-full px-1 py-0.5 [background:var(--bg-pane)] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto transition-opacity">
         <IconButton onClick={() => onReuse(row)} title="Reuse as source">
           <ReuseIcon size={12} />
         </IconButton>

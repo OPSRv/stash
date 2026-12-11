@@ -63,7 +63,7 @@ export const ConfirmDialog = ({
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div
-      className="modal-backdrop fixed inset-0 z-[70] flex items-center justify-center p-6"
+      className="modal-backdrop fixed inset-0 z-[70] flex items-center justify-center p-6 max-sm:p-3"
       onClick={onCancel}
       role="presentation"
     >
@@ -72,7 +72,7 @@ export const ConfirmDialog = ({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="modal-panel max-w-[420px] w-full"
+        className="modal-panel max-w-[420px] w-full max-h-full overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="t-primary text-title font-semibold mb-1">{title}</div>
@@ -91,7 +91,7 @@ export const ConfirmDialog = ({
             />
           </div>
         )}
-        <div className="flex items-center justify-end gap-2 mt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 mt-3">
           <Button onClick={onCancel} variant="ghost" data-role="confirm-cancel">
             {cancelLabel}
           </Button>

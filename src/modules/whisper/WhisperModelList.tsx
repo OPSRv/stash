@@ -146,7 +146,7 @@ export const WhisperModelList = ({ active = true }: Props) => {
     return (
       <li
         key={row.id}
-        className={`px-4 py-3.5 rounded-[var(--r-card-inner)] flex items-center gap-4 ${
+        className={`px-4 py-3.5 rounded-[var(--r-card-inner)] flex items-center gap-4 @max-2xl:flex-wrap @max-2xl:gap-y-3 ${
           row.active
             ? '[background:var(--accent-soft)]'
             : '[background:var(--bg-elev)]'
@@ -177,7 +177,7 @@ export const WhisperModelList = ({ active = true }: Props) => {
             </div>
           )}
         </div>
-        <div className="shrink-0 flex items-center gap-1.5">
+        <div className="shrink-0 flex items-center gap-1.5 @max-2xl:w-full @max-2xl:justify-end">
           {row.downloaded ? (
             <>
               {!row.active && (
@@ -238,7 +238,7 @@ export const WhisperModelList = ({ active = true }: Props) => {
   return (
     <div className="flex flex-col gap-4">
       {/* Summary tiles: what is in use and what it costs on disk. */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 @max-2xl:grid-cols-1">
         <div className="px-4 py-3.5 rounded-[var(--r-card-inner)] [background:var(--bg-elev)] min-w-0">
           <div className="t-tertiary text-meta">Active model</div>
           <div className="mt-1 t-primary text-heading font-semibold truncate">
@@ -250,7 +250,7 @@ export const WhisperModelList = ({ active = true }: Props) => {
               : 'Download a model, then press Use'}
           </div>
         </div>
-        <div className="px-4 py-3.5 rounded-[var(--r-card-inner)] [background:var(--bg-elev)]">
+        <div className="px-4 py-3.5 rounded-[var(--r-card-inner)] [background:var(--bg-elev)] min-w-0">
           <div className="t-tertiary text-meta">On disk</div>
           <div className="t-primary text-display tabular-nums">
             {diskBytes > 0 ? formatMB(diskBytes) : '0 MB'}

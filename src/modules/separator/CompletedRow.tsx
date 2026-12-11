@@ -217,8 +217,9 @@ export function CompletedRow({ job, onRemove }: CompletedRowProps) {
 
         {(hasSource || bpm != null) && (
           <div
-            className="grid gap-3"
-            style={{ gridTemplateColumns: bpm != null && hasSource ? '180px minmax(0, 1fr)' : '1fr' }}
+            className={`grid gap-3 ${
+              bpm != null && hasSource ? 'grid-cols-[180px_minmax(0,1fr)] @max-2xl:grid-cols-1' : 'grid-cols-1'
+            }`}
           >
             {bpm != null && (
               <div className="rounded-[var(--r-card-inner)] [background:var(--bg-elev)] px-4 py-3 flex flex-col justify-center">

@@ -111,3 +111,27 @@ export const WithHeaderPillAction: Story = {
 export const HeaderOnly: Story = {
   args: { rounded: 'card', padding: 'lg', heading: 'Empty card', subheading: 'No body' },
 };
+
+/** 300 px card with a wide action: the title keeps ≥ 8rem and truncates;
+ *  the action wraps onto its own right-aligned line. */
+export const NarrowHeader: Story = {
+  args: {
+    rounded: 'card',
+    padding: 'lg',
+    heading: 'Clipboard history with a long title',
+    subheading: '128 items · 4.2 MB',
+    headerAction: (
+      <>
+        <Button size="sm" variant="ghost">Clear</Button>
+        <Button size="sm" variant="solid">Export</Button>
+      </>
+    ),
+  },
+  render: (a) => (
+    <div style={{ width: 300 }}>
+      <Card {...a}>
+        <div className="t-secondary text-body">Card body content.</div>
+      </Card>
+    </div>
+  ),
+};

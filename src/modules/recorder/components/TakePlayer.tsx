@@ -920,7 +920,7 @@ export const TakePlayer = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Video take: ${rec.name}`}
-      className="take-player stash-fade-in fixed inset-0 z-[60] flex flex-col gap-(--sp-gap) p-(--sp-canvas)"
+      className="take-player stash-fade-in fixed inset-0 z-[60] flex flex-col gap-(--sp-gap) p-(--sp-canvas) max-md:overflow-y-auto"
     >
       {/* Header — floating row on the canvas: take name + meta, round actions. */}
       <div className="flex h-10 shrink-0 items-center gap-2 px-1">
@@ -976,12 +976,14 @@ export const TakePlayer = ({
         </IconButton>
       </div>
 
-      {/* Stage + side panel */}
-      <div className="flex min-h-0 flex-1 gap-(--sp-gap)">
+      {/* Stage + side panel. Phone (fixed overlay → viewport variants): the
+          stage becomes a 16:9 block, the tools stack under it and the whole
+          overlay scrolls. */}
+      <div className="flex min-h-0 flex-1 gap-(--sp-gap) max-md:flex-none max-md:flex-col">
         <div
           ref={stageRef}
           tabIndex={-1}
-          className="take-stage relative min-w-0 flex-1 overflow-hidden rounded-(--r-card) outline-none"
+          className="take-stage relative min-w-0 flex-1 overflow-hidden rounded-(--r-card) outline-none max-md:aspect-video max-md:flex-none"
         >
           {loadError ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-meta text-[color:var(--color-danger-fg)]">
@@ -1034,7 +1036,7 @@ export const TakePlayer = ({
           )}
         </div>
 
-        <aside className="flex w-[280px] shrink-0 flex-col gap-(--sp-gap) overflow-y-auto" aria-label="Take tools">
+        <aside className="flex w-[280px] shrink-0 flex-col gap-(--sp-gap) overflow-y-auto max-md:w-full max-md:overflow-visible" aria-label="Take tools">
           <Card rounded="card" padding="lg" heading="Loop & trim" className="shrink-0">
             <div className="flex flex-col gap-3">
             <div className="flex items-center gap-1">
@@ -1191,15 +1193,16 @@ export const TakePlayer = ({
                   >
                     {t.name}
                   </span>
-                  <RangeSlider
-                    label={`${t.name} volume`}
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={t.gain}
-                    onChange={(gain) => updateLane(t.id, { gain })}
-                    className="w-20 shrink-0"
-                  />
+                  <div className="flex w-20 shrink-0 items-center">
+                    <RangeSlider
+                      label={`${t.name} volume`}
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={t.gain}
+                      onChange={(gain) => updateLane(t.id, { gain })}
+                    />
+                  </div>
                   <IconButton
                     onClick={() => updateLane(t.id, { muted: !t.muted })}
                     active={t.muted}
@@ -1283,7 +1286,7 @@ export const TakePlayer = ({
       />
 
       {/* Transport */}
-      <div className="take-transport flex h-10 shrink-0 items-center gap-1.5">
+      <div className="take-transport flex h-10 shrink-0 items-center gap-1.5 max-md:h-auto max-md:flex-wrap max-md:gap-y-2">
         <IconButton
           size="lg"
           onClick={togglePlay}
@@ -1309,7 +1312,7 @@ export const TakePlayer = ({
           {formatPreciseTime(duration)}
         </span>
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1 max-md:flex-wrap max-md:justify-end max-md:gap-y-2">
           <IconButton
             onClick={() => setLoop((l) => !l)}
             active={loop}
@@ -1333,15 +1336,16 @@ export const TakePlayer = ({
           >
             {muted ? <SpeakerMutedIcon size={14} /> : <SpeakerIcon size={14} />}
           </IconButton>
-          <RangeSlider
-            label="Volume"
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            onChange={setVolume}
-            className="w-20"
-          />
+          <div className="flex w-20 shrink-0 items-center">
+            <RangeSlider
+              label="Volume"
+              min={0}
+              max={1}
+              step={0.05}
+              value={volume}
+              onChange={setVolume}
+            />
+          </div>
           <IconButton
             onClick={toggleMirror}
             active={mirror}

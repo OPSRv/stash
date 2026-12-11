@@ -131,7 +131,8 @@ export const LightPanel = () => {
 
   return (
     <Card rounded="card" padding="lg" ariaLabel="Fill light" className="light-panel flex flex-col gap-4 text-body">
-      <div className="flex items-center gap-3">
+      {/* Narrow cards: the hotkey hint wraps under the switch. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <Toggle checked={snap.on} onChange={setOn} label="Fill light" />
         <span className="font-medium">{snap.on ? (snap.auto ? 'On · auto' : 'On') : 'Off'}</span>
         <span className="t-tertiary ml-auto flex items-center gap-1.5 text-meta">
@@ -144,7 +145,7 @@ export const LightPanel = () => {
         {displays.map((d) => {
           const checked = lit.includes(d.id);
           return (
-            <div key={d.id} className="flex items-center gap-2">
+            <div key={d.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <Checkbox
                 size="sm"
                 checked={checked}
@@ -200,6 +201,7 @@ export const LightPanel = () => {
         <SegmentedControl
           size="sm"
           ariaLabel="Temperature presets"
+          className="w-full [&>*]:flex-1"
           value={String(s.kelvin)}
           onChange={(v) => update({ kelvin: Number(v) })}
           options={KELVIN_PRESETS.map((k) => ({
@@ -215,6 +217,7 @@ export const LightPanel = () => {
         <SegmentedControl
           size="sm"
           ariaLabel="Light shape"
+          className="w-full [&>*]:flex-1"
           value={s.shape}
           onChange={(shape) => update({ shape })}
           options={SHAPE_OPTIONS}

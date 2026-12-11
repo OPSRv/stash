@@ -63,12 +63,12 @@ export const DownloadUrlBar = ({
     // Bento hero input: one large pill on the canvas (no edge-to-edge
     // toolbar). The invalid state recolours the pill itself.
     <div
-      className={`shrink-0 h-14 flex items-center gap-3 pl-5 pr-2 rounded-full focus-within:[box-shadow:0_0_0_1px_rgb(var(--stash-accent-rgb)),0_0_0_4px_var(--accent-soft)] transition-[background,box-shadow] duration-150 ${
+      className={`shrink-0 h-14 flex items-center gap-3 pl-5 pr-2 @max-2xl:gap-2 @max-2xl:pl-4 rounded-full focus-within:[box-shadow:0_0_0_1px_rgb(var(--stash-accent-rgb)),0_0_0_4px_var(--accent-soft)] transition-[background,box-shadow] duration-150 ${
         invalid ? '[background:var(--color-danger-bg)]' : '[background:var(--bg-pane)]'
       }`}
     >
       <span
-        className={`shrink-0 inline-flex ${invalid ? '[color:var(--color-danger-fg)]' : 'accent-fg'}`}
+        className={`shrink-0 inline-flex @max-2xl:hidden ${invalid ? '[color:var(--color-danger-fg)]' : 'accent-fg'}`}
       >
         <LinkIcon size={18} />
       </span>

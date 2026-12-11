@@ -25,10 +25,10 @@ export const DetectSkeletonCard = ({ elapsedSec, onDismiss }: Props) => (
   <Card
     padding="lg"
     rounded="card"
-    className="shrink-0 flex items-center gap-5 stash-fade-in"
+    className="shrink-0 flex items-center gap-5 @max-2xl:gap-3 stash-fade-in"
   >
     <div
-      className="w-40 h-[90px] rounded-[var(--r-card-inner)] shrink-0 [background:var(--bg-elev)]"
+      className="w-40 h-[90px] @max-2xl:w-20 @max-2xl:h-[45px] rounded-[var(--r-card-inner)] shrink-0 [background:var(--bg-elev)]"
       aria-hidden
     />
     <div className="flex-1 min-w-0">

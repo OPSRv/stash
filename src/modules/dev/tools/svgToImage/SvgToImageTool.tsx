@@ -272,13 +272,7 @@ export function SvgToImageTool() {
     : '—';
 
   return (
-    <div
-      className="flex-1 min-h-0 grid gap-(--sp-gap)"
-      style={{
-        gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(280px, 0.6fr)',
-        gridTemplateRows: 'minmax(0, 1fr)',
-      }}
-    >
+    <div className="flex-1 min-h-0 grid gap-(--sp-gap) grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(280px,0.6fr)] grid-rows-[minmax(0,1fr)] @max-2xl:flex-none @max-2xl:grid-cols-1 @max-2xl:grid-rows-[minmax(16rem,auto)_minmax(16rem,auto)_auto]">
       {/* Input card — the markup. */}
       <Card
         rounded="card"

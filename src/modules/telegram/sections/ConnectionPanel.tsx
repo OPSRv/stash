@@ -90,7 +90,7 @@ export function ConnectionPanel() {
           title="Bot token"
           description="Paste a bot token from @BotFather to begin."
           control={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Input
                 size="sm"
                 placeholder="Bot token from @BotFather"
@@ -101,7 +101,7 @@ export function ConnectionPanel() {
                 spellCheck={false}
                 autoComplete="off"
                 invalid={token.length > 0 && !isValidBotToken(token.trim())}
-                className="w-56"
+                className="w-56 max-w-full"
               />
               <Button
                 size="sm"
@@ -120,7 +120,7 @@ export function ConnectionPanel() {
           title="Pair a chat"
           description="Token saved. Start pairing to link a Telegram chat."
           control={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 disabled={busy}
@@ -213,7 +213,7 @@ function TransportErrorRow({
 }) {
   const d = describeTransportError(error);
   return (
-    <div role="alert" className="flex items-start justify-between gap-4 py-3">
+    <div role="alert" className="flex flex-wrap items-start justify-between gap-4 py-3">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
           <Badge tone={d.tone}>{d.badge}</Badge>
@@ -272,7 +272,7 @@ function PairingRow({
         <div className="t-tertiary text-meta">
           Send <code>/pair {code}</code> to your bot within {mm}:{ss}.
         </div>
-        <div className="mt-2 flex items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <div
             aria-label="pairing code"
             className="t-primary text-display font-mono tracking-wider"

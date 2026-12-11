@@ -133,22 +133,26 @@ export const StepGrid = ({
   };
 
   return (
+    // Narrow hosts: cells keep a minimum width and the grid scrolls
+    // sideways inside the card (bar hidden by the global rules) rather than
+    // squeezing a 2-bar pattern into slivers.
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-auto">
     <div
       ref={gridRef}
       role="grid"
       aria-label="Drum pattern"
       aria-rowcount={VOICES.length}
       aria-colcount={len}
-      className="drums-grid flex min-h-0 flex-1 flex-col gap-1.5"
+      className="drums-grid flex min-h-0 min-w-max flex-1 flex-col gap-1.5"
     >
       {VOICES.map((voice, row) => (
         <div
           key={voice}
           role="row"
           data-muted={state.mix[voice].muted || undefined}
-          className="flex min-h-0 flex-1 items-center gap-3"
+          className="flex min-h-0 flex-1 items-center gap-3 @max-md:gap-2"
         >
-          <div role="rowheader" className="flex w-24 shrink-0">
+          <div role="rowheader" className="flex w-24 shrink-0 @max-md:w-[4.5rem] @max-md:[&>button]:text-meta">
             <button
               type="button"
               className="drum-voice-name ring-focus text-body"
@@ -158,7 +162,7 @@ export const StepGrid = ({
               {VOICE_LABELS[voice]}
             </button>
           </div>
-          <div className="flex h-full min-w-0 flex-1 items-center gap-1">
+          <div className="flex h-full min-w-0 flex-1 items-center gap-1 @max-md:gap-0.5">
             {state.steps[voice].map((step, col) => {
               const groupStart = col > 0 && col % stepsPerBeat === 0;
               const barStart = col > 0 && col % stepsPerBar === 0;
@@ -167,7 +171,7 @@ export const StepGrid = ({
                 <div
                   key={col}
                   role="gridcell"
-                  className={`flex h-full min-w-0 flex-1 items-center ${
+                  className={`flex h-full min-w-2.5 flex-1 items-center ${
                     barStart ? 'ml-4' : groupStart ? 'ml-2' : ''
                   }`}
                 >
@@ -197,6 +201,7 @@ export const StepGrid = ({
           </div>
         </div>
       ))}
+    </div>
     </div>
   );
 };

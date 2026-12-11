@@ -76,7 +76,7 @@ export const Toolbar = ({
   const pill = 've-status-pill inline-flex h-12 min-w-0 items-center gap-2.5 rounded-full px-5 text-body font-medium whitespace-nowrap';
 
   return (
-    <div className="relative z-30 flex shrink-0 items-center gap-3">
+    <div className="relative z-30 flex shrink-0 items-center gap-3 @max-5xl:flex-wrap">
       {/* ── Connection status pill (offline → USB / BLE connect menu) ── */}
       {!connected && !connecting ? (
         <Dropdown
@@ -137,7 +137,7 @@ export const Toolbar = ({
       )}
 
       {/* ── Patch pill: prev · name (picker) · next ── */}
-      <div className="flex h-12 w-[280px] min-w-[200px] items-center gap-1 rounded-full px-1.5 [background:var(--bg-pane)]">
+      <div className="flex h-12 w-[280px] min-w-[200px] items-center gap-1 rounded-full px-1.5 [background:var(--bg-pane)] @max-2xl:order-first @max-2xl:w-full @max-2xl:min-w-0">
         <IconButton
           size="lg"
           data-testid="btn_previous"
@@ -174,7 +174,7 @@ export const Toolbar = ({
       <MasterBar />
 
       {/* ── Action chips ── */}
-      <div className="ml-auto flex shrink-0 items-center gap-2">
+      <div className="ml-auto flex shrink-0 items-center gap-2 @max-2xl:order-3 @max-2xl:ml-0 @max-2xl:w-full @max-2xl:min-w-0 @max-2xl:flex-wrap @max-2xl:justify-between">
         {tunerLive && <InlineTuner onExpand={onOpenTuner} />}
         <IconButton
           size="lg"
@@ -273,7 +273,7 @@ export const Toolbar = ({
              (Circle / Drums live in the Studio tab.) ── */}
       <SegmentedControl<View>
         ariaLabel="Editor view"
-        className="ve-view-switch shrink-0"
+        className="ve-view-switch shrink-0 @max-2xl:ml-auto"
         value={view}
         onChange={setView}
         options={[

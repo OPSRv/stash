@@ -7,6 +7,7 @@ import { Card, CardHeader } from '../../shared/ui/Card';
 import { EmptyState } from '../../shared/ui/EmptyState';
 import { IconButton } from '../../shared/ui/IconButton';
 import { PageCanvas } from '../../shared/ui/PageCanvas';
+import { useContainerTier } from '../../shared/hooks/useContainerTier';
 import { PlusIcon } from '../../shared/ui/icons';
 import { Input } from '../../shared/ui/Input';
 import { Tooltip } from '../../shared/ui/Tooltip';
@@ -477,7 +478,13 @@ export const WebShell = () => {
   const pinnedServices = useMemo(() => services.filter((s) => s.pinned), [services]);
   const unpinnedServices = useMemo(() => services.filter((s) => !s.pinned), [services]);
 
-  const sidebarWidth = collapsed ? 60 : 208;
+  // Compact container (< 672 px, e.g. a phone): the sidebar always renders
+  // as the 60 px icon rail so the page keeps its width; the stored
+  // expanded/collapsed preference is untouched and returns on wider screens.
+  const tier = useContainerTier(rootRef);
+  const forcedRail = tier === 'compact';
+  const railed = collapsed || forcedRail;
+  const sidebarWidth = railed ? 60 : 208;
 
   const isStale = useCallback(
     (svc: WebChatService): boolean => {
@@ -498,7 +505,7 @@ export const WebShell = () => {
     const stale = isStale(s);
     const nav = navMap[s.id];
     const faviconUrl = nav?.url || s.url;
-    const labelTitle = collapsed
+    const labelTitle = railed
       ? `${s.label} — double-click to rename`
       : nav?.title
         ? `${nav.title} — double-click to rename`
@@ -558,7 +565,7 @@ export const WebShell = () => {
           active ? '[background:var(--bg-elev)]' : 'hover:[background:var(--bg-hover)]'
         } ${beingDragged ? 'opacity-50' : ''} ${stale && !active ? 'opacity-60' : ''}`}
       >
-        {isRenaming && !collapsed ? (
+        {isRenaming && !railed ? (
           <Input
             aria-label="Rename tab"
             autoFocus
@@ -586,12 +593,12 @@ export const WebShell = () => {
             aria-selected={active}
             onClick={() => setActive(s.id)}
             onDoubleClick={() => {
-              if (!collapsed) startRename(s);
+              if (!railed) startRename(s);
             }}
             className={`flex items-center min-w-0 flex-1 rounded-full text-body ring-focus ${
-              collapsed ? 'justify-center h-10' : 'gap-2.5 pl-3 pr-1 h-9'
+              railed ? 'justify-center h-10' : 'gap-2.5 pl-3 pr-1 h-9'
             } ${active ? 't-primary font-medium' : 't-secondary'}`}
-            aria-label={collapsed ? s.label : undefined}
+            aria-label={railed ? s.label : undefined}
           >
             <span className="relative shrink-0 inline-flex items-center justify-center w-[14px] h-[14px]">
               <Favicon url={faviconUrl} label={s.label} size={14} />
@@ -606,11 +613,11 @@ export const WebShell = () => {
                 />
               )}
             </span>
-            {!collapsed && <span className="truncate">{s.label}</span>}
+            {!railed && <span className="truncate">{s.label}</span>}
           </button>
           </Tooltip>
         )}
-        {!isRenaming && !collapsed && (
+        {!isRenaming && !railed && (
           <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
             <IconButton
               onClick={(e) => {
@@ -673,7 +680,9 @@ export const WebShell = () => {
 
   return (
     <div ref={rootRef} className="h-full w-full">
-      <PageCanvas scroll={false}>
+      {/* stackScroll off: the native webview is placed over a measured rect
+          and does not follow canvas scrolling, so the canvas stays fixed. */}
+      <PageCanvas scroll={false} stackScroll={false}>
       <div className="flex-1 min-h-0 flex gap-(--sp-gap)">
       <aside
         aria-label="Web services"
@@ -704,7 +713,7 @@ export const WebShell = () => {
           aria-selected={storedActive === ''}
           onClick={() => setActive('')}
           className={`flex items-center rounded-full text-body ring-focus transition-colors ${
-            collapsed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
+            railed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
           } ${
             storedActive === ''
               ? 't-primary font-medium [background:var(--bg-elev)]'
@@ -725,16 +734,16 @@ export const WebShell = () => {
             <rect x="1.5" y="8" width="4.5" height="4.5" rx="1" fill="currentColor" opacity="0.55" />
             <rect x="8" y="8" width="4.5" height="4.5" rx="1" fill="currentColor" opacity="0.9" />
           </svg>
-          {!collapsed && <span className="truncate">Home</span>}
+          {!railed && <span className="truncate">Home</span>}
         </button>
         </Tooltip>
 
         {pinnedServices.length > 0 && (
           <>
-            {!collapsed && (
+            {!railed && (
               <div className="stash-section-label mt-3 mb-1 px-3">Pinned</div>
             )}
-            {collapsed && (
+            {railed && (
               <div aria-hidden="true" className="h-2" />
             )}
             <div role="tablist" aria-label="Pinned tabs" className="flex flex-col gap-0.5">
@@ -745,10 +754,10 @@ export const WebShell = () => {
 
         {unpinnedServices.length > 0 && (
           <>
-            {!collapsed && (
+            {!railed && (
               <div className="stash-section-label mt-3 mb-1 px-3">Tabs</div>
             )}
-            {collapsed && pinnedServices.length === 0 && (
+            {railed && pinnedServices.length === 0 && (
               <div aria-hidden="true" className="h-2" />
             )}
             <div role="tablist" aria-label="Unpinned tabs" className="flex flex-col gap-0.5">
@@ -764,7 +773,7 @@ export const WebShell = () => {
           type="button"
           onClick={() => openAddDialog('')}
           className={`flex items-center rounded-full text-body ring-focus t-secondary hover:t-primary hover:[background:var(--bg-hover)] transition-colors ${
-            collapsed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
+            railed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
           }`}
           aria-label="Add web tab"
         >
@@ -779,25 +788,26 @@ export const WebShell = () => {
             <circle cx="7" cy="7" r="6" fill="currentColor" opacity="0.18" />
             <path d="M7 3.5 V10.5 M3.5 7 H10.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          {!collapsed && <span className="truncate">New tab</span>}
+          {!railed && <span className="truncate">New tab</span>}
         </button>
         </Tooltip>
 
-        <Tooltip label={collapsed ? 'Expand sidebar (⌘S)' : 'Collapse sidebar (⌘S)'} side="right">
+        {!forcedRail && (
+        <Tooltip label={railed ? 'Expand sidebar (⌘S)' : 'Collapse sidebar (⌘S)'} side="right">
         <button
           type="button"
           onClick={toggleCollapsed}
           className={`flex items-center rounded-full text-body ring-focus t-tertiary hover:t-primary hover:[background:var(--bg-hover)] transition-colors ${
-            collapsed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
+            railed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
           }`}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-pressed={collapsed}
+          aria-label={railed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-pressed={railed}
         >
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="shrink-0">
             <rect x="1.5" y="2" width="11" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
             <line x1="5" y1="2" x2="5" y2="12" stroke="currentColor" strokeWidth="1.2" />
             <path
-              d={collapsed ? 'M8 5 L10.5 7 L8 9' : 'M10.5 5 L8 7 L10.5 9'}
+              d={railed ? 'M8 5 L10.5 7 L8 9' : 'M10.5 5 L8 7 L10.5 9'}
               fill="none"
               stroke="currentColor"
               strokeWidth="1.2"
@@ -805,9 +815,10 @@ export const WebShell = () => {
               strokeLinejoin="round"
             />
           </svg>
-          {!collapsed && <span className="truncate">Collapse</span>}
+          {!railed && <span className="truncate">Collapse</span>}
         </button>
         </Tooltip>
+        )}
 
         {dragOver && (
           <div
@@ -819,7 +830,7 @@ export const WebShell = () => {
               color: 'rgb(var(--stash-accent-rgb))',
             }}
           >
-            {collapsed ? '+' : 'Drop URL to add tab'}
+            {railed ? '+' : 'Drop URL to add tab'}
           </div>
         )}
       </aside>

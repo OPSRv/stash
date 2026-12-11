@@ -93,6 +93,18 @@ const PREVIEW_MIN_LINES = 4;
 const isLongText = (s: string) =>
   s.length >= PREVIEW_MIN_CHARS || s.split('\n').length >= PREVIEW_MIN_LINES;
 
+
+// Touch + compact: hover-revealed row actions are always visible on
+// `(hover:none)`, so up to seven icon buttons would crush the row text to
+// nothing. Wrap them (and the timestamp) onto a second line, indented
+// under the text (36 px icon + 14 px gap), keeping the first line for
+// the clip itself.
+const TOUCH_ROW =
+  'pointer-coarse:@max-2xl:flex-wrap pointer-coarse:@max-2xl:gap-y-1 ' +
+  'pointer-coarse:@max-2xl:[&>.flex-1]:basis-[calc(100%-3.125rem)] ' +
+  'pointer-coarse:@max-2xl:[&>.opacity-0]:ml-[3.125rem] ' +
+  'pointer-coarse:@max-2xl:[&>.opacity-0+*]:ml-auto';
+
 export const ClipboardPopup = () => {
   const [rawItems, setRawItems] = useState<ClipboardItem[]>([]);
   const [query, setQuery] = useState('');
@@ -1035,7 +1047,7 @@ export const ClipboardPopup = () => {
   );
 
   const renderRow = (item: (typeof typed)[number], flatIndex: number) => {
-    const enterClass = item.id === newItemId ? 'clip-row-enter' : undefined;
+    const enterClass = item.id === newItemId ? `clip-row-enter ${TOUCH_ROW}` : TOUCH_ROW;
     if (item.kind === 'file') {
       const fileMeta = parseFileMeta(item);
       const files = fileMeta?.files ?? [];
@@ -1356,7 +1368,12 @@ export const ClipboardPopup = () => {
       />
 
       {videoBanner && (
-        <Card tone="accent" padding="md" rounded="card" className="shrink-0 flex items-center gap-4">
+        <Card
+          tone="accent"
+          padding="md"
+          rounded="card"
+          className="shrink-0 flex flex-wrap items-center gap-4 @max-2xl:gap-3"
+        >
           <div className="w-16 h-10 rounded-xl overflow-hidden shrink-0 [background:var(--bg-elev)]">
             {videoBanner.info.thumbnail && (
               <img src={videoBanner.info.thumbnail} alt="" className="w-full h-full object-cover" />
@@ -1369,7 +1386,7 @@ export const ClipboardPopup = () => {
             </div>
             <div className="t-tertiary text-meta truncate">{videoBanner.info.title}</div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 @max-2xl:order-last @max-2xl:w-full">
             {videoBanner.qualities.slice(0, 3).map((q) => (
               <Button
                 key={q.format_id}
@@ -1423,33 +1440,37 @@ export const ClipboardPopup = () => {
               }
             />
           ) : (
-            <CardHeader
-              title="History"
-              subtitle={`${typed.length} items · ${formatBytes(totalBytes)}`}
-              action={
-                <>
-                  <SegmentedControl
-                    size="sm"
-                    ariaLabel="Filter by type"
-                    value={filter}
-                    onChange={setFilter}
-                    options={filters.map((f) => ({
-                      value: f.id,
-                      label: f.label,
-                      title: `${f.label} (${f.hint})`,
-                    }))}
-                  />
-                  <Button
-                    size="sm"
-                    variant="solid"
-                    onClick={handleClearAll}
-                    title="Clear all unpinned items"
-                  >
-                    Clear
-                  </Button>
-                </>
-              }
-            />
+            // Same row as `CardHeader`, composed by hand so compact widths
+            // get a deliberate two-row layout: title + Clear on top, the
+            // filter pills full-width underneath (instead of a ragged wrap).
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-3 min-h-9">
+              <div className="min-w-0 flex-1 basis-0">
+                <div className="t-primary text-title font-medium truncate">History</div>
+                <div className="t-tertiary text-meta truncate">
+                  {`${typed.length} items · ${formatBytes(totalBytes)}`}
+                </div>
+              </div>
+              <SegmentedControl
+                size="sm"
+                ariaLabel="Filter by type"
+                value={filter}
+                onChange={setFilter}
+                className="shrink-0 @max-2xl:order-last @max-2xl:w-full @max-2xl:[&>button]:flex-1"
+                options={filters.map((f) => ({
+                  value: f.id,
+                  label: f.label,
+                  title: `${f.label} (${f.hint})`,
+                }))}
+              />
+              <Button
+                size="sm"
+                variant="solid"
+                onClick={handleClearAll}
+                title="Clear all unpinned items"
+              >
+                Clear
+              </Button>
+            </div>
           )}
         </div>
 

@@ -98,3 +98,43 @@ export const Stack: Story = {
     return <Demo />;
   },
 };
+
+/// Rows narrower than 30rem (phone, narrow column) wrap: a wide control
+/// drops under its label, a small one (toggle) stays beside it.
+export const Narrow: Story = {
+  render: () => {
+    const Demo = () => {
+      const [on, setOn] = useState(true);
+      const [mode, setMode] = useState<'off' | 'auto' | 'always'>('auto');
+      return (
+        <div
+          className="pane rounded-xl px-4 divide-y"
+          style={{ width: 340, borderColor: 'transparent' }}
+        >
+          <SettingRow
+            title="Launch on login"
+            description="Starts minimised in the menubar."
+            control={<Toggle checked={on} onChange={setOn} label="Launch on login" />}
+          />
+          <SettingRow
+            title="Transcription"
+            description="When to transcribe new voice notes."
+            control={
+              <SegmentedControl<'off' | 'auto' | 'always'>
+                size="sm"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: 'off', label: 'Off' },
+                  { value: 'auto', label: 'Automatic' },
+                  { value: 'always', label: 'Always' },
+                ]}
+              />
+            }
+          />
+        </div>
+      );
+    };
+    return <Demo />;
+  },
+};

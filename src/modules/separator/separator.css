@@ -26,3 +26,18 @@
 .stash-stem-seek::-webkit-slider-thumb {
   margin-top: -4.5px;
 }
+
+/* Compact container tier (< 672 px): the pill row wraps and the seek
+ * slider takes a full row of its own under the controls. */
+@container (width < 42rem) {
+  .stash-stem-transport {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 8px;
+    border-radius: var(--r-card-inner);
+  }
+  .stash-stem-transport > .stash-stem-seek-wrap {
+    order: 10;
+    flex-basis: 100%;
+  }
+}

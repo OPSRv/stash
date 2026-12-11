@@ -243,7 +243,7 @@ export const AiTab = ({ settings, onChange }: AiTabProps) => {
             description="Tries the OS Keychain first; on unsigned builds it falls back to an encrypted file next to the SQLite database."
             control={
               <div className="flex flex-col items-end gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   {keyStored ? (
                     <Badge tone="success" title="API key is stored for this provider">
                       ✓ Saved
@@ -263,7 +263,7 @@ export const AiTab = ({ settings, onChange }: AiTabProps) => {
                     maxLength={512}
                     spellCheck={false}
                     autoComplete="off"
-                    className="w-[240px]"
+                    className="w-[240px] max-w-full"
                   />
                   <Button
                     size="sm"
@@ -309,7 +309,7 @@ export const AiTab = ({ settings, onChange }: AiTabProps) => {
                 }}
                 invalid={isInvalidBaseUrl(settings.aiBaseUrl)}
                 maxLength={2000}
-                className="w-[320px]"
+                className="w-[320px] max-w-full"
               />
             }
           />
@@ -325,7 +325,7 @@ export const AiTab = ({ settings, onChange }: AiTabProps) => {
               onChange={(e) => onChange('aiSystemPrompt', e.currentTarget.value)}
               rows={2}
               maxLength={4000}
-              className="w-[360px] text-meta"
+              className="w-[360px] max-w-full text-meta"
             />
           }
         />
@@ -387,7 +387,7 @@ const ModelPicker = ({ provider, value, onChange }: ModelPickerProps) => {
         placeholder="model id as your provider expects it"
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
-        className="w-[280px]"
+        className="w-[280px] max-w-full"
       />
     );
   }
@@ -407,7 +407,7 @@ const ModelPicker = ({ provider, value, onChange }: ModelPickerProps) => {
 
   return (
     <div className="flex flex-col items-end gap-1.5">
-      <div className="w-[320px]">
+      <div className="w-[320px] max-w-full">
         <Select<string>
           size="sm"
           value={selectValue}
@@ -432,7 +432,7 @@ const ModelPicker = ({ provider, value, onChange }: ModelPickerProps) => {
           placeholder={modelPlaceholder(provider)}
           value={value}
           onChange={(e) => onChange(e.currentTarget.value)}
-          className="w-[320px]"
+          className="w-[320px] max-w-full"
         />
       )}
       {known && (

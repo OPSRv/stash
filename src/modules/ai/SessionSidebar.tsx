@@ -95,7 +95,7 @@ export const SessionSidebar = ({
       {/* Floating bento card: conversation list on the page canvas. */}
       <aside
         aria-label="Conversations"
-        className="w-[280px] shrink-0 h-full min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] p-3"
+        className="w-[280px] shrink-0 h-full min-h-0 flex flex-col @max-2xl:w-full @max-2xl:h-auto @max-2xl:max-h-[40%] rounded-[var(--r-card)] [background:var(--bg-pane)] p-3"
       >
         <div className="shrink-0 px-2 pt-1 pb-3">
           <CardHeader

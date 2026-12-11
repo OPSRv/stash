@@ -311,13 +311,7 @@ export function JwtTool() {
   const cleanable = token !== '' && stripBearer(token) !== token.trim();
 
   return (
-    <div
-      className="flex-1 min-h-0 grid gap-(--sp-gap)"
-      style={{
-        gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)',
-        gridTemplateRows: 'minmax(0, 1fr)',
-      }}
-    >
+    <div className="flex-1 min-h-0 grid gap-(--sp-gap) grid-cols-[minmax(0,2fr)_minmax(0,3fr)] grid-rows-[minmax(0,1fr)] @max-2xl:flex-none @max-2xl:grid-cols-1 @max-2xl:grid-rows-[minmax(16rem,auto)_minmax(24rem,auto)]">
       {/* LEFT — input card: encoded token, jwt.io-style 3-colour highlight */}
       <Card
         rounded="card"
@@ -391,9 +385,8 @@ export function JwtTool() {
               />
             </div>
             <div
-              className="grid gap-(--sp-gap) min-h-0"
+              className="grid grid-cols-2 @max-2xl:grid-cols-1 gap-(--sp-gap) min-h-0"
               style={{
-                gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
                 ...(anyMetaOpen ? { flex: '3 1 0%' } : { flex: '0 0 auto' }),
               }}
             >

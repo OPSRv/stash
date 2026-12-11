@@ -210,7 +210,10 @@ export const TranslatorShell = () => {
   return (
     <PageCanvas scroll={false}>
       <div
-        className="flex-1 min-h-0 grid gap-(--sp-gap)"
+        // Wide: source | result | history. Medium: source + result side by
+        // side, history full-width below. Compact: everything stacked (the
+        // canvas scrolls; each card keeps a usable minimum height).
+        className="flex-1 min-h-0 grid gap-(--sp-gap) @max-5xl:grid-cols-2! @max-5xl:grid-rows-2 @max-2xl:grid-cols-1! @max-2xl:grid-rows-none @max-2xl:flex-none"
         style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 400px)' }}
       >
         <TranslatorComposer

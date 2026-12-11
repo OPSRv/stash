@@ -10,6 +10,7 @@ import { PageCanvas } from '../../shared/ui/PageCanvas';
 import { Tooltip } from '../../shared/ui/Tooltip';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import {
+  ChevronLeftIcon,
   CopyIcon,
   DownloadIcon,
   ExternalIcon,
@@ -30,6 +31,7 @@ import { useToast } from '../../shared/ui/Toast';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { EmptyState } from '../../shared/ui/EmptyState';
 import { useSuppressibleConfirm } from '../../shared/hooks/useSuppressibleConfirm';
+import { useContainerTier } from '../../shared/hooks/useContainerTier';
 import { copyText } from '../../shared/util/clipboard';
 import { revealFile } from '../../shared/util/revealFile';
 import { NoteAudioStrip } from './NoteAudioStrip';
@@ -291,6 +293,25 @@ export const NotesShell = () => {
   // the list itself can stay on summaries. AudioNoteView reads from here too.
   const [activeNote, setActiveNote] = useState<Note | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
+  // Compact container (< 672 px): list and editor are shown one at a time.
+  // `compactPane` is pure layout state — selection logic stays untouched.
+  // Opening a note flips to the editor; the initial auto-select of the
+  // first note must not, so the phone lands on the list.
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const compact = useContainerTier(layoutRef) === 'compact';
+  const [compactPane, setCompactPane] = useState<'list' | 'editor'>('list');
+  const autoSelectedRef = useRef(false);
+  useEffect(() => {
+    if (activeId == null) {
+      setCompactPane('list');
+      return;
+    }
+    if (autoSelectedRef.current) {
+      autoSelectedRef.current = false;
+      return;
+    }
+    setCompactPane('editor');
+  }, [activeId]);
   const [query, setQuery] = useState('');
   const [title, setTitle] = useState('');
   const {
@@ -493,6 +514,7 @@ export const NotesShell = () => {
   useEffect(() => {
     reload().then((data) => {
       if (activeId == null && data.length > 0) {
+        autoSelectedRef.current = true;
         setActiveId(data[0].id);
       }
     });
@@ -1278,6 +1300,10 @@ export const NotesShell = () => {
   const exportDisabled = !body && !title;
   const showEditor = viewMode !== 'preview';
   const showPreview = viewMode !== 'edit';
+  // Compact: the rail makes no sense on a phone — always the full list.
+  const railCollapsed = sidebarCollapsed && !compact;
+  const listHidden = compact && compactPane === 'editor' && Boolean(isEditing);
+  const editorHidden = compact && !listHidden;
 
   const handleNoteDrop = useCallback(
     async (target: DropTargetData | null, source: DragInfo) => {
@@ -1296,6 +1322,7 @@ export const NotesShell = () => {
       onOpen={() => {
         setActiveId(n.id);
         setViewMode('preview');
+        setCompactPane('editor');
       }}
       onDrop={handleNoteDrop}
       onContextMenu={(x, y) => setNoteCtxMenu({ x, y, noteId: n.id })}
@@ -1348,8 +1375,10 @@ export const NotesShell = () => {
   })();
 
   return (
-    <PageCanvas scroll={false}>
-      <div className="flex-1 min-h-0 flex gap-(--sp-gap) relative">
+    // Compact shows one pane at a time, each scrolling internally — no
+    // stacked canvas scroll needed.
+    <PageCanvas scroll={false} stackScroll={false}>
+      <div ref={layoutRef} className="flex-1 min-h-0 flex gap-(--sp-gap) relative">
       {isDragOver && (
         <div
           className="absolute inset-0 z-40 pointer-events-none flex flex-col items-center justify-center gap-3 rounded-[var(--r-card)]"
@@ -1386,15 +1415,15 @@ export const NotesShell = () => {
       )}
       <aside
         aria-label="Notes list"
-        className="relative shrink-0 h-full min-h-0 overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)] transition-[width] duration-200 ease-out motion-reduce:transition-none"
-        style={{ width: sidebarCollapsed ? 68 : 312 }}
+        className={`relative shrink-0 h-full min-h-0 overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)] transition-[width] duration-200 ease-out motion-reduce:transition-none${listHidden ? ' hidden' : ''}`}
+        style={{ width: compact ? '100%' : railCollapsed ? 68 : 312 }}
       >
         <div
           className={`absolute inset-y-0 left-0 flex flex-col items-center py-3 gap-1.5 transition-opacity duration-150 ${
-            sidebarCollapsed ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            railCollapsed ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
           style={{ width: 68 }}
-          aria-hidden={!sidebarCollapsed}
+          aria-hidden={!railCollapsed}
         >
           <RailButton onClick={() => setSidebarCollapsed(false)} title="Expand notes list">
             <PanelLeftIcon size={15} />
@@ -1415,10 +1444,10 @@ export const NotesShell = () => {
         </div>
         <div
           className={`absolute inset-y-0 left-0 flex flex-col overflow-x-hidden p-3 transition-opacity duration-150 ${
-            sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            railCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
-          style={{ width: 312 }}
-          aria-hidden={sidebarCollapsed}
+          style={{ width: compact ? '100%' : 312 }}
+          aria-hidden={railCollapsed}
         >
           <div className="shrink-0 px-2 pt-1 pb-3">
             <CardHeader
@@ -1429,13 +1458,15 @@ export const NotesShell = () => {
                   <IconButton size="lg" onClick={openRecorderForNew} title="New voice note">
                     <MicIcon size={15} />
                   </IconButton>
-                  <IconButton
-                    size="lg"
-                    onClick={() => setSidebarCollapsed(true)}
-                    title="Collapse notes list"
-                  >
-                    <PanelLeftIcon size={15} />
-                  </IconButton>
+                  {!compact && (
+                    <IconButton
+                      size="lg"
+                      onClick={() => setSidebarCollapsed(true)}
+                      title="Collapse notes list"
+                    >
+                      <PanelLeftIcon size={15} />
+                    </IconButton>
+                  )}
                 </>
               }
             />
@@ -1508,12 +1539,24 @@ export const NotesShell = () => {
 
       <main
         aria-label="Note editor"
-        className="flex-1 min-w-0 h-full min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden"
+        // `@container`: the header toolbar and the edit/preview split
+        // respond to the editor card's own width (narrow beside the list).
+        className={`@container flex-1 min-w-0 h-full min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden${editorHidden ? ' hidden' : ''}`}
       >
         {isEditing ? (
           <>
-            <div className="shrink-0 flex items-start gap-4 px-(--sp-card) pt-(--sp-card) pb-4">
-              <div className="min-w-0 flex-1">
+            <div className="shrink-0 flex flex-wrap items-start gap-x-4 gap-y-3 px-(--sp-card) pt-(--sp-card) pb-4">
+              {compact && (
+                <IconButton
+                  size="lg"
+                  onClick={() => setCompactPane('list')}
+                  title="Back to notes list"
+                  stopPropagation={false}
+                >
+                  <ChevronLeftIcon size={16} />
+                </IconButton>
+              )}
+              <div className="min-w-[min(12rem,100%)] flex-1 basis-0">
                 <input
                   value={title}
                   onChange={(e) => onTitleChange(e.currentTarget.value)}
@@ -1540,7 +1583,7 @@ export const NotesShell = () => {
               {/* Header toolbar: save status, view mode, then the note
                * actions as three pill groups —
                * [pin · mic · attach · send · ai] [reveal · copy] [export · delete]. */}
-              <div className="shrink-0 flex items-center gap-2 pt-0.5">
+              <div className="shrink-0 max-w-full flex flex-wrap items-center gap-2 pt-0.5 @max-2xl:basis-full">
                 <SaveStatusPill status={saveStatus} onCancel={cancelTranscribe} />
                 <SegmentedControl
                   size="sm"
@@ -1653,11 +1696,13 @@ export const NotesShell = () => {
               </div>
             )}
             <div
-              className="flex-1 flex min-h-0 gap-(--sp-gap)"
+              className="flex-1 flex min-h-0 gap-(--sp-gap) @max-2xl:flex-col"
               style={{ ['--notes-zoom' as string]: String(notesZoom) }}
             >
               {showEditor && (
-                <div className={`flex flex-col min-h-0 ${showPreview ? 'w-1/2' : 'flex-1'}`}>
+                <div
+                  className={`flex flex-col min-h-0 ${showPreview ? 'w-1/2 @max-2xl:w-full @max-2xl:flex-1' : 'flex-1'}`}
+                >
                   <NoteEditor
                     value={body}
                     onChange={onBodyChange}
@@ -1686,7 +1731,7 @@ export const NotesShell = () => {
                 <div
                   className={
                     showEditor
-                      ? 'w-1/2 min-h-0 overflow-y-auto mr-(--sp-card) mb-(--sp-card) rounded-[var(--r-card-inner)] [background:var(--bg-elev)] px-5 py-4'
+                      ? 'w-1/2 @max-2xl:w-auto @max-2xl:flex-1 @max-2xl:ml-(--sp-card) min-h-0 overflow-y-auto mr-(--sp-card) mb-(--sp-card) rounded-[var(--r-card-inner)] [background:var(--bg-elev)] px-5 py-4'
                       : 'flex-1 min-h-0 overflow-y-auto px-(--sp-card) pb-(--sp-card)'
                   }
                 >

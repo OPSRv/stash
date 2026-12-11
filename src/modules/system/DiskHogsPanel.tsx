@@ -158,7 +158,7 @@ const XcodeTab = ({ onPending }: { onPending: (p: Pending) => void }) => {
   if (!list) return <CenterSpinner />;
   return (
     <div>
-      <div className="px-4 py-2 flex items-center justify-between border-b hair">
+      <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b hair">
         <div className="t-tertiary text-meta">
           {list.length} simulators · {formatBytes(list.reduce((a, s) => a + s.size_bytes, 0))}
         </div>

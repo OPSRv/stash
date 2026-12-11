@@ -299,12 +299,11 @@ export function DiffTool() {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-(--sp-gap)">
+    <div className="flex-1 min-h-0 flex flex-col gap-(--sp-gap) @max-2xl:flex-none">
       {/* Input cards — A and B side by side; swap lives in A's header. */}
       {inputsOpen && (
         <div
-          className="grid gap-(--sp-gap) shrink-0"
-          style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', height: 240 }}
+          className="grid grid-cols-2 h-60 gap-(--sp-gap) shrink-0 @max-2xl:grid-cols-1 @max-2xl:h-auto @max-2xl:grid-rows-[12rem_12rem]"
         >
           <InputCard
             heading="Original"
@@ -332,7 +331,7 @@ export function DiffTool() {
       <Card
         rounded="card"
         padding="lg"
-        className="flex-1 min-h-0 flex flex-col"
+        className="flex-1 min-h-0 flex flex-col @max-2xl:min-h-[60dvh]"
         heading={
           <span className="inline-flex items-center gap-3">
             Differences

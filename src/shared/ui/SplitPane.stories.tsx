@@ -12,6 +12,7 @@ const meta = {
     min: { control: { type: 'number' } },
     max: { control: { type: 'number' } },
     step: { control: { type: 'number' } },
+    stackMinHeight: { control: 'text' },
   },
   args: {
     start: null,
@@ -34,15 +35,27 @@ const Pane = ({ name }: { name: string }) => (
   </div>
 );
 
-const Demo = (props: { initial: number; min?: number; max?: number }) => {
+// Side by side needs ≥ 1024 px of SplitPane width; below that it stacks.
+const Demo = (props: {
+  initial: number;
+  min?: number;
+  max?: number;
+  width?: number;
+  height?: number;
+  stackMinHeight?: string;
+}) => {
   const [ratio, setRatio] = useState(props.initial);
   return (
-    <div style={{ width: 480, height: 200 }} className="p-(--sp-canvas) [background:var(--bg-window)]">
+    <div
+      style={{ width: props.width ?? 1100, height: props.height ?? 200 }}
+      className="p-(--sp-canvas) [background:var(--bg-window)]"
+    >
       <SplitPane
         ratio={ratio}
         onRatioChange={setRatio}
         min={props.min}
         max={props.max}
+        stackMinHeight={props.stackMinHeight}
         start={<Pane name={`Start · ${Math.round(ratio)}%`} />}
         end={<Pane name="End" />}
       />
@@ -70,4 +83,13 @@ export const AtMinimum: Story = {
 
 export const AtMaximum: Story = {
   render: (args) => <Demo initial={args.max ?? 75} min={args.min} max={args.max} />,
+};
+
+/** Below the medium tier (< 1024 px of its own width) the panes stack —
+ *  start above end, no separator, `ratio` ignored — and the stack scrolls. */
+export const StackedNarrow: Story = {
+  args: { stackMinHeight: '8rem' },
+  render: (args) => (
+    <Demo initial={args.ratio} width={390} height={360} stackMinHeight={args.stackMinHeight} />
+  ),
 };

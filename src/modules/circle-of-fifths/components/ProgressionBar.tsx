@@ -177,9 +177,9 @@ export const ProgressionBar = () => {
     >
       {/* Chip strip — scrolls horizontally past the card width, bar hidden
           by the global scrollbar rules. */}
-      <div className="-mt-2 flex h-16 min-w-0 items-stretch gap-3 overflow-x-auto py-2 pr-2">
+      <div className="-mt-2 -mr-2 flex h-16 min-w-0 items-stretch gap-3 overflow-x-auto py-2 pr-2">
         {empty ? (
-          <p className="circle-empty-strip flex flex-1 items-center px-4 text-meta t-tertiary whitespace-nowrap">
+          <p className="circle-empty-strip flex flex-1 items-center px-4 text-meta t-tertiary whitespace-nowrap @max-xl:whitespace-normal">
             No chords yet — pick from the key card, a preset or the assistant.
           </p>
         ) : (

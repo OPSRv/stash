@@ -104,18 +104,15 @@ export const NetworkPanel = () => {
         {filtered && filtered.length > 0 && (
           <>
             <div
-              className="grid border-b hair py-1.5 t-tertiary text-meta"
-              style={{
-                gridTemplateColumns: '1fr 70px 60px 1fr 1fr 110px 80px',
-              }}
+              className="grid grid-cols-[1fr_70px_60px_1fr_1fr_110px_80px] @max-2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_64px] border-b hair py-1.5 t-tertiary text-meta"
               role="row"
             >
               <div className="px-3">Process</div>
-              <div className="px-2">PID</div>
-              <div className="px-2">Proto</div>
-              <div className="px-2">Local</div>
+              <div className="px-2 @max-2xl:hidden">PID</div>
+              <div className="px-2 @max-2xl:hidden">Proto</div>
+              <div className="px-2 @max-2xl:hidden">Local</div>
               <div className="px-2">Remote</div>
-              <div className="px-2">State</div>
+              <div className="px-2 @max-2xl:hidden">State</div>
               <div />
             </div>
             <div
@@ -131,19 +128,18 @@ export const NetworkPanel = () => {
                     <div
                       key={`${r.pid}-${r.local}-${r.remote}-${vrow.index}`}
                       role="row"
-                      className="grid items-center border-t hair hover:[background:var(--bg-hover)] text-meta absolute inset-x-0"
+                      className="grid grid-cols-[1fr_70px_60px_1fr_1fr_110px_80px] @max-2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_64px] items-center border-t hair hover:[background:var(--bg-hover)] text-meta absolute inset-x-0"
                       style={{
-                        gridTemplateColumns: '1fr 70px 60px 1fr 1fr 110px 80px',
                         transform: `translateY(${vrow.start}px)`,
                         height: ROW_HEIGHT,
                       }}
                     >
                       <div className="px-3 t-primary truncate">{r.process}</div>
-                      <div className="px-2 tabular-nums t-tertiary">{r.pid}</div>
-                      <div className="px-2 t-secondary">{r.protocol}</div>
-                      <div className="px-2 t-secondary truncate" title={r.local}>{r.local}</div>
+                      <div className="px-2 tabular-nums t-tertiary @max-2xl:hidden">{r.pid}</div>
+                      <div className="px-2 t-secondary @max-2xl:hidden">{r.protocol}</div>
+                      <div className="px-2 t-secondary truncate @max-2xl:hidden" title={r.local}>{r.local}</div>
                       <div className="px-2 t-secondary truncate" title={r.remote}>{r.remote || '—'}</div>
-                      <div className="px-2 t-tertiary truncate">{r.state || '—'}</div>
+                      <div className="px-2 t-tertiary truncate @max-2xl:hidden">{r.state || '—'}</div>
                       <div className="px-2 flex items-center justify-end">
                         <Button
                           size="sm"

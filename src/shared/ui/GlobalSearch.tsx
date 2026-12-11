@@ -97,7 +97,7 @@ export const GlobalSearch = ({
 
   return (
     <div
-      className="absolute inset-0 z-[60] flex items-start justify-center pt-10 px-6"
+      className="absolute inset-0 z-[60] flex items-start justify-center pt-10 px-6 max-sm:pt-3 max-sm:px-3"
       style={{ background: 'var(--color-scrim-strong)', backdropFilter: 'blur(8px)' }}
       onClick={onClose}
     >
@@ -120,7 +120,7 @@ export const GlobalSearch = ({
           placeholder="Search clipboard, downloads, notes…"
           className="w-full px-4 py-3 bg-transparent outline-none t-primary text-heading"
         />
-        <div className="max-h-[360px] overflow-y-auto nice-scroll border-t hair">
+        <div className="max-h-[360px] max-sm:max-h-[calc(100dvh-160px)] overflow-y-auto nice-scroll border-t hair">
           {hits.length === 0 && q && (
             <div className="p-4 t-tertiary text-meta text-center">No results.</div>
           )}

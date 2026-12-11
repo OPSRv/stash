@@ -271,11 +271,14 @@ export const ValetonShell = () => {
             right = the open block's parameter card at full height. Live view
             takes the whole canvas. Metronome / Recorder / Drums / Circle live
             in the Studio tab. */}
-        <main className="relative flex min-h-0 flex-1 flex-col">
+        {/* Medium (< 1024 px): the parameter card stacks below the chain
+            and this column scrolls; compact: the canvas itself scrolls, so
+            the column sizes to its content. */}
+        <main className="relative flex min-h-0 flex-1 flex-col @max-5xl:overflow-y-auto @max-2xl:flex-none @max-2xl:overflow-visible">
           {liveView ? (
             <LiveView />
           ) : (
-            <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] gap-(--sp-gap)">
+            <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] gap-(--sp-gap) @max-5xl:flex-none @max-5xl:grid-cols-1">
               <div className="flex min-h-0 flex-col">
                 <SignalChain />
               </div>

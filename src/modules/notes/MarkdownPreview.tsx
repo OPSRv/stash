@@ -493,7 +493,12 @@ export const MarkdownPreview = ({ source, onToggleCheckbox }: Props) => {
   }
 
   return (
-    <div className="notes-md" onContextMenu={handleContextMenu}>
+    <div
+      // Narrow editor card: long unbroken strings wrap, wide tables scroll
+      // inside themselves instead of dragging the whole pane sideways.
+      className="notes-md break-words @max-2xl:[&_table]:block @max-2xl:[&_table]:overflow-x-auto"
+      onContextMenu={handleContextMenu}
+    >
       <LazyMarkdown source={normalised} components={components} codeCopy />
       {menu && (
         <ContextMenu

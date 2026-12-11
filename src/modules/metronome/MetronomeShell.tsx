@@ -299,6 +299,19 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
   }, [embedded, engine, state.bpm, state.numerator, state.denominator, setBpm, tap, patch]);
 
   const soundLabel = SOUND_PRESETS.find((p) => p.id === state.sound)?.label ?? state.sound;
+  const summary = `${state.numerator}/${state.denominator} · ${soundLabel}${state.trainer.enabled ? ' · Trainer on' : ''}`;
+  const setupButton = (
+    <IconButton
+      size="lg"
+      onClick={() => setSetupOpen(true)}
+      title="Setup: signature, sound, levels, trainer, presets"
+      active={setupOpen}
+      tooltipSide="left"
+      data-testid="metro-setup-open"
+    >
+      <SetupGlyph />
+    </IconButton>
+  );
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 w-full min-w-0" data-testid="metronome-shell">
@@ -307,22 +320,17 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
         padding="lg"
         className="metro-card relative flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <CardHeader
-          title="Metronome"
-          subtitle={`${state.numerator}/${state.denominator} · ${soundLabel}${state.trainer.enabled ? ' · Trainer on' : ''}`}
-          action={
-            <IconButton
-              size="lg"
-              onClick={() => setSetupOpen(true)}
-              title="Setup: signature, sound, levels, trainer, presets"
-              active={setupOpen}
-              tooltipSide="left"
-              data-testid="metro-setup-open"
-            >
-              <SetupGlyph />
-            </IconButton>
-          }
-        />
+        {/* Embedded (Studio): the host's section header already names the
+            tool, so the card drops its own title and keeps the summary +
+            setup action as a slim row — one unit, no double "Metronome". */}
+        {embedded ? (
+          <div className="flex min-h-9 items-center gap-3">
+            <span className="min-w-0 flex-1 truncate t-tertiary text-meta">{summary}</span>
+            {setupButton}
+          </div>
+        ) : (
+          <CardHeader title="Metronome" subtitle={summary} action={setupButton} />
+        )}
 
         {/* Hero row — the tempo dial on the left, live controls on the right. */}
         <div className="mt-4 flex min-h-0 flex-1 items-center gap-(--sp-gap)">

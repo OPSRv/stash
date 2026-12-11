@@ -96,7 +96,7 @@ export const WebTab = ({ settings, onChange }: WebTabProps) => (
               onChange={(e) =>
                 updateService(settings, onChange, i, { label: e.currentTarget.value })
               }
-              className="w-[140px]"
+              className="w-[140px] @max-2xl:w-24 shrink-0"
             />
             <Input
               size="sm"
@@ -106,7 +106,7 @@ export const WebTab = ({ settings, onChange }: WebTabProps) => (
               onChange={(e) =>
                 updateService(settings, onChange, i, { url: e.currentTarget.value })
               }
-              className="flex-1"
+              className="flex-1 min-w-0"
             />
             <Button
               size="sm"
