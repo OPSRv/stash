@@ -1,16 +1,28 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { releaseSharedAudioContext } from '../../../shared/audio/sharedAudioContext';
+import { DEFAULT_PRACTICE, DEFAULT_RHYTHM, DEFAULT_TIMER } from '../session';
 import { useMetronomeEngine } from './useMetronomeEngine';
 
 const cfg = {
   bpm: 120,
-  subdivision: 1 as const,
+  bpm_unit: 'group' as const,
+  master_volume: 1,
+  timer: DEFAULT_TIMER,
+  practice: DEFAULT_PRACTICE,
+  rhythm: DEFAULT_RHYTHM,
   numerator: 4,
+  denominator: 4,
+  grouping: [1, 1, 1, 1],
+  beats: [
+    { level: 'accent' as const, figure: 'quarter' },
+    { level: 'normal' as const, figure: 'quarter' },
+    { level: 'normal' as const, figure: 'quarter' },
+    { level: 'normal' as const, figure: 'quarter' },
+  ],
   sound: 'click' as const,
   click_volume: 1,
   accent_volume: 1,
-  beat_accents: [true, false, false, false],
 };
 
 /// Smoke-coverage for the visibilitychange handler that re-resumes the

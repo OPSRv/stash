@@ -13,7 +13,12 @@ describe('Controls', () => {
 
   it('decrements the numerator but clamps at the minimum', () => {
     const onPatch = vi.fn();
-    render(<Controls state={{ ...DEFAULT_STATE, numerator: 1, beat_accents: [true] }} onPatch={onPatch} />);
+    render(
+      <Controls
+        state={{ ...DEFAULT_STATE, numerator: 1, grouping: [1], beats: [{ level: 'accent', figure: 'quarter' }] }}
+        onPatch={onPatch}
+      />,
+    );
     expect(screen.getByRole('button', { name: 'Decrease numerator' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Increase numerator' }));
     expect(onPatch).toHaveBeenCalledWith({ numerator: 2 });
@@ -26,11 +31,21 @@ describe('Controls', () => {
     expect(onPatch).toHaveBeenCalledWith({ denominator: 8 });
   });
 
-  it('emits a subdivision patch when an subdivision button is chosen', () => {
-    const onPatch = vi.fn();
-    render(<SubdivisionPicker state={DEFAULT_STATE} onPatch={onPatch} />);
+  it('applies a subdivision figure to all beats', () => {
+    const onApply = vi.fn();
+    render(<SubdivisionPicker beats={DEFAULT_STATE.beats} onApplyFigure={onApply} />);
+    expect(screen.getByRole('radio', { name: 'Quarter' })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByRole('radio', { name: 'Triplets' }));
-    expect(onPatch).toHaveBeenCalledWith({ subdivision: 3 });
+    expect(onApply).toHaveBeenCalledWith('triplet');
+  });
+
+  it('shows no subdivision for a mixed bar', () => {
+    const beats = [
+      { level: 'accent' as const, figure: 'quarter' },
+      { level: 'normal' as const, figure: 'eighths' },
+    ];
+    render(<SubdivisionPicker beats={beats} onApplyFigure={vi.fn()} />);
+    expect(screen.queryAllByRole('radio', { checked: true })).toHaveLength(0);
   });
 
   // The Click / Accent level knobs moved into the metronome's slide-over setup

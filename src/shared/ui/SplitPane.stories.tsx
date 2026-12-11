@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
-import { useState } from 'react';
-import { SplitPane } from './SplitPane';
+import { useRef, useState, type CSSProperties } from 'react';
+import { SplitPane, SplitSeparator } from './SplitPane';
 
 const meta = {
   title: 'Primitives/SplitPane',
@@ -92,4 +92,48 @@ export const StackedNarrow: Story = {
   render: (args) => (
     <Demo initial={args.ratio} width={390} height={360} stackMinHeight={args.stackMinHeight} />
   ),
+};
+
+/** `SplitSeparator` alone, for hosts that place the panes themselves (Studio
+ *  lays Recorder / separator / tools out in one CSS grid so it can re-place
+ *  them without remounting). The ratio feeds the grid template. */
+const SeparatorDemo = ({ initial }: { initial: number }) => {
+  const [ratio, setRatio] = useState(initial);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  return (
+    <div style={{ width: 1100, height: 200 }} className="p-(--sp-canvas) [background:var(--bg-window)]">
+      <div
+        ref={gridRef}
+        className="grid h-full"
+        style={
+          {
+            gridTemplateColumns: `${ratio}% var(--sp-gap) minmax(0, 1fr)`,
+          } as CSSProperties
+        }
+      >
+        <Pane name={`Start · ${Math.round(ratio)}%`} />
+        <SplitSeparator
+          value={ratio}
+          onRatioChange={setRatio}
+          containerRef={gridRef}
+          min={35}
+          max={75}
+          step={2}
+          label="Resize grid columns"
+        />
+        <Pane name="End" />
+      </div>
+    </div>
+  );
+};
+
+export const SeparatorOnly: Story = {
+  render: (args) => <SeparatorDemo initial={args.ratio} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const sep = await canvas.findByRole('separator', { name: 'Resize grid columns' });
+    sep.focus();
+    await userEvent.keyboard('{Home}');
+    await expect(sep).toHaveAttribute('aria-valuenow', '35');
+  },
 };

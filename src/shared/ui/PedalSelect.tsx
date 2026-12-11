@@ -62,7 +62,7 @@ const MAX_POPUP = 288; // matches the old max-h-72 cap
 
 /** Compact pill select: trigger + dropdown list (scroll, highlight,
  * scroll-into-view, keyboard). Replaces the native <select> in the Valeton
- * editor and the Tuner. Flat, theme-aware
+ * editor. Flat, theme-aware
  * (`--bg-elev` popup, hairline border, accent-tinted selection) — for the
  * general app select see `shared/ui/Select`.
  *

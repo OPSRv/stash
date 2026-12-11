@@ -26,6 +26,24 @@ pub const VALID_TUNING_IDS: &[&str] = &[
 
 pub const DEFAULT_TUNING_ID: &str = "standard-e";
 
+/// A4 calibration range (Hz) — mirrors `A4_MIN` / `A4_MAX` in
+/// `src/modules/tuner/lib/tunerMath.ts`.
+pub const A4_DEFAULT: f64 = 440.0;
+pub const A4_MIN: f64 = 432.0;
+pub const A4_MAX: f64 = 446.0;
+
+fn default_a4() -> f64 {
+    A4_DEFAULT
+}
+
+/// Clamp + round an A4 reference into the supported range; non-finite → 440.
+pub fn normalize_a4(hz: f64) -> f64 {
+    if !hz.is_finite() {
+        return A4_DEFAULT;
+    }
+    hz.round().clamp(A4_MIN, A4_MAX)
+}
+
 pub fn is_valid_tuning(id: &str) -> bool {
     VALID_TUNING_IDS.contains(&id)
 }
@@ -38,6 +56,9 @@ pub struct TunerState {
     /// owns validation and falls back to the default if the device is gone.
     #[serde(default)]
     pub device_id: Option<String>,
+    /// A4 reference in Hz (432–446). Absent in files saved before it existed.
+    #[serde(default = "default_a4")]
+    pub a4_hz: f64,
 }
 
 impl Default for TunerState {
@@ -45,6 +66,7 @@ impl Default for TunerState {
         Self {
             tuning_id: DEFAULT_TUNING_ID.to_string(),
             device_id: None,
+            a4_hz: A4_DEFAULT,
         }
     }
 }
@@ -75,6 +97,7 @@ impl TunerState {
         if !is_valid_tuning(&self.tuning_id) {
             self.tuning_id = DEFAULT_TUNING_ID.to_string();
         }
+        self.a4_hz = normalize_a4(self.a4_hz);
     }
 }
 
@@ -97,11 +120,13 @@ mod tests {
         let s = TunerState {
             tuning_id: "drop-d".into(),
             device_id: Some("mic-abc".into()),
+            a4_hz: 442.0,
         };
         s.save(&p).unwrap();
         let loaded = TunerState::load(&p);
         assert_eq!(loaded.tuning_id, "drop-d");
         assert_eq!(loaded.device_id.as_deref(), Some("mic-abc"));
+        assert_eq!(loaded.a4_hz, 442.0);
         std::fs::remove_file(&p).ok();
     }
 
@@ -117,6 +142,7 @@ mod tests {
         let mut s = TunerState {
             tuning_id: "bogus-tuning".into(),
             device_id: None,
+            a4_hz: A4_DEFAULT,
         };
         s.normalize();
         assert_eq!(s.tuning_id, "standard-e");
@@ -127,9 +153,31 @@ mod tests {
         let mut s = TunerState {
             tuning_id: "drop-a".into(),
             device_id: None,
+            a4_hz: A4_DEFAULT,
         };
         s.normalize();
         assert_eq!(s.tuning_id, "drop-a");
+    }
+
+    #[test]
+    fn legacy_file_without_a4_defaults_to_440() {
+        let s: TunerState = serde_json::from_str(r#"{"tuning_id":"drop-d"}"#).unwrap();
+        assert_eq!(s.a4_hz, 440.0);
+    }
+
+    #[test]
+    fn a4_is_clamped_and_rounded() {
+        assert_eq!(normalize_a4(441.6), 442.0);
+        assert_eq!(normalize_a4(400.0), A4_MIN);
+        assert_eq!(normalize_a4(500.0), A4_MAX);
+        assert_eq!(normalize_a4(f64::NAN), A4_DEFAULT);
+        let mut s = TunerState {
+            tuning_id: "standard-e".into(),
+            device_id: None,
+            a4_hz: 999.0,
+        };
+        s.normalize();
+        assert_eq!(s.a4_hz, A4_MAX);
     }
 
     #[test]

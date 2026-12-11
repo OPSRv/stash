@@ -10,6 +10,7 @@ const meta = {
   tags: ['autodocs'],
   argTypes: {
     open: { control: 'boolean' },
+    fill: { control: 'boolean' },
   },
   args: {
     title: 'Metronome',
@@ -65,4 +66,59 @@ export const Stack: Story = {
       <Demo initial title="Circle of fifths" />
     </div>
   ),
+};
+
+/** Open / close animates the body's height + opacity (`grid-template-rows`
+ *  0fr ↔ 1fr over `--motion-accordion`, `--ease-out-soft`; the chevron turns
+ *  in sync). With `prefers-reduced-motion: reduce` both are instant. While
+ *  closing / closed the body is `inert` + `aria-hidden`, and `hidden` once
+ *  the animation ends — it stays mounted throughout. Content the host
+ *  unmounts on close (`open && <Tool/>`) is held until the animation ends. */
+export const Animated: Story = {
+  render: () => {
+    const Toggle = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <div style={{ width: 360 }} className="p-(--sp-canvas) [background:var(--bg-window)]">
+          <CollapsibleSection title="Light" open={open} onOpenChange={setOpen}>
+            {open && (
+              <div className="t-secondary text-body flex h-48 items-center justify-center rounded-[var(--r-card)] [background:var(--bg-pane)]">
+                Unmounted while closed
+              </div>
+            )}
+          </CollapsibleSection>
+        </div>
+      );
+    };
+    return <Toggle />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const header = await canvas.findByRole('button', { name: 'Light' });
+    const region = canvasElement.querySelector<HTMLElement>(`#${CSS.escape(header.getAttribute('aria-controls') ?? '')}`);
+    await expect(region).toHaveAttribute('hidden');
+    await userEvent.click(header);
+    await expect(header).toHaveAttribute('aria-expanded', 'true');
+    await expect(region).not.toHaveAttribute('hidden');
+  },
+};
+
+/** `fill`: the body stretches to the section's height (a full-height pane,
+ *  e.g. Studio's Recorder next to the tools column). */
+export const Fill: Story = {
+  render: () => {
+    const FillDemo = () => {
+      const [open, setOpen] = useState(true);
+      return (
+        <div style={{ width: 360, height: 320 }} className="flex flex-col p-(--sp-canvas) [background:var(--bg-window)]">
+          <CollapsibleSection title="Recorder" open={open} onOpenChange={setOpen} fill className="min-h-0 flex-1" bodyClassName="flex min-h-0 flex-1">
+            <div className="t-secondary text-body flex flex-1 items-center justify-center rounded-[var(--r-card)] [background:var(--bg-pane)]">
+              Fills the pane
+            </div>
+          </CollapsibleSection>
+        </div>
+      );
+    };
+    return <FillDemo />;
+  },
 };

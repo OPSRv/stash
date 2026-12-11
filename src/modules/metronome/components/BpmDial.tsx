@@ -10,6 +10,13 @@ type Props = {
   isPlaying: boolean;
   /** Outer diameter in px. */
   size?: number;
+  /** Allowed range for the current meter + unit (default 40–240). */
+  min?: number;
+  max?: number;
+  /** Note BPM counts when it isn't a plain quarter (`♩.`, `♪`, …). */
+  unit?: string;
+  /** Felt-beat tempo for the Italian marking (defaults to `bpm`). */
+  nameBpm?: number;
 };
 
 /** Arc thickness relative to the dial diameter — chunky, like `RangeSlider`. */
@@ -19,7 +26,8 @@ const SWEEP = 260;
 /** Arc starts at ~7:40 (230° clockwise from 12 o'clock) and ends at ~4:20. */
 const START_DEG = 230;
 
-const clamp = (v: number) => Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(v)));
+const clampTo = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
+const clamp = (v: number) => clampTo(v, BPM_MIN, BPM_MAX);
 
 const polar = (cx: number, cy: number, r: number, deg: number) => {
   const rad = ((deg - 90) * Math.PI) / 180;
@@ -36,13 +44,28 @@ const arcPath = (cx: number, cy: number, r: number, startDeg: number, endDeg: nu
 /** The tempo dial — a flat accent arc on `--bg-track` around the hero BPM
  *  numeral. Drag along the arc, scroll, or focus it and use the arrow keys
  *  (Shift = ±5). A thin accent ring pulses on every beat while playing. */
-export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size = 180 }: Props) => {
+export const BpmDial = ({
+  bpm,
+  onChange,
+  pulseSeq,
+  pulseAccent,
+  isPlaying,
+  size = 180,
+  min = BPM_MIN,
+  max = BPM_MAX,
+  unit,
+  nameBpm,
+}: Props) => {
   const SIZE = size;
+  const lo = min;
+  const hi = max;
+  const fit = (v: number) => clampTo(v, lo, hi);
+  const marking = tempoName(nameBpm ?? bpm);
   const STROKE = Math.max(6, Math.round(SIZE * STROKE_RATIO));
   const RADIUS = SIZE / 2 - STROKE / 2 - 2;
   const cx = SIZE / 2;
   const cy = SIZE / 2;
-  const fraction = (bpm - BPM_MIN) / (BPM_MAX - BPM_MIN);
+  const fraction = (Math.min(hi, Math.max(lo, bpm)) - lo) / (hi - lo);
   const endDeg = START_DEG + fraction * SWEEP;
   const trackPath = arcPath(cx, cy, RADIUS, START_DEG, START_DEG + SWEEP);
   const fillPath = arcPath(cx, cy, RADIUS, START_DEG, Math.max(START_DEG + 0.01, endDeg));
@@ -71,9 +94,9 @@ export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size 
       if (rel > SWEEP) {
         rel = rel - SWEEP < 360 - rel ? SWEEP : 0;
       }
-      return clamp(BPM_MIN + (rel / SWEEP) * (BPM_MAX - BPM_MIN));
+      return clampTo(lo + (rel / SWEEP) * (hi - lo), lo, hi);
     },
-    [cx, cy],
+    [cx, cy, lo, hi],
   );
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -111,7 +134,7 @@ export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size 
       steps -= 1;
       wheelAccum.current -= THRESHOLD;
     }
-    if (steps !== 0) onChange(clamp(bpm + steps * (e.shiftKey ? 5 : 1)));
+    if (steps !== 0) onChange(fit(bpm + steps * (e.shiftKey ? 5 : 1)));
   };
 
   // Keyboard while the dial itself is focused. Stops propagation so a host
@@ -123,12 +146,12 @@ export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size 
     else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next = bpm - step;
     else if (e.key === 'PageUp') next = bpm + 10;
     else if (e.key === 'PageDown') next = bpm - 10;
-    else if (e.key === 'Home') next = BPM_MIN;
-    else if (e.key === 'End') next = BPM_MAX;
+    else if (e.key === 'Home') next = lo;
+    else if (e.key === 'End') next = hi;
     if (next === null) return;
     e.preventDefault();
     e.stopPropagation();
-    onChange(clamp(next));
+    onChange(fit(next));
   };
 
   return (
@@ -140,10 +163,10 @@ export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size 
       role="slider"
       tabIndex={0}
       aria-label="Tempo"
-      aria-valuemin={BPM_MIN}
-      aria-valuemax={BPM_MAX}
+      aria-valuemin={lo}
+      aria-valuemax={hi}
       aria-valuenow={bpm}
-      aria-valuetext={`${bpm} BPM, ${tempoName(bpm)}`}
+      aria-valuetext={`${unit ? `${unit} = ` : ''}${bpm} BPM, ${marking}`}
       onKeyDown={onKeyDown}
     >
       <svg
@@ -189,7 +212,10 @@ export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size 
         <span className="metro-bpm-hero t-primary" style={{ fontSize: Math.round(SIZE * 0.3) }}>
           {bpm}
         </span>
-        <span className="text-meta t-secondary">{tempoName(bpm)}</span>
+        <span className="text-meta t-secondary">
+          {unit ? <span className="metro-dial-unit">{unit} · </span> : null}
+          {marking}
+        </span>
       </div>
     </div>
   );

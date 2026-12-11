@@ -27,6 +27,27 @@ type SelectProps<T extends string> = {
   footer?: ReactNode;
 };
 
+/** Gap kept between the popup and the edge of whatever would clip it. */
+const EDGE_MARGIN = 8;
+
+/** Horizontal span the popup can occupy without being clipped or making a
+ *  scroller scroll sideways: the viewport intersected with every ancestor
+ *  that clips / scrolls on the x axis (e.g. a stacked page scroller). */
+const horizontalBounds = (from: HTMLElement) => {
+  let left = EDGE_MARGIN;
+  let right = window.innerWidth - EDGE_MARGIN;
+  for (let el = from.parentElement; el && el !== document.body; el = el.parentElement) {
+    const cs = getComputedStyle(el);
+    // `display: contents` boxes don't clip (and measure as 0 × 0).
+    if (cs.overflowX === 'visible' || cs.display === 'contents') continue;
+    const r = el.getBoundingClientRect();
+    const inner = r.left + el.clientLeft;
+    left = Math.max(left, inner + EDGE_MARGIN);
+    right = Math.min(right, inner + el.clientWidth - EDGE_MARGIN);
+  }
+  return { left, right: Math.max(left, right) };
+};
+
 export const Select = <T extends string>({
   value,
   onChange,
@@ -52,6 +73,10 @@ export const Select = <T extends string>({
   const [resolvedPlacement, setResolvedPlacement] = useState<'bottom' | 'top'>(
     placement === 'top' ? 'top' : 'bottom',
   );
+  // Horizontal fit: the popup opens left-aligned under the trigger, then
+  // shifts / narrows so it never leaves the visible area (narrow popup,
+  // phone, a trigger near the right edge).
+  const [fit, setFit] = useState<{ shift: number; maxWidth: number } | null>(null);
 
   const selectedIndex = useMemo(
     () => Math.max(0, options.findIndex((o) => o.value === value)),
@@ -111,6 +136,30 @@ export const Select = <T extends string>({
     const fitsBelow = spaceBelow >= popupHeight + 8;
     setResolvedPlacement(fitsBelow || spaceBelow >= spaceAbove ? 'bottom' : 'top');
   }, [open, placement, options.length]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setFit(null);
+      return;
+    }
+    const measure = () => {
+      const trigger = triggerRef.current;
+      const popup = popupRef.current;
+      if (!trigger || !popup) return;
+      const b = horizontalBounds(trigger);
+      const maxWidth = b.right - b.left;
+      const width = Math.min(popup.offsetWidth, maxWidth);
+      const start = trigger.getBoundingClientRect().left;
+      let shift = Math.min(0, b.right - (start + width));
+      if (start + shift < b.left) shift = b.left - start;
+      setFit((f) =>
+        f && f.shift === shift && f.maxWidth === maxWidth ? f : { shift, maxWidth },
+      );
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [open, options.length]);
 
   // Move focus to listbox when it opens (without scrolling ancestors), and
   // keep the highlighted option in view inside the popup only.
@@ -207,10 +256,17 @@ export const Select = <T extends string>({
       {open && (
         <div
           ref={popupRef}
-          className={`select-popup absolute z-50 left-0 min-w-full rounded-[var(--r-card-inner)] overflow-hidden outline-none ${
+          className={`select-popup absolute z-50 left-0 rounded-[var(--r-card-inner)] overflow-hidden outline-none ${
             size === 'sm' ? 'text-meta' : 'text-body'
           } ${resolvedPlacement === 'top' ? 'bottom-full mb-1' : 'mt-1'}`}
-          style={{ minWidth: icon ? 180 : triggerRef.current?.offsetWidth }}
+          style={{
+            minWidth: Math.min(
+              icon ? 180 : (triggerRef.current?.offsetWidth ?? 0),
+              fit?.maxWidth ?? Infinity,
+            ),
+            maxWidth: fit?.maxWidth,
+            left: fit?.shift ?? 0,
+          }}
         >
           <ul
             ref={listRef}

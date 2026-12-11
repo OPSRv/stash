@@ -105,6 +105,10 @@ pub struct MetronomeLive {
     pub bpm: u32,
     pub numerator: u8,
     pub denominator: u8,
+    /// BPM counts the dotted group (6/8 ♩. = 120), not the written note.
+    /// Absent in broadcasts from older shells.
+    #[serde(default)]
+    pub dotted: bool,
 }
 
 /// Drum machine transport as broadcast by the drums shell on

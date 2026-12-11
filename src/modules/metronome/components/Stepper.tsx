@@ -28,6 +28,10 @@ type StepperProps = {
   testId?: string;
   /** Min width of the value cell so the row never reflows as digits change. */
   valueWidth?: number;
+  /** Custom readout (e.g. `5:00` for seconds). */
+  format?: (v: number) => string;
+  /** Variable step: the next value in direction `dir` (overrides `step`). */
+  next?: (v: number, dir: 1 | -1) => number;
 };
 
 export const Stepper = ({
@@ -41,8 +45,10 @@ export const Stepper = ({
   suffix,
   testId,
   valueWidth = 26,
+  format,
+  next,
 }: StepperProps) => {
-  const bump = (dir: 1 | -1) => onChange(clamp(value + dir * step, min, max));
+  const bump = (dir: 1 | -1) => onChange(clamp(next ? next(value, dir) : value + dir * step, min, max));
   return (
     <div
       className="metro-stepper"
@@ -56,7 +62,7 @@ export const Stepper = ({
         <MinusGlyph />
       </IconButton>
       <span className="metro-stepper-val text-body font-medium t-primary tabular-nums" style={{ minWidth: valueWidth }}>
-        {value}
+        {format ? format(value) : value}
         {suffix ? <span className="metro-stepper-unit text-meta t-tertiary">{suffix}</span> : null}
       </span>
       <IconButton size="sm" title={incLabel} onClick={() => bump(1)} disabled={value >= max} tooltipSide="top">

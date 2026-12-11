@@ -12,7 +12,7 @@ import {
   recorderSetCaptureActive,
 } from '../api';
 import { scheduleBacking, type BackingVoice } from '../backingAudio';
-import { beatTime, scheduleCountIn, type CountInPlan } from '../countIn';
+import { beatTime, planCountIn, scheduleCountIn } from '../countIn';
 import {
   AUDIO_BITRATE,
   AUTO_TRIM_PREF_KEY,
@@ -755,13 +755,8 @@ export const useRecorderEngine = () => {
     ): Promise<number | null> => {
       await ensureRunning(ctx);
       return new Promise<number | null>((resolve) => {
-        const { bpm, beatsPerBar } = getSessionTempo();
-        const plan: CountInPlan = {
-          startAt: ctx.currentTime + COUNT_IN_LEAD_SEC,
-          beatSec: 60 / bpm,
-          beats: bars * beatsPerBar,
-          beatsPerBar,
-        };
+        const plan = planCountIn(ctx.currentTime + COUNT_IN_LEAD_SEC, getSessionTempo(), bars);
+        const { beatsPerBar } = plan;
         const perfAt = contextToPerf(ctx);
         const cancelClicks = scheduleCountIn(ctx, plan);
         const timers: number[] = [];

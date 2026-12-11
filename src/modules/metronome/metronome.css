@@ -51,55 +51,217 @@
   width: 48px;
 }
 
-/* ====================== Beat dots ====================== */
+/* ====================== Beat cards ====================== */
+/* The bar as rhythm flash-cards on an inner `--bg-elev` surface: each card
+   is a `--bg-pane` tile with a level edge on top, the figure glyph (opens
+   the picker) and a step grid lit by the playhead. Columns are set inline
+   (balanced rows); a grouped card spans its group's units. */
 .metro-beats-surface {
-  display: flex;
   flex: none;
-  align-items: center;
-  gap: 16px;
-  min-height: 44px;
-  padding: 8px 16px;
+  padding: 8px;
   border-radius: var(--r-card-inner);
   background: var(--bg-elev);
 }
 .metro-beats {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-.metro-beat {
   display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
+  min-width: 0;
 }
-.metro-beat-dot {
-  width: 12px;
-  height: 12px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--bg-track);
+.metro-bcard {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 6px 8px;
+  border-radius: 10px;
+  background: var(--bg-pane);
+  color: var(--fg-mute);
   transition:
     background-color 90ms var(--easing-standard),
-    transform 90ms var(--easing-standard);
+    opacity 120ms var(--easing-standard);
 }
-.metro-beat:hover .metro-beat-dot {
-  transform: scale(1.15);
+/* Level edge: lime bar for accent, a quiet track bar for normal, none for mute. */
+.metro-bcard::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: min(28px, 40%);
+  height: 3px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+  background: var(--bg-track);
+  pointer-events: none;
 }
-/* Accented beat — accent-soft fill, slightly larger so it reads without colour. */
-.metro-beat[data-accent] .metro-beat-dot {
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--stash-accent);
+.metro-bcard[data-level='accent'] {
+  color: var(--fg);
+}
+.metro-bcard[data-level='accent']::before {
+  width: min(44px, 70%);
+  background: var(--stash-accent);
+}
+.metro-bcard[data-level='mute'] {
+  color: var(--fg-ghost);
+}
+.metro-bcard[data-level='mute']::before {
+  background: transparent;
+}
+.metro-bcard:hover {
+  background: color-mix(in srgb, var(--bg-pane) 55%, var(--bg-track));
+}
+.metro-bcard[data-active] {
+  background: color-mix(in srgb, var(--bg-pane) 86%, var(--stash-accent));
+}
+/* The whole face cycles the level; glyph button sits above it. */
+.metro-bcard-face {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.metro-bcard-num {
+  position: absolute;
+  top: 4px;
+  left: 7px;
+  line-height: 1;
+  color: var(--fg-ghost);
+  pointer-events: none;
+}
+.metro-bcard-glyph {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 1px;
+  height: 28px;
+  padding: 0 3px 0 5px;
+  border-radius: 8px;
+  color: inherit;
+}
+.metro-bcard-glyph:hover {
+  background: var(--bg-track);
+  color: var(--fg);
+}
+.metro-bcard-chev {
+  flex: none;
+  opacity: 0.55;
+}
+.metro-bcard-glyph:hover .metro-bcard-chev {
+  opacity: 1;
+}
+.metro-bcard-steps {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 64px;
+  gap: 3px;
+  pointer-events: none;
+}
+.metro-step {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-track);
+  transition: background-color 60ms linear;
+}
+.metro-step[data-hit] {
+  background: currentColor;
+  opacity: 0.7;
+}
+.metro-bcard[data-level='accent'] .metro-step[data-hit] {
+  opacity: 0.9;
+}
+.metro-step[data-on] {
+  background: var(--stash-accent);
+  opacity: 1;
+}
+/* A rest still shows the playhead, just quieter. */
+.metro-step[data-on]:not([data-hit]),
+.metro-bcard[data-level='mute'] .metro-step[data-on] {
   background: var(--accent-soft);
 }
-.metro-beat[data-active] .metro-beat-dot {
+
+/* ---------- Figure picker popover (portal, fixed) ---------- */
+.metro-picker {
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.metro-picker-head,
+.metro-picker-custom-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.metro-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.metro-figure-tile {
+  display: grid;
+  height: 40px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--bg-pane);
+  color: var(--fg-mute);
+  transition: background-color 90ms var(--easing-standard);
+}
+.metro-figure-tile:hover {
+  background: var(--bg-track);
+  color: var(--fg);
+}
+.metro-figure-tile[data-on] {
   background: var(--stash-accent);
+  color: var(--accent-fg);
+}
+.metro-picker-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.metro-picker-cells {
+  display: flex;
+  gap: 4px;
+}
+.metro-cell {
+  flex: 1;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg-pane);
+  transition: background-color 90ms var(--easing-standard);
+}
+.metro-cell:hover {
+  background: var(--bg-track);
+}
+.metro-cell[aria-checked='true'] {
+  background: var(--stash-accent);
+}
+
+/* ---------- Signature quick-picks ---------- */
+.metro-sig {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.metro-sig-free {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.metro-sig-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 /* ====================== Slide-over setup sheet ====================== */
@@ -156,7 +318,7 @@
 .metro-row {
   display: grid;
   flex: none;
-  grid-template-columns: 72px minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   min-height: 48px;
@@ -175,6 +337,18 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
+}
+
+/* Phones: tall tool tiles stack the caption over the controls so the bay
+   gets the full tile width. */
+@container (width < 30rem) {
+  .metro-row[data-align='start'] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .metro-row[data-align='start'] .metro-row-label {
+    padding-top: 0;
+  }
 }
 
 /* ---------- ± stepper ---------- */
@@ -204,45 +378,216 @@
   gap: 10px;
 }
 
-/* ---------- Trainer ---------- */
-.metro-trainer-body {
+/* ---------- Tool rows (timer / practice / rhythm) ---------- */
+.metro-tool {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   width: 100%;
 }
-.metro-trainer-head {
+.metro-tool-head {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 10px;
 }
-.metro-trainer-fields {
+.metro-tool-fields {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 20px;
   padding-top: 12px;
 }
-.metro-trainer-field {
+.metro-tool-field {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   flex-direction: column;
+  gap: 6px;
+}
+/* Steppers are shorter than segmented tracks — centre them in a track-high
+   box so every caption in a bay sits on one line. */
+.metro-tool-field > .metro-stepper {
+  min-height: 36px;
+}
+.metro-tool-inline {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+}
+.metro-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.metro-tool-switch {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.metro-tool-foot {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.metro-tool-note {
+  width: 100%;
 }
 /* Collapsible reveal under the toggle (grid-rows 0fr → 1fr). */
-.metro-trainer-bay {
+.metro-tool-bay {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 240ms var(--easing-standard);
+  transition: grid-template-rows var(--motion-accordion) var(--ease-out-soft);
 }
-.metro-trainer-bay[data-open] {
+.metro-tool-bay[data-open] {
   grid-template-rows: 1fr;
 }
-.metro-trainer-bay-inner {
+.metro-tool-bay-inner {
   min-height: 0;
   overflow: hidden;
   opacity: 0;
-  transition: opacity 200ms var(--easing-standard);
+  transition: opacity var(--motion-accordion) var(--ease-out-soft);
 }
-.metro-trainer-bay[data-open] .metro-trainer-bay-inner {
+.metro-tool-bay[data-open] .metro-tool-bay-inner {
   opacity: 1;
+}
+/* Deck: every figure as a toggle tile, the deck in play lit. */
+.metro-deck {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 4px;
+}
+.metro-deck-tile {
+  height: 34px;
+}
+
+/* ---------- Setup tabs ---------- */
+.metro-setup-tabs {
+  flex: none;
+  align-self: flex-start;
+}
+
+/* ---------- Status row (active tools) ---------- */
+.metro-status {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.metro-chip--timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 2px 0 6px;
+  border-radius: 999px;
+  background: var(--bg-elev);
+}
+.metro-chip--timer [data-testid='timer-readout'] {
+  min-width: 64px;
+}
+.metro-ring {
+  transform: rotate(-90deg);
+}
+.metro-ring-track,
+.metro-ring-fill {
+  fill: none;
+  stroke-width: 2.5;
+}
+.metro-ring-track {
+  stroke: var(--bg-track);
+}
+.metro-ring-fill {
+  stroke: var(--stash-accent);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 240ms linear;
+}
+.metro-chip-btn {
+  gap: 6px;
+}
+
+/* ---------- Session states on the beat strip ---------- */
+/* Gap click: silent bars keep animating, dimmed. */
+.metro-beats-wrap[data-silent] .metro-beats {
+  opacity: 0.45;
+}
+.metro-beats-wrap .metro-beats {
+  transition: opacity var(--motion-accordion) var(--ease-out-soft);
+}
+/* Call & response: "your turn" bars lose the card glyph emphasis. */
+.metro-beats-wrap[data-response] .metro-bcard-glyph {
+  color: var(--stash-accent);
+}
+/* Random mute: a dropped card fades for its bar. */
+.metro-bcard[data-dropped] {
+  color: var(--fg-ghost);
+}
+.metro-bcard[data-dropped] .metro-step[data-hit] {
+  opacity: 0.25;
+}
+/* Flash-card flip — the attribute alternates per deal so the animation
+   restarts without remounting the card. */
+.metro-bcard[data-flip='a'] {
+  animation: metro-flip-a var(--motion-flip) var(--ease-out-soft);
+}
+.metro-bcard[data-flip='b'] {
+  animation: metro-flip-b var(--motion-flip) var(--ease-out-soft);
+}
+@keyframes metro-flip-a {
+  from {
+    transform: perspective(400px) rotateY(-90deg);
+    opacity: 0.3;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes metro-flip-b {
+  from {
+    transform: perspective(400px) rotateY(-90deg);
+    opacity: 0.3;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+/* Next-bar preview: reserved while the trainer is on, shown in the last
+   bar before a change. */
+.metro-next {
+  position: relative;
+  display: grid;
+  height: 34px;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity var(--motion-accordion) var(--ease-out-soft);
+}
+.metro-next[data-show] {
+  opacity: 1;
+}
+.metro-next-cell {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  color: var(--fg-mute);
+}
+.metro-next-tag {
+  position: absolute;
+  left: 6px;
+  top: 0;
+  line-height: 1;
+  color: var(--fg-ghost);
 }
 
 /* ---------- Presets ---------- */
@@ -302,10 +647,35 @@
   .metro-pulse {
     display: none;
   }
-  .metro-beat-dot,
-  .metro-trainer-bay,
-  .metro-trainer-bay-inner,
+  .metro-bcard,
+  .metro-step,
+  .metro-figure-tile,
+  .metro-cell,
+  .metro-tool-bay,
+  .metro-tool-bay-inner,
+  .metro-next,
+  .metro-ring-fill,
+  .metro-beats-wrap .metro-beats,
   .metro-setup {
     transition: none;
   }
+  .metro-bcard[data-flip] {
+    animation: none;
+  }
+}
+
+/* ---------- Master volume (card + Sound tab) ---------- */
+.metro-master {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 6px;
+}
+.metro-master-pct {
+  text-align: right;
+}
+.metro-master-hint {
+  grid-column: 1 / -1;
 }

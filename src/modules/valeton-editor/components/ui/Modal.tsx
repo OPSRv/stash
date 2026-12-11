@@ -11,8 +11,6 @@ interface Props {
   dataId?: string;
   children: ReactNode;
   footer?: ReactNode;
-  /** `wide` = 672 px panel (tuner: meter + fretboard). */
-  wide?: boolean;
 }
 
 /** Модалка на React (замість Bootstrap JS). */
@@ -25,7 +23,6 @@ export const Modal = ({
   dataId,
   children,
   footer,
-  wide = false,
 }: Props) => {
   useEffect(() => {
     if (!open) return;
@@ -45,7 +42,7 @@ export const Modal = ({
     >
       <div
         data-id={dataId}
-        className={`ve-panel ve-modal w-full ${wide ? 'max-w-2xl' : 'max-w-md'}`}
+        className="ve-panel ve-modal w-full max-w-md"
         onMouseDown={(e) => e.stopPropagation()}
       >
         {(title || !hideClose) && (

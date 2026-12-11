@@ -131,6 +131,12 @@
   --t-base: 140ms ease;
   --t-slow: 200ms ease;
   --ease-quiet: cubic-bezier(0.2, 1, 0.3, 1);
+  /* Disclosure (CollapsibleSection) open / close: body height + opacity and
+   * the chevron rotation share one duration; soft ease-out. */
+  --motion-accordion: 220ms;
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Card flip (metronome flash cards): one quarter-turn reveal. */
+  --motion-flip: 280ms;
 
   /* z-index scale. Higher wins; leave gaps for future layers. */
   --z-dropdown: 100;
@@ -983,6 +989,46 @@
   }
   .stash-pop-in {
     animation: stash-pop-in var(--duration-base) var(--easing-emphasized);
+  }
+
+  /* CollapsibleSection body: `grid-template-rows: 0fr ↔ 1fr` animates the
+   * height of auto-sized content (works in WKWebView, unlike
+   * `interpolate-size`). The clip wrapper hides overflow only while moving
+   * or closed, so focus rings / shadows aren't clipped once open. States:
+   * `opening-start` (one style flush at 0fr) → `opening` → `open`;
+   * `closing` → `closed` (then `hidden`). */
+  .collapsible__region {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition:
+      grid-template-rows var(--motion-accordion) var(--ease-out-soft),
+      opacity var(--motion-accordion) var(--ease-out-soft);
+  }
+  .collapsible__region[data-state='opening-start'],
+  .collapsible__region[data-state='closing'],
+  .collapsible__region[data-state='closed'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  .collapsible__region--fill {
+    flex: 1 1 0%;
+    min-height: 0;
+  }
+  .collapsible__clip {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .collapsible__region[data-state='open'] > .collapsible__clip {
+    overflow: visible;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .collapsible__region {
+      transition: none;
+    }
   }
   @keyframes clip-row-enter {
     0%   { opacity: 0; transform: translateY(-6px); background: rgba(var(--stash-accent-rgb), 0.18); }

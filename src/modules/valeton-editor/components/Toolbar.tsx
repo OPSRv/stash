@@ -14,25 +14,18 @@ import {
   IconMagic,
   IconSave,
   IconSliders,
-  IconTuningFork,
 } from './ui/icons';
 import { PedalSelect } from '../../../shared/ui/PedalSelect';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { SegmentedControl } from '../../../shared/ui/SegmentedControl';
 import { Tooltip } from '../../../shared/ui/Tooltip';
 import { MasterBar } from './MasterBar';
-import { InlineTuner } from './InlineTuner';
 import { useNotify } from './useNotify';
 
 interface ToolbarProps {
   onOpenPatch: () => void;
   onOpenSettings: () => void;
-  onOpenTuner: () => void;
   onOpenPresetAi: () => void;
-  /** Whether the inline live tuner is engaged (mic listening). */
-  tunerLive: boolean;
-  /** Toggle the inline live tuner on/off. */
-  onToggleTuner: () => void;
 }
 
 type View = 'chain' | 'live';
@@ -44,10 +37,7 @@ type View = 'chain' | 'live';
 export const Toolbar = ({
   onOpenPatch,
   onOpenSettings,
-  onOpenTuner,
   onOpenPresetAi,
-  tunerLive,
-  onToggleTuner,
 }: ToolbarProps) => {
   const connected = useStore((s) => s.connected);
   const connecting = useStore((s) => s.connecting);
@@ -175,16 +165,6 @@ export const Toolbar = ({
 
       {/* ── Action chips ── */}
       <div className="ml-auto flex shrink-0 items-center gap-2 @max-2xl:order-3 @max-2xl:ml-0 @max-2xl:w-full @max-2xl:min-w-0 @max-2xl:flex-wrap @max-2xl:justify-between">
-        {tunerLive && <InlineTuner onExpand={onOpenTuner} />}
-        <IconButton
-          size="lg"
-          data-testid="btn_show_tuner"
-          active={tunerLive}
-          title={tunerLive ? 'Stop live tuner' : 'Live tuner'}
-          onClick={onToggleTuner}
-        >
-          <IconTuningFork />
-        </IconButton>
         <IconButton size="lg" data-testid="btn_preset_ai" title="AI preset generator" onClick={onOpenPresetAi}>
           <IconMagic />
         </IconButton>

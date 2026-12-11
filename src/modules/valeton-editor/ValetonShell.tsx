@@ -7,7 +7,6 @@ import { LoadModal } from './components/modals/LoadModal';
 import { PatchModal } from './components/modals/PatchModal';
 import { PresetAiModal } from './components/modals/PresetAiModal';
 import { SettingsModal } from './components/modals/SettingsModal';
-import { TunerModal } from './components/modals/TunerModal';
 import { SignalChain } from './components/SignalChain';
 import { Toolbar } from './components/Toolbar';
 import { PageCanvas } from '../../shared/ui/PageCanvas';
@@ -67,8 +66,6 @@ export const ValetonShell = () => {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showPatch, setShowPatch] = useState(false);
-  const [showTuner, setShowTuner] = useState(false);
-  const [tunerLive, setTunerLive] = useState(false);
   const [showPresetAi, setShowPresetAi] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -115,15 +112,6 @@ export const ValetonShell = () => {
     return () => {
       stopped = true;
       clearInterval(id);
-    };
-  }, []);
-
-  // Асистент / CLI може відкрити тюнер (і задати стрій) через `tuner:remote`.
-  // Сам стрій застосовує TunerShell усередині модалки; тут лише відкриваємо її.
-  useEffect(() => {
-    const un = listen('tuner:remote', () => setShowTuner(true));
-    return () => {
-      un.then((f) => f()).catch(() => {});
     };
   }, []);
 
@@ -261,15 +249,12 @@ export const ValetonShell = () => {
         <Toolbar
           onOpenPatch={() => setShowPatch(true)}
           onOpenSettings={() => setShowSettings(true)}
-          onOpenTuner={() => setShowTuner(true)}
           onOpenPresetAi={() => setShowPresetAi(true)}
-          tunerLive={tunerLive}
-          onToggleTuner={() => setTunerLive((v) => !v)}
         />
 
         {/* Composition: left = signal chain (hero, 5×2) filling the column;
             right = the open block's parameter card at full height. Live view
-            takes the whole canvas. Metronome / Recorder / Drums / Circle live
+            takes the whole canvas. Metronome / Recorder / Tuner / Drums / Circle live
             in the Studio tab. */}
         {/* Medium (< 1024 px): the parameter card stacks below the chain
             and this column scrolls; compact: the canvas itself scrolls, so
@@ -299,7 +284,6 @@ export const ValetonShell = () => {
         open={showPresetAi}
         onClose={() => setShowPresetAi(false)}
       />
-      <TunerModal open={showTuner} onClose={() => setShowTuner(false)} />
       <LoadModal />
     </div>
   );

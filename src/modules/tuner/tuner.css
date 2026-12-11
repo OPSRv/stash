@@ -1,132 +1,522 @@
-/* Tuner — bento inner surfaces inside the host modal: a hero tile (note name +
- * cents + flat meter), a flat fretboard tile and a pickers tile. Surface tone
- * and gaps separate them; semantic colour only where it carries meaning
- * (success = in tune, warning = off pitch). */
+/* Tuner — a Studio hero tool in the bento language: flat cards on the
+ * canvas, big light numerals, lime only where it means "in tune". Built to
+ * read from two metres away with a guitar in your hands.
+ *
+ *   .tuner-root   (container `tuner`)
+ *     .tuner-layout
+ *       .tuner-hero   note · readout · cents meter · direction · trace
+ *       .tuner-side   strings card · setup card
+ *
+ * One column by default; ≥ 56rem of tuner width (Studio with the Recorder
+ * collapsed) the hero and the side column sit next to each other. */
 
-.tuner-surface {
-  padding: 16px;
-  border-radius: var(--r-card-inner);
-  background: var(--bg-elev);
+.tuner-root {
+  container: tuner / inline-size;
+  width: 100%;
+  /* Lime reads as ink on dark; on the light canvas the same lime as *text*
+   * washes out, so in-tune ink switches to the darker success green there
+   * (fills stay lime with `--accent-fg` ink in both themes). */
+  --tuner-in: var(--stash-accent);
+}
+.light .tuner-root {
+  --tuner-in: var(--color-success-fg);
 }
 
-/* ---------- Hero note readout ---------- */
-/* THE key value of the tuner — larger than `text-display`, same light weight. */
+.tuner-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-gap);
+}
+.tuner-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-gap);
+  min-width: 0;
+}
+@container tuner (width >= 56rem) {
+  .tuner-layout {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+/* ---------- Hero ---------- */
+.tuner-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.tuner-hero__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tuner-status {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--fg);
+  font-weight: 500;
+}
+.tuner-status__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--fg-ghost);
+  flex: none;
+}
+.tuner-status[data-state='on'] .tuner-status__dot {
+  background: var(--stash-accent);
+}
+.tuner-status[data-state='error'] .tuner-status__dot {
+  background: var(--danger);
+}
+.tuner-status__meta {
+  font-weight: 400;
+}
+
+/* Stage: fixed minimum height so idle ↔ listening ↔ error never jumps. */
+.tuner-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: clamp(150px, 34cqi, 236px);
+}
+
+/* The focal point. Size follows the tuner's width: ~96 px on a phone,
+ * ~150 px in the 640 px tools column, capped at 184 px full-width. */
 .tuner-note {
-  font-size: 72px;
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  padding: 0.04em 0.3em 0.08em;
+  border-radius: 0.22em;
+  font-size: clamp(88px, 24cqi, 184px);
   font-weight: 300;
   line-height: 1;
-  letter-spacing: -0.03em;
-  transition: color 120ms var(--easing-standard);
+  letter-spacing: -0.02em;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  transition:
+    color 140ms var(--easing-standard),
+    background-color 180ms var(--easing-standard),
+    opacity 200ms var(--easing-standard);
 }
-.tuner-note[data-tuned] {
-  color: var(--color-success-fg);
+@container tuner (width >= 56rem) {
+  .tuner-note {
+    font-size: clamp(120px, 15cqi, 184px);
+  }
 }
-.tuner-note-oct {
-  margin-left: 2px;
+.tuner-note__oct {
+  margin-left: 0.04em;
+  font-size: 0.3em;
   letter-spacing: 0;
+  color: var(--fg-mute);
+  transition: color 140ms var(--easing-standard);
+}
+/* Nothing heard: an invisible placeholder letter keeps the chip's size, and
+ * a thin rule stands in for the note (a giant "–" glyph reads as a block). */
+.tuner-note[data-empty] .tuner-note__letter {
+  position: relative;
+  color: transparent;
+}
+.tuner-note[data-empty] .tuner-note__letter::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 55%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fg-ghost);
+}
+.tuner-note[data-zone='far'] {
+  color: var(--warn);
+}
+.tuner-note[data-zone='in'] {
+  color: var(--tuner-in);
+}
+.tuner-note[data-locked] {
+  background: var(--stash-accent);
+  color: var(--accent-fg);
+}
+.tuner-note[data-locked] .tuner-note__oct {
+  color: var(--accent-fg);
+  opacity: 0.6;
+}
+.tuner-note[data-stale] {
+  opacity: 0.4;
+}
+.tuner-note__check {
+  position: absolute;
+  top: 0.12em;
+  right: 0.12em;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--accent-fg);
+  color: var(--stash-accent);
 }
 
-.tuner-cents {
+.tuner-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 18px;
+}
+.tuner-readout__cents {
+  font-size: var(--text-heading);
+  line-height: var(--text-heading--line-height);
+  font-weight: 300;
+  color: var(--fg);
+  min-width: 3.2ch;
+  text-align: right;
+  transition: color 140ms var(--easing-standard);
+}
+.tuner-readout__cents[data-zone='far'] {
+  color: var(--warn);
+}
+.tuner-readout__cents[data-zone='in'] {
+  color: var(--tuner-in);
+}
+.tuner-readout__unit {
+  margin-left: 2px;
+  font-size: var(--text-body);
   color: var(--fg-faint);
-  transition: color 120ms var(--easing-standard);
 }
-.tuner-cents[data-off] {
-  color: var(--color-warning-fg);
+.tuner-readout__hz {
+  font-size: var(--text-body);
+  color: var(--fg-mute);
 }
-.tuner-cents[data-tuned] {
-  color: var(--color-success-fg);
+.tuner-readout__target {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: var(--text-meta);
+  color: var(--fg-faint);
 }
 
-.tuner-error {
-  color: var(--color-danger-fg);
+/* Idle / error state, centred in the stage. */
+.tuner-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 34ch;
+  text-align: center;
+}
+.tuner-state__icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 6px;
+  border-radius: 999px;
+  background: var(--bg-elev);
+  color: var(--fg-mute);
+}
+.tuner-state[data-tone='error'] .tuner-state__icon {
+  background: var(--color-danger-bg);
+  color: var(--danger);
 }
 
-/* ---------- Flat cents meter ---------- */
+/* ---------- Cents meter ---------- */
 .tuner-meter {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  padding: 0 4px;
 }
-.tuner-meter-track {
+.tuner-meter {
+  transition: opacity 200ms var(--easing-standard);
+}
+.tuner-meter:not([data-live]) {
+  opacity: 0.55;
+}
+.tuner-meter__track {
   position: relative;
-  height: 12px;
+  height: 14px;
   border-radius: 999px;
   background: var(--bg-track);
 }
-.tuner-meter-zone {
+.tuner-meter__band {
   position: absolute;
   top: 0;
   bottom: 0;
   border-radius: 999px;
-  background: var(--color-success-bg);
+  background: var(--accent-soft);
+  transition: background-color 180ms var(--easing-standard);
 }
-.tuner-meter-centre {
+.tuner-meter[data-locked] .tuner-meter__band {
+  background: var(--stash-accent);
+}
+.tuner-meter__tick {
   position: absolute;
-  top: -4px;
-  bottom: -4px;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--fg-ghost);
+}
+.tuner-meter__centre {
+  position: absolute;
+  top: -7px;
+  bottom: -7px;
   left: 50%;
   width: 2px;
   margin-left: -1px;
   border-radius: 1px;
   background: var(--fg-mute);
 }
-.tuner-meter-dot {
+/* Full-width rail translated by ±50 % of its own (= the track's) width, so
+ * the needle moves on the compositor — no layout per frame. */
+.tuner-meter__clip {
   position: absolute;
-  top: 50%;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
-  border-radius: 999px;
-  background: var(--stash-accent);
+  inset: -12px -4px;
+  overflow-x: clip;
+  pointer-events: none;
+}
+.tuner-meter__rail {
+  position: absolute;
+  inset: 12px 4px;
+  transform: translateX(calc(var(--tuner-pos, 0) * 50%));
+  will-change: transform;
+  pointer-events: none;
+}
+.tuner-meter__needle {
+  position: absolute;
+  top: -10px;
+  bottom: -10px;
+  left: 50%;
+  width: 6px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: var(--fg);
+  opacity: 0;
   transition:
-    left 80ms linear,
-    background-color 120ms var(--easing-standard);
+    opacity 160ms var(--easing-standard),
+    background-color 140ms var(--easing-standard);
 }
-.tuner-meter-dot[data-tuned] {
-  background: var(--color-success-fg);
+.tuner-meter[data-live] .tuner-meter__needle {
+  opacity: 1;
 }
-.tuner-meter-scale {
+.tuner-meter[data-stale] .tuner-meter__needle {
+  opacity: 0.35;
+}
+.tuner-meter[data-zone='far'] .tuner-meter__needle {
+  background: var(--warn);
+}
+.tuner-meter[data-zone='in'] .tuner-meter__needle {
+  background: var(--tuner-in);
+}
+.tuner-meter[data-locked] .tuner-meter__needle {
+  background: var(--fg);
+}
+.tuner-meter__scale {
   display: flex;
   justify-content: space-between;
+  color: var(--fg-faint);
 }
 
-/* ---------- Fretboard ---------- */
-.tuner-fretboard {
+/* ---------- Direction hint ---------- */
+.tuner-hint {
+  display: flex;
+  justify-content: center;
+  min-height: 40px;
+}
+.tuner-hint__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-weight: 500;
+  background: var(--bg-elev);
+  color: var(--fg);
+  transition:
+    background-color 160ms var(--easing-standard),
+    color 160ms var(--easing-standard),
+    opacity 200ms var(--easing-standard);
+}
+.tuner-hint[data-state='waiting'] .tuner-hint__pill {
+  background: transparent;
+  color: var(--fg-mute);
+}
+.tuner-hint[data-state='far'] .tuner-hint__pill {
+  background: var(--color-warning-bg);
+  color: var(--warn);
+}
+.tuner-hint[data-state='in'] .tuner-hint__pill {
+  background: var(--accent-fog);
+  color: var(--tuner-in);
+}
+.tuner-hint[data-state='locked'] .tuner-hint__pill {
+  background: var(--stash-accent);
+  color: var(--accent-fg);
+}
+.tuner-hint[data-stale] .tuner-hint__pill {
+  opacity: 0.4;
+}
+
+.tuner-trace {
+  display: block;
+  width: 100%;
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
+}
+
+/* ---------- Side cards ---------- */
+.tuner-card {
   display: flex;
   flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.tuner-card__head {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  min-height: 36px;
+}
+
+/* String strip: equal pills, big tap targets. */
+.tuner-strings {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
 }
-/* Chromatic ribbon — detected note centred between its neighbours. */
-.tuner-ribbon {
+.tuner-string {
   display: flex;
-  align-items: baseline;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 2px;
+  min-width: 0;
+  height: 68px;
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
+  color: var(--fg);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--easing-standard),
+    color 140ms var(--easing-standard),
+    box-shadow 140ms var(--easing-standard);
 }
-.tuner-ribbon-cell {
-  min-width: 1.2em;
-  text-align: center;
+.tuner-string:hover {
+  background: color-mix(in srgb, var(--bg-elev) 85%, var(--fg) 15%);
+}
+.tuner-string:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+.tuner-string__num {
   font-size: var(--text-meta);
+  line-height: 1;
   color: var(--fg-faint);
-  transition: color 120ms var(--easing-standard);
 }
-.tuner-ribbon-cell[data-cur] {
-  font-size: var(--text-title);
-  font-weight: 600;
-  color: var(--stash-accent);
+.tuner-string__note {
+  font-size: var(--text-heading);
+  line-height: 1;
+  font-weight: 300;
 }
-.tuner-ribbon-cell[data-tuned] {
-  color: var(--color-success-fg);
+.tuner-string__oct {
+  margin-left: 1px;
+  font-size: var(--text-meta);
+  color: var(--fg-mute);
 }
-.tuner-fretboard-neck {
+/* The string being tuned: lime outline. */
+.tuner-string[data-target] {
+  box-shadow: inset 0 0 0 2px var(--stash-accent);
+}
+/* Manually locked target: soft lime fill (+ the outline above when heard). */
+.tuner-string[data-locked] {
+  background: var(--accent-soft);
+}
+/* That string reads in tune: solid lime. */
+.tuner-string[data-tuned] {
+  background: var(--stash-accent);
+  color: var(--accent-fg);
+}
+.tuner-string[data-tuned] .tuner-string__num,
+.tuner-string[data-tuned] .tuner-string__oct {
+  color: var(--accent-fg);
+  opacity: 0.65;
+}
+
+/* Setup: tuning + A4 on one row, input below. */
+.tuner-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem;
+  gap: 14px 12px;
+}
+.tuner-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.tuner-field--input {
+  grid-column: 1 / -1;
+}
+/* The shared Select sizes to its label; in the setup grid it fills the cell. */
+.tuner-field > .relative {
   display: block;
+  width: 100%;
+}
+.tuner-field > .relative > .input-field {
+  width: 100%;
+}
+@container tuner (width < 24rem) {
+  .tuner-setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tuner-string {
+    height: 60px;
+  }
+  .tuner-strings {
+    gap: 6px;
+  }
+}
+
+/* Input level under the device picker. */
+.tuner-level {
+  position: relative;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--bg-track);
+  overflow: hidden;
+}
+.tuner-level__fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(var(--tuner-level, 0));
+  background: var(--fg-mute);
+  will-change: transform;
+}
+.tuner-level[data-on] .tuner-level__fill {
+  background: var(--stash-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tuner-note,
-  .tuner-cents,
-  .tuner-meter-dot,
-  .tuner-ribbon-cell {
+  .tuner-note__oct,
+  .tuner-readout__cents,
+  .tuner-meter__band,
+  .tuner-meter__needle,
+  .tuner-hint__pill,
+  .tuner-string {
     transition: none;
   }
 }

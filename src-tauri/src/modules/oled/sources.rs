@@ -36,6 +36,7 @@ pub fn gather(app: &tauri::AppHandle, state: &OledState, sys: SysView) -> Inputs
                 bpm: m.bpm,
                 numerator: m.numerator,
                 denominator: m.denominator,
+                dotted: m.dotted,
             }),
         drums: state
             .drums

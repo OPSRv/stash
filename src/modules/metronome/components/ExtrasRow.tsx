@@ -1,19 +1,8 @@
 import { Button } from '../../../shared/ui/Button';
 import { IconButton } from '../../../shared/ui/IconButton';
-import { Toggle } from '../../../shared/ui/Toggle';
 import { SetupRow } from './SetupRow';
-import { Stepper } from './Stepper';
-import {
-  BPM_MAX,
-  BPM_MIN,
-  type MetronomeState,
-  type Preset,
-  TRAINER_BARS_MAX,
-  TRAINER_BARS_MIN,
-  TRAINER_STEP_MAX,
-  TRAINER_STEP_MIN,
-  type TrainerConfig,
-} from '../metronome.constants';
+import type { MetronomeState, Preset } from '../metronome.constants';
+import { barSummary, commonFigure, figureLabel, notesPerBeat, tempoUnitGlyph } from '../rhythm';
 
 type Props = {
   state: MetronomeState;
@@ -23,59 +12,48 @@ type Props = {
 const newPresetId = () => `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
 const defaultPresetName = (s: MetronomeState): string => {
-  const sub = ['', '♩', '♪', '♪♪♪', '♬'][s.subdivision] ?? '';
-  return `${s.bpm} · ${s.numerator}/${s.denominator}${sub ? ` ${sub}` : ''}`;
+  const shared = commonFigure(s.beats);
+  const rhythm = shared === null ? ' · mixed' : shared === 'quarter' ? '' : ` · ${figureLabel(shared).toLowerCase()}`;
+  const unit = notesPerBeat(s) > 1 ? tempoUnitGlyph(s) : '';
+  const extras = `${s.timer.enabled ? ' · timer' : ''}${s.practice.ramp.enabled ? ' · ramp' : ''}`;
+  return `${unit ? `${unit}=` : ''}${s.bpm} · ${barSummary(s, s.bpm).split(' · ')[0]}${rhythm}${extras}`;
 };
 
-/** A trainer field: a labelled stepper stacked over its caption. */
-const TrainerField = ({
-  caption,
-  ...stepper
-}: {
-  caption: string;
-  value: number;
-  min: number;
-  max: number;
-  onChange: (v: number) => void;
-  decLabel: string;
-  incLabel: string;
-  suffix?: string;
-  testId: string;
-}) => (
-  <div className="metro-trainer-field">
-    <Stepper {...stepper} />
-    <span className="text-meta t-tertiary">{caption}</span>
-  </div>
-);
-
-/** Trainer + Presets tiles of the setup sheet. Returned as a fragment so the
- *  tiles stack beside the Signature / Sound / Levels tiles under one parent. */
+/** Setup → Presets: save the bar + tempo + sound, and the timer / practice
+ *  setup when either is on (a preset without them leaves yours alone). */
 export const ExtrasRow = ({ state, onPatch }: Props) => {
-  const { trainer, presets } = state;
-
-  const patchTrainer = (p: Partial<TrainerConfig>) => onPatch({ trainer: { ...trainer, ...p } });
+  const { presets } = state;
 
   const applyPreset = (p: Preset) => {
     onPatch({
       bpm: p.bpm,
+      bpm_unit: p.bpm_unit,
       numerator: p.numerator,
       denominator: p.denominator,
-      subdivision: p.subdivision as 1 | 2 | 3 | 4,
+      grouping: [...p.grouping],
+      beats: p.beats.map((b) => ({ ...b })),
       sound: p.sound,
-      beat_accents: [...p.beat_accents],
+      ...(p.timer ? { timer: { ...p.timer } } : {}),
+      ...(p.practice ? { practice: structuredClone(p.practice) } : {}),
     });
   };
+
+  const practiceOn = (s: MetronomeState) =>
+    s.practice.ramp.enabled || s.practice.gap.enabled || s.practice.random_mute.enabled;
 
   const saveCurrent = () => {
     const preset: Preset = {
       id: newPresetId(),
       name: defaultPresetName(state),
       bpm: state.bpm,
+      bpm_unit: state.bpm_unit,
       numerator: state.numerator,
       denominator: state.denominator,
-      subdivision: state.subdivision,
+      grouping: [...state.grouping],
+      beats: state.beats.map((b) => ({ ...b })),
       sound: state.sound,
-      beat_accents: [...state.beat_accents],
+      timer: state.timer.enabled ? { ...state.timer } : null,
+      practice: practiceOn(state) ? structuredClone(state.practice) : null,
     };
     onPatch({ presets: [...presets, preset] });
   };
@@ -86,59 +64,6 @@ export const ExtrasRow = ({ state, onPatch }: Props) => {
 
   return (
     <>
-      <SetupRow label="Trainer" align="start">
-        <div className="metro-trainer-body" data-testid="trainer-row">
-          <div className="metro-trainer-head">
-            <Toggle checked={trainer.enabled} onChange={(v) => patchTrainer({ enabled: v })} label="Trainer mode" />
-            <span className="text-meta t-tertiary">
-              {trainer.enabled ? 'Ramping BPM as you play' : 'Build speed over time'}
-            </span>
-          </div>
-
-          {/* Steppers reveal below (grid-rows 0fr → 1fr) instead of shoving the
-              layout, and drop from tab + a11y order while collapsed. */}
-          <div className="metro-trainer-bay" data-open={trainer.enabled || undefined}>
-            <div className="metro-trainer-bay-inner">
-              <div className="metro-trainer-fields" inert={!trainer.enabled}>
-                <TrainerField
-                  caption="Step"
-                  value={trainer.step_bpm}
-                  min={TRAINER_STEP_MIN}
-                  max={TRAINER_STEP_MAX}
-                  onChange={(v) => patchTrainer({ step_bpm: v })}
-                  decLabel="Decrease Step"
-                  incLabel="Increase Step"
-                  suffix="bpm"
-                  testId="trainer-step"
-                />
-                <TrainerField
-                  caption="Every"
-                  value={trainer.every_bars}
-                  min={TRAINER_BARS_MIN}
-                  max={TRAINER_BARS_MAX}
-                  onChange={(v) => patchTrainer({ every_bars: v })}
-                  decLabel="Decrease Every"
-                  incLabel="Increase Every"
-                  suffix={trainer.every_bars === 1 ? 'bar' : 'bars'}
-                  testId="trainer-bars"
-                />
-                <TrainerField
-                  caption="Target"
-                  value={trainer.target_bpm}
-                  min={BPM_MIN}
-                  max={BPM_MAX}
-                  onChange={(v) => patchTrainer({ target_bpm: v })}
-                  decLabel="Decrease Target"
-                  incLabel="Increase Target"
-                  suffix="bpm"
-                  testId="trainer-target"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </SetupRow>
-
       <SetupRow label="Presets">
         <div className="metro-presets" data-testid="presets-row">
           <Button variant="soft" tone="accent" size="sm" onClick={saveCurrent} data-testid="preset-save">

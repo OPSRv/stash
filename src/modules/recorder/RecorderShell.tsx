@@ -98,12 +98,19 @@ type RecorderShellProps = {
    *  host injects it (Studio composes both modules); without it the option
    *  is disabled. */
   renderDrums?: DrumsRenderer;
+  /** Fires when a take is armed / rolling / saving (and back to idle), so the
+   *  host can flag it while the recorder is out of sight (collapsed). Called
+   *  on phase changes only, never per clock tick. */
+  onActivityChange?: (activity: RecorderActivity) => void;
 };
+
+export type RecorderActivity = 'idle' | 'countin' | 'recording' | 'saving';
 
 export const RecorderShell = ({
   embedded = false,
   previewHost = null,
   renderDrums,
+  onActivityChange,
 }: RecorderShellProps) => {
   const engine = useRecorderEngine();
   const session = useSessionTracks(renderDrums);
@@ -362,6 +369,16 @@ export const RecorderShell = ({
   const recording = engine.phase === 'recording';
   const countingIn = engine.phase === 'countin';
   const busy = recording || countingIn || engine.phase === 'saving';
+  const activity: RecorderActivity = recording
+    ? 'recording'
+    : countingIn
+      ? 'countin'
+      : engine.phase === 'saving'
+        ? 'saving'
+        : 'idle';
+  useEffect(() => {
+    onActivityChange?.(activity);
+  }, [activity, onActivityChange]);
 
   // Esc cancels a count-in. Capture phase so the host tab's own Esc handling
   // (and pedal shortcuts) never sees it while the clicks are running.
@@ -616,6 +633,14 @@ export const RecorderShell = ({
   );
 
   const meterPct = recording ? Math.round(Math.min(1, level) * 100) : 0;
+  const subheading = busy ? (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="recorder-rec-dot" aria-hidden />
+      {status}
+    </span>
+  ) : (
+    status
+  );
 
   return (
     <div
@@ -628,20 +653,22 @@ export const RecorderShell = ({
         padding="lg"
         className="flex min-h-0 min-w-0 flex-1 flex-col"
         ariaLabel="Recorder"
-        heading="Recorder"
-        subheading={
-          busy ? (
-            <span className="inline-flex items-center gap-1.5">
-              <span className="recorder-rec-dot" aria-hidden />
-              {status}
-            </span>
-          ) : (
-            status
-          )
-        }
-        headerAction={headerActions}
+        // Embedded (Studio): the host's section header already names the
+        // tool, so the card drops its own title and keeps the status line +
+        // source actions as a slim row — mirrors MetronomeShell.
+        heading={embedded ? undefined : 'Recorder'}
+        subheading={embedded ? undefined : subheading}
+        headerAction={embedded ? undefined : headerActions}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-4">
+          {embedded && (
+            <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+              <span className="min-w-[min(8rem,100%)] flex-1 basis-0 truncate t-tertiary text-meta">
+                {subheading}
+              </span>
+              {headerActions}
+            </div>
+          )}
           {preview && !previewHost && <div className="aspect-video shrink-0">{preview}</div>}
 
           {/* Hero: big record / stop button beside the take clock and a flat

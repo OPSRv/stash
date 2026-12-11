@@ -2,18 +2,42 @@
  *  straight into `ctx.destination` — deliberately NOT through the backing bus,
  *  so the clicks are heard but never end up in the take. */
 
+import { pulseOffsets, type SessionTempo } from '../../shared/audio/sessionTempo';
+
 export type CountInPlan = {
   /** Context time of the first click. */
   startAt: number;
-  /** Seconds per beat. */
+  /** Seconds per counted unit (the note `bpm` counts). */
   beatSec: number;
-  /** Total clicks (bars × beatsPerBar). */
+  /** Total clicks (bars × pulses per bar). */
   beats: number;
+  /** Clicks per bar — one per pulse group (2 in 6/8, 3 in 7/8 = 2+2+3). */
   beatsPerBar: number;
+  /** Unit offset of each click inside a bar (`[0, 2, 4]` for 2+2+3). */
+  pulses: number[];
+  /** Units per bar (the numerator). */
+  barUnits: number;
 };
 
-/** Context time of beat `i` (i = beats → the downbeat after the count-in). */
-export const beatTime = (plan: CountInPlan, i: number): number => plan.startAt + i * plan.beatSec;
+/** Count-in plan following the session tempo's bar (and pulse grouping). */
+export const planCountIn = (startAt: number, tempo: SessionTempo, bars: number): CountInPlan => {
+  const pulses = pulseOffsets(tempo);
+  return {
+    startAt,
+    beatSec: 60 / tempo.bpm,
+    beats: bars * pulses.length,
+    beatsPerBar: pulses.length,
+    pulses,
+    barUnits: tempo.beatsPerBar,
+  };
+};
+
+/** Context time of click `i` (i = beats → the downbeat after the count-in). */
+export const beatTime = (plan: CountInPlan, i: number): number => {
+  const bar = Math.floor(i / plan.beatsPerBar);
+  const inBar = i % plan.beatsPerBar;
+  return plan.startAt + (bar * plan.barUnits + plan.pulses[inBar]) * plan.beatSec;
+};
 
 const CLICK_SEC = 0.05;
 

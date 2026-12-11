@@ -140,3 +140,30 @@ export const WithFooter: Story = {
     return <Demo />;
   },
 };
+
+/** Near the right edge of a narrow container: the popup opens left-aligned
+ *  under the trigger, then shifts left (and narrows if needed) so it stays
+ *  inside the viewport and every clipping / scrolling ancestor — no sideways
+ *  scroll in a phone-width page. */
+export const NearRightEdge: Story = {
+  render: () => {
+    const Demo = () => {
+      const [v, setV] = useState('builtin');
+      return (
+        <div style={{ width: 260 }} className="flex justify-end overflow-y-auto p-2 [background:var(--bg-window)]">
+          <Select
+            label="Camera"
+            icon={<MicIcon size={15} />}
+            value={v}
+            onChange={setV}
+            options={[
+              { value: 'builtin', label: 'No camera (audio only)' },
+              { value: 'cam', label: 'FaceTime HD Camera (Built-in)' },
+            ]}
+          />
+        </div>
+      );
+    };
+    return <Demo />;
+  },
+};

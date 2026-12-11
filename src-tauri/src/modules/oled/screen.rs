@@ -33,6 +33,8 @@ pub struct MetronomeView {
     pub bpm: u32,
     pub numerator: u8,
     pub denominator: u8,
+    /// BPM counts the dotted group (6/8 ♩. = 120).
+    pub dotted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +89,17 @@ pub fn format_mm_ss(ms: i64) -> String {
     format!("{:02}:{:02}", total / 60, total % 60)
 }
 
+/// `120 BPM`, or — when BPM counts the dotted group — the counted note in
+/// plain-text tempo notation: `Q.=120` (dotted quarter, x/8) / `E.=120`
+/// (dotted eighth, x/16). ASCII only: the device font has no note glyphs.
+fn metronome_tempo(m: &MetronomeView) -> String {
+    if !m.dotted {
+        return format!("{} BPM", m.bpm);
+    }
+    let note = if m.denominator == 16 { 'E' } else { 'Q' };
+    format!("{note}.={}", m.bpm)
+}
+
 pub fn compose(i: &Inputs) -> Screen {
     if let Some(p) = &i.pomodoro {
         let suffix = if p.paused { " ||" } else { "" };
@@ -111,7 +124,7 @@ pub fn compose(i: &Inputs) -> Screen {
     if let Some(m) = &i.metronome {
         return Screen {
             title: format!("METRONOME {}/{}", m.numerator, m.denominator),
-            text: format!("{} BPM", m.bpm),
+            text: metronome_tempo(m),
             progress: None,
         };
     }
@@ -188,6 +201,7 @@ mod tests {
                 bpm: 120,
                 numerator: 6,
                 denominator: 8,
+                dotted: false,
             }),
             drums: Some(DrumsView {
                 bpm: 98,
@@ -311,5 +325,37 @@ mod tests {
     fn mm_ss_handles_long_and_negative() {
         assert_eq!(format_mm_ss(125 * 60_000), "125:00");
         assert_eq!(format_mm_ss(-1), "00:00");
+    }
+
+    #[test]
+    fn dotted_metronome_shows_the_counted_note() {
+        let mut i = Inputs::default();
+        let view = |denominator: u8, dotted: bool| MetronomeView {
+            bpm: 120,
+            numerator: 6,
+            denominator,
+            dotted,
+        };
+        i.metronome = Some(view(8, true));
+        let s = compose(&i);
+        assert_eq!((s.title.as_str(), s.text.as_str()), ("METRONOME 6/8", "Q.=120"));
+        assert!(s.text.is_ascii() && s.text.len() <= "120 BPM".len());
+        i.metronome = Some(view(16, true));
+        assert_eq!(compose(&i).text, "E.=120");
+        i.metronome = Some(view(8, false));
+        assert_eq!(compose(&i).text, "120 BPM");
+    }
+
+    #[test]
+    fn metronome_live_reads_old_and_new_broadcasts() {
+        use crate::modules::oled::state::MetronomeLive;
+        let old: MetronomeLive =
+            serde_json::from_str(r#"{"playing":true,"bpm":90,"numerator":4,"denominator":4}"#).unwrap();
+        assert!(!old.dotted);
+        let new: MetronomeLive = serde_json::from_str(
+            r#"{"playing":true,"bpm":120,"numerator":6,"denominator":8,"dotted":true}"#,
+        )
+        .unwrap();
+        assert!(new.dotted);
     }
 }

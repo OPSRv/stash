@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { emit, listen } from '@tauri-apps/api/event';
 // Cross-module imports (deliberate trade-off, see CLAUDE.md "Modularity"):
 // Studio owns no feature of its own — it only composes the music tools (and
 // the Light panel), each
@@ -7,12 +7,12 @@ import { listen } from '@tauri-apps/api/event';
 // surface. Recorder and Metronome are eager because they must be mounted for
 // their `*:remote` listeners (assistant control) as soon as the tab opens.
 import { MetronomeShell } from '../metronome/MetronomeShell';
-import { RecorderShell } from '../recorder/RecorderShell';
+import { RecorderShell, type RecorderActivity } from '../recorder/RecorderShell';
 import type { DrumsRenderer } from '../recorder/recorder.constants';
 import { CenterSpinner } from '../../shared/ui/CenterSpinner';
 import { CollapsibleSection } from '../../shared/ui/CollapsibleSection';
 import { PageCanvas } from '../../shared/ui/PageCanvas';
-import { SplitPane } from '../../shared/ui/SplitPane';
+import { SplitSeparator } from '../../shared/ui/SplitPane';
 import {
   loadLayout,
   RATIO_MAX,
@@ -21,6 +21,7 @@ import {
   type StudioLayout,
   type StudioToolId,
 } from './studioLayout';
+import './studio.css';
 
 // Lazy: the drum machine (synth, sequencer, samples) stays off-heap until its
 // section is first opened; then it stays mounted so a groove keeps playing
@@ -39,6 +40,9 @@ const CircleShell = lazy(() =>
 // Lazy and mounted only while its section is open (the light itself lives in
 // Rust-owned windows, so collapsing the section never turns it off).
 const LightPanel = lazy(() => import('../light').then((m) => ({ default: m.LightPanel })));
+// Lazy and mounted only while its section is open: the tuner holds the
+// microphone, so collapsing the section unmounts it and releases the mic.
+const TunerShell = lazy(() => import('../tuner').then((m) => ({ default: m.TunerShell })));
 
 export const StudioShell = () => {
   const [layout, setLayout] = useState<StudioLayout>(loadLayout);
@@ -73,84 +77,143 @@ export const StudioShell = () => {
     };
   }, [setOpen]);
 
+  // Assistant drives the tuner (`tuner:remote`, re-emitted until acked):
+  // expand its section so TunerShell mounts, applies the preset and acks.
+  // `stop` just collapses it (which releases the mic) and is acked here,
+  // since the shell is on its way out.
+  useEffect(() => {
+    const un = listen<{ action?: string | null; ack_id?: number | null }>('tuner:remote', (e) => {
+      if (e.payload?.action === 'stop') {
+        setOpen('tuner', false);
+        const ackId = e.payload.ack_id;
+        if (typeof ackId === 'number') void emit('tuner:remote:ack', { ack_id: ackId }).catch(() => {});
+        return;
+      }
+      setOpen('tuner', true);
+    });
+    return () => {
+      void un.then((f) => f());
+    };
+  }, [setOpen]);
+
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const [recActivity, setRecActivity] = useState<RecorderActivity>('idle');
+  const recOpen = layout.open.recorder;
+  const ratio = Math.max(RATIO_MIN, Math.min(RATIO_MAX, layout.ratio));
+
   return (
     // Bento scaffold: the tools follow the app theme (light / dark) through
     // the shared tokens; every tool renders its own cards on the canvas.
     <div className="relative h-full min-h-0">
-      <PageCanvas scroll={false} ariaLabel="Studio">
-      {/* Named query container = the SplitPane's own width, so the tools
-          column can tell "stacked" (< 1024 px) from "narrow side column". */}
-      <div className="@container/studio h-full min-h-0 w-full">
-      <SplitPane
-        ratio={layout.ratio}
-        onRatioChange={setRatio}
-        min={RATIO_MIN}
-        max={RATIO_MAX}
-        label="Resize recorder and tools"
-        // Stacked (narrow Studio): the recorder keeps room for its hero, a
-        // few takes and the backing footer above the tools.
-        stackMinHeight="min(32rem, 75dvh)"
-        start={
-          <section aria-label="Recorder" className="flex min-h-0 flex-1">
-            <RecorderShell embedded previewHost={previewHost} renderDrums={renderDrums} />
-          </section>
-        }
-        end={
-          // Side by side this column scrolls on its own; stacked (< 1024 px)
-          // the SplitPane itself scrolls, so the column just grows with its
-          // content — no nested scroller fighting the page scroll.
-          <div className="flex min-h-0 flex-1 flex-col gap-(--sp-gap) overflow-y-auto overflow-x-hidden @max-5xl/studio:flex-none @max-5xl/studio:overflow-visible">
+      <PageCanvas scroll={false} stackScroll={false} ariaLabel="Studio">
+        {/* One flat grid for every layout (see studio.css): the Recorder, the
+            separator and the tools column never change parents, so wide ↔
+            stacked ↔ recorder-collapsed is a pure CSS re-placement and no
+            shell ever remounts (a take keeps recording, the click keeps
+            ticking, a groove keeps playing). Stacked, the tools column
+            dissolves (`display: contents`) so Metronome can be ordered above
+            the Recorder inside the single page scroller. */}
+        <div className="studio-host">
+          <div
+            ref={gridRef}
+            className="studio-grid"
+            data-rec-open={recOpen}
+            style={{ '--studio-ratio': `${ratio}%` } as CSSProperties}
+          >
             <CollapsibleSection
-              title="Metronome"
-              open={layout.open.metronome}
-              onOpenChange={(o) => setOpen('metronome', o)}
-              bodyClassName="flex min-h-[300px] shrink-0"
+              title="Recorder"
+              open={recOpen}
+              onOpenChange={(o) => setOpen('recorder', o)}
+              className="studio-grid__rec"
+              fill
+              bodyClassName="studio-grid__rec-body flex min-h-0 flex-1"
+              trailing={!recOpen && recActivity !== 'idle' && <RecBadge activity={recActivity} />}
             >
-              {/* Always mounted (hidden when collapsed) so the click keeps
-                  ticking and `metronome:remote` stays answered. Section
-                  bodies size to their tool's content (no fixed heights). */}
-              <MetronomeShell embedded />
+              {/* Always mounted (hidden when collapsed): a take may be
+                  rolling and `recorder:remote` must stay answered. */}
+              <RecorderShell
+                embedded
+                previewHost={previewHost}
+                renderDrums={renderDrums}
+                onActivityChange={setRecActivity}
+              />
             </CollapsibleSection>
-            <CollapsibleSection
-              title="Drums"
-              open={layout.open.drums}
-              onOpenChange={(o) => setOpen('drums', o)}
-              bodyClassName="flex shrink-0 flex-col"
-            >
-              {drumsMounted && (
-                <Suspense fallback={<CenterSpinner />}>
-                  <DrumsShell />
-                </Suspense>
-              )}
-            </CollapsibleSection>
-            <CollapsibleSection
-              title="Circle of fifths"
-              open={layout.open.circle}
-              onOpenChange={(o) => setOpen('circle', o)}
-              bodyClassName="flex shrink-0 flex-col"
-            >
-              {layout.open.circle && (
-                <Suspense fallback={<CenterSpinner />}>
-                  <CircleShell />
-                </Suspense>
-              )}
-            </CollapsibleSection>
-            <CollapsibleSection
-              title="Light"
-              open={layout.open.light}
-              onOpenChange={(o) => setOpen('light', o)}
-              bodyClassName="flex shrink-0 flex-col"
-            >
-              {layout.open.light && (
-                <Suspense fallback={<CenterSpinner />}>
-                  <LightPanel />
-                </Suspense>
-              )}
-            </CollapsibleSection>
+            <SplitSeparator
+              value={ratio}
+              onRatioChange={setRatio}
+              containerRef={gridRef}
+              min={RATIO_MIN}
+              max={RATIO_MAX}
+              step={2}
+              label="Resize recorder and tools"
+              className="studio-grid__sep"
+            />
+            {/* Side by side this column scrolls on its own; stacked it
+                dissolves into the page scroller. */}
+            <div className="studio-grid__tools">
+              <CollapsibleSection
+                title="Metronome"
+                open={layout.open.metronome}
+                onOpenChange={(o) => setOpen('metronome', o)}
+                className="studio-grid__metro"
+                bodyClassName="flex min-h-[300px] shrink-0"
+              >
+                {/* Always mounted (hidden when collapsed) so the click keeps
+                    ticking and `metronome:remote` stays answered. Section
+                    bodies size to their tool's content (no fixed heights). */}
+                <MetronomeShell embedded />
+              </CollapsibleSection>
+              <CollapsibleSection
+                title="Tuner"
+                open={layout.open.tuner}
+                onOpenChange={(o) => setOpen('tuner', o)}
+                bodyClassName="flex shrink-0 flex-col"
+              >
+                {layout.open.tuner && (
+                  <Suspense fallback={<CenterSpinner />}>
+                    <TunerShell />
+                  </Suspense>
+                )}
+              </CollapsibleSection>
+              <CollapsibleSection
+                title="Drums"
+                open={layout.open.drums}
+                onOpenChange={(o) => setOpen('drums', o)}
+                bodyClassName="flex shrink-0 flex-col"
+              >
+                {drumsMounted && (
+                  <Suspense fallback={<CenterSpinner />}>
+                    <DrumsShell />
+                  </Suspense>
+                )}
+              </CollapsibleSection>
+              <CollapsibleSection
+                title="Circle of fifths"
+                open={layout.open.circle}
+                onOpenChange={(o) => setOpen('circle', o)}
+                bodyClassName="flex shrink-0 flex-col"
+              >
+                {layout.open.circle && (
+                  <Suspense fallback={<CenterSpinner />}>
+                    <CircleShell />
+                  </Suspense>
+                )}
+              </CollapsibleSection>
+              <CollapsibleSection
+                title="Light"
+                open={layout.open.light}
+                onOpenChange={(o) => setOpen('light', o)}
+                bodyClassName="flex shrink-0 flex-col"
+              >
+                {layout.open.light && (
+                  <Suspense fallback={<CenterSpinner />}>
+                    <LightPanel />
+                  </Suspense>
+                )}
+              </CollapsibleSection>
+            </div>
           </div>
-        }
-      />
-      </div>
+        </div>
       </PageCanvas>
       {/* Overlay layer for the recorder's floating camera preview — spans the
           whole Studio so the framing stays in sight whichever tool you're
@@ -159,3 +222,21 @@ export const StudioShell = () => {
     </div>
   );
 };
+
+const REC_BADGE_LABEL: Record<Exclude<RecorderActivity, 'idle'>, string> = {
+  countin: 'Count-in',
+  recording: 'Recording',
+  saving: 'Saving…',
+};
+
+/** Collapsed-Recorder header badge: a take is armed / rolling / saving out
+ *  of sight. */
+const RecBadge = ({ activity }: { activity: Exclude<RecorderActivity, 'idle'> }) => (
+  <span
+    role="status"
+    className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 t-secondary text-meta [background:var(--bg-pane)]"
+  >
+    <span className="recorder-rec-dot" aria-hidden />
+    {REC_BADGE_LABEL[activity]}
+  </span>
+);

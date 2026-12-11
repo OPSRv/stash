@@ -1,0 +1,109 @@
+/* Studio layout — ONE flat grid for every layout, so no shell ever changes
+ * parent (and therefore never remounts) when the window is resized or the
+ * Recorder is collapsed:
+ *
+ *   .studio-grid
+ *     .studio-grid__rec    Recorder section
+ *     .studio-grid__sep    drag separator
+ *     .studio-grid__tools  Metronome / Tuner / Drums / Circle / Light
+ *
+ * Side by side (≥ 1024 px of Studio width, Recorder open): three grid
+ * columns, the ratio arrives as `--studio-ratio`, the tools column scrolls on
+ * its own next to a full-height Recorder.
+ * Stacked (< 1024 px, or the Recorder collapsed at any width): one flex
+ * column that is the page's only scroller; the tools column dissolves
+ * (`display: contents`) so Metronome can be ordered above the Recorder.
+ * Unlayered on purpose — it beats the sections' Tailwind utilities. */
+
+.studio-host {
+  container: studio / inline-size;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+}
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: var(--studio-ratio, 55%) var(--sp-gap) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  width: 100%;
+}
+
+.studio-grid__rec {
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
+}
+
+.studio-grid__sep {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.studio-grid__tools {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-gap);
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Stacked. The two selectors carry identical rules: a container query can't
+ * be OR-ed with an attribute selector. */
+.studio-grid[data-rec-open='false'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-gap);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.studio-grid[data-rec-open='false'] > .studio-grid__sep {
+  display: none;
+}
+.studio-grid[data-rec-open='false'] > .studio-grid__tools {
+  display: contents;
+}
+.studio-grid[data-rec-open='false'] > *,
+.studio-grid[data-rec-open='false'] > .studio-grid__tools > * {
+  flex: none;
+}
+.studio-grid[data-rec-open='false'] .studio-grid__metro {
+  order: -1;
+}
+
+@container studio (width < 64rem) {
+  .studio-grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-gap);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .studio-grid > .studio-grid__sep {
+    display: none;
+  }
+  .studio-grid > .studio-grid__tools {
+    display: contents;
+  }
+  .studio-grid > *,
+  .studio-grid > .studio-grid__tools > * {
+    flex: none;
+  }
+  .studio-grid .studio-grid__metro {
+    order: -1;
+  }
+  /* Open Recorder keeps room for its hero, a few takes and the backing
+   * footer; collapsed it is just the header pill. Set on the body (inside
+   * the animated region) so opening grows smoothly instead of jumping. */
+  .studio-grid .studio-grid__rec-body {
+    /* Section total = min(32rem, 75dvh): minus the 44 px header pill (the
+     * body's top padding is inside its border-box). */
+    min-height: calc(min(32rem, 75dvh) - 2.75rem);
+  }
+}

@@ -5,13 +5,22 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use tauri::Manager;
 
 use crate::modules::metronome::commands::MetronomeStateHandle;
-use crate::modules::metronome::state::{
-    MetronomeState, Preset as MetronomePreset, TrainerConfig as MetronomeTrainer,
+use crate::modules::metronome::rhythm::{
+    clamp_bpm_for, common_figure, format_grouping, is_valid_denominator, notes_per_beat,
+    parse_figure, parse_grouping, retempo, tempo_unit_glyph, Beat, BeatLevel, BpmUnit, UnitBar,
+    SUBDIVISION_FIGURES,
 };
+use crate::modules::metronome::session::{
+    is_figure_id, AtTarget, PracticeConfig, RampConfig, RampDirection, RhythmClick,
+    RhythmTrainerConfig, TimerConfig, TimerEnd, TimerMode, DECK_LEVELS, GAP_BARS_MAX,
+    RAMP_BARS_MAX, RAMP_BPM_MAX, RAMP_BPM_MIN, RAMP_STEP_MAX, RHYTHM_EVERY, TIMER_BARS_MAX,
+    TIMER_BARS_MIN, TIMER_SECONDS_MAX, TIMER_SECONDS_MIN,
+};
+use crate::modules::metronome::state::{MetronomeState, Preset as MetronomePreset};
 use crate::modules::telegram::agent_util::{
     emit_with_ack, now_ms, reveal_tab, run_slash, tokenize_quoted,
 };
@@ -25,22 +34,32 @@ use crate::modules::telegram::tools::{Tool, ToolCtx, ToolRegistry};
 
 /// Payload for the `metronome:remote` event. Frontend applies the patch
 /// (any `Some` field), then reacts to `action`. Fields are already resolved
-/// against the persisted state (relative BPM, presets, trainer merge), so the
-/// listener only has to copy them in.
+/// against the persisted state (relative BPM, unit switch, presets, session
+/// merges), so the listener only has to copy them in.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct MetronomeRemote {
     pub action: Option<String>,
+    /// In `bpm_unit`; both travel together whenever the tempo, its unit or
+    /// the meter changed.
     pub bpm: Option<u32>,
+    pub bpm_unit: Option<BpmUnit>,
+    /// Bar fields travel together: whenever any of them changed, all four
+    /// carry the full resolved bar (`sub=` / `figure=` / `accents=` are
+    /// already folded into `beats`).
     pub numerator: Option<u8>,
     pub denominator: Option<u8>,
-    pub subdivision: Option<u8>,
+    pub grouping: Option<Vec<u8>>,
+    pub beats: Option<Vec<Beat>>,
     pub sound: Option<String>,
     /// Linear 0..1, same unit as the tab's slider.
     pub click_volume: Option<f32>,
     pub accent_volume: Option<f32>,
-    pub beat_accents: Option<Vec<bool>>,
-    /// Full trainer config after merging the requested changes.
-    pub trainer: Option<MetronomeTrainer>,
+    /// Overall metronome level, linear 0..1.
+    pub master_volume: Option<f32>,
+    /// Full, normalized session configs — sent whenever any field was touched.
+    pub timer: Option<TimerConfig>,
+    pub practice: Option<PracticeConfig>,
+    pub rhythm: Option<RhythmTrainerConfig>,
     /// Full preset list, sent only when a preset was saved or deleted.
     pub presets: Option<Vec<MetronomePreset>>,
 }
@@ -50,22 +69,63 @@ pub struct MetronomeRemote {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MetronomeArgs {
     pub action: Option<String>,
+    /// Absolute BPM in the resulting unit (clamped per meter on resolve).
     pub bpm: Option<u32>,
     /// Relative BPM change (`bpm=+5` / `bpm=-1`).
     pub bpm_delta: Option<i32>,
+    /// `unit=beat|note` → what BPM counts (dotted group vs denominator note).
+    pub unit: Option<BpmUnit>,
     pub numerator: Option<u8>,
     pub denominator: Option<u8>,
+    /// Group sizes for x/8, x/16 (`grouping=2+2+3`).
+    pub grouping: Option<Vec<u8>>,
+    /// `sub=1..4` → apply quarter/eighths/triplet/sixteenths to all beats.
     pub subdivision: Option<u8>,
+    /// `figure=<id|pattern>` → apply to all beats.
+    pub figure: Option<String>,
+    /// `figures=a,b,…` per beat; `None` entries (`*` / empty) keep the beat's figure.
+    pub figures: Option<Vec<Option<String>>>,
     pub sound: Option<String>,
     /// Percent 0..100.
     pub click_volume: Option<u8>,
     /// Percent 0..100.
     pub accent_volume: Option<u8>,
-    pub beat_accents: Option<Vec<bool>>,
+    /// Overall level, percent 0..100 (`master=` / `volume=`).
+    pub master_volume: Option<u8>,
+    /// `levels=` / `accents=` per beat; `None` entries (`*`) keep the level.
+    pub levels: Option<Vec<Option<BeatLevel>>>,
+    // Countdown timer.
+    pub timer_enabled: Option<bool>,
+    pub timer_seconds: Option<u32>,
+    pub timer_bars: Option<u32>,
+    pub timer_mode: Option<TimerMode>,
+    pub timer_end: Option<TimerEnd>,
+    // Tempo ramp (`practice.ramp`; `trainer*` names kept from phase 1).
     pub trainer_enabled: Option<bool>,
     pub trainer_step: Option<u32>,
     pub trainer_bars: Option<u32>,
     pub trainer_target: Option<u32>,
+    pub ramp_direction: Option<RampDirection>,
+    /// `Some(None)` = start from the current tempo.
+    pub ramp_from: Option<Option<u32>>,
+    pub ramp_end: Option<AtTarget>,
+    // Gap click.
+    pub gap_enabled: Option<bool>,
+    pub gap_on: Option<u32>,
+    pub gap_off: Option<u32>,
+    pub gap_downbeat: Option<bool>,
+    // Random mute.
+    pub mute_enabled: Option<bool>,
+    pub mute_percent: Option<u32>,
+    pub mute_downbeat: Option<bool>,
+    // Rhythm trainer (flash cards).
+    pub rhythm_enabled: Option<bool>,
+    /// 1–4 = level deck, 0 = custom `rhythm_deck`.
+    pub rhythm_level: Option<u8>,
+    pub rhythm_deck: Option<Vec<String>>,
+    pub rhythm_every: Option<u32>,
+    pub rhythm_click: Option<RhythmClick>,
+    pub call_response: Option<bool>,
     /// Apply a saved preset (by id or case-insensitive name).
     pub preset: Option<String>,
     /// Save the resulting state as a preset with this name.
@@ -82,12 +142,22 @@ impl CommandHandler for MetronomeCmd {
         "metronome"
     }
     fn description(&self) -> &'static str {
-        "Керувати метрономом. Приклади: `start bpm=140 sig=6/8`, `stop`, `bpm=+5`, `vol=60`, `trainer=on`, `preset=\"Slow blues\"`."
+        "Керувати метрономом. Приклади: `start bpm=140 sig=6/8`, `sig=6/8 unit=note bpm=360`, \
+         `sig=7/8 grouping=2+2+3`, `figures=quarter,eighths,x-xx,rest`, `levels=x.m.`, `stop`, \
+         `bpm=+5`, `timer=5m timer_end=chime`, `ramp=up step=4 bars=2 target=120 ramp_from=80`, \
+         `gap=2/2`, `mute=30%`, `rhythm=on deck=2 rhythm_every=2`, `preset=\"Slow blues\"`. \
+         unit=beat рахує долю групи (♩. у 6/8), unit=note — ноту знаменника (♪). \
+         volume=/master= — загальна гучність метронома; vol=/click_vol= — баланс кліку й акценту."
     }
     fn usage(&self) -> &'static str {
-        "/metronome [start|stop|toggle|status] [bpm=N|+N|-N] [sig=N/D] [sub=1..4] [sound=click|wood|beep] \
-         [vol=0..100] [accent_vol=0..100] [accents=1000] [trainer=on|off] [trainer_step=N] \
-         [trainer_bars=N] [trainer_target=N] [preset=<name>] [save=<name>] [delete=<name>]"
+        "/metronome [start|stop|toggle|status] [bpm=N|+N|-N] [unit=beat|note] [sig=N/2|4|8|16] \
+         [grouping=2+2+3] [sub=1..4] [figure=<id|x-x>] [figures=<id|x-x>,…] [levels=x.m.] \
+         [sound=click|wood|beep] [master=0..100|volume=0..100] [vol=0..100] [accent_vol=0..100] \
+         [timer=off|on|5m|90s|1m30s|16bars] [timer_end=stop|chime] [timer_mode=time|bars] \
+         [ramp=up|down|on|off] [step=N] [bars=N] [target=N] [ramp_from=current|N] [ramp_end=keep|stop] \
+         [gap=2/2|on|off] [gap_downbeat=on|off] [mute=30%|on|off] [mute_downbeat=on|off] \
+         [rhythm=on|off] [deck=1..4|<id>,…] [rhythm_every=1|2|4|8] [rhythm_click=full|beats|downbeat] \
+         [call_response=on|off] [preset=<name>] [save=<name>] [delete=<name>]"
     }
     async fn handle(&self, ctx: Ctx, args: &str) -> Reply {
         let parsed = match parse_metronome_args(args) {
@@ -143,7 +213,7 @@ impl CommandHandler for MetronomeCmd {
         } else if remote.action.as_deref() == Some("status") {
             None
         } else {
-            Some(format_metronome_reply(&remote))
+            Some(format_metronome_reply(&remote, &next))
         };
         metronome_card(&next, playing, note.as_deref())
     }
@@ -183,6 +253,80 @@ fn parse_ranged_u32(key: &str, val: &str, min: u32, max: u32) -> Result<u32, Str
     Ok(n)
 }
 
+fn parse_switch(val: &str) -> Option<bool> {
+    match val {
+        "on" | "1" | "true" | "yes" => Some(true),
+        "off" | "0" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Switch words only — for keys whose value may also be a number
+/// (`timer=1` = one minute, `mute=0` = 0 %, `rhythm=1` = a figure).
+fn parse_word_switch(val: &str) -> Option<bool> {
+    match val {
+        "on" | "true" | "yes" => Some(true),
+        "off" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_on_off(key: &str, val: &str) -> Result<bool, String> {
+    parse_switch(val).ok_or_else(|| format!("{key} має бути on|off, отримано `{val}`"))
+}
+
+fn parse_choice<T>(key: &str, val: &str, parse: fn(&str) -> Option<T>, options: &str) -> Result<T, String> {
+    parse(val).ok_or_else(|| format!("{key} має бути {options}, отримано `{val}`"))
+}
+
+/// Session length for `timer=`: `16bars` / `16b` (bars), or a duration —
+/// `90s`, `3m`, `1m30s`, `1h`, `2:30`, bare number = minutes. Seconds clamp
+/// to 10 s – 120 min, bars to 1–999.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TimerLen {
+    Seconds(u32),
+    Bars(u32),
+}
+
+fn parse_timer_len(val: &str) -> Option<TimerLen> {
+    let clamp_s = |s: u64| (s.min(u32::MAX as u64) as u32).clamp(TIMER_SECONDS_MIN, TIMER_SECONDS_MAX);
+    for suffix in ["bars", "bar", "b"] {
+        if let Some(n) = val.strip_suffix(suffix) {
+            let n: u32 = n.parse().ok()?;
+            return Some(TimerLen::Bars(n.clamp(TIMER_BARS_MIN, TIMER_BARS_MAX)));
+        }
+    }
+    if let Ok(min) = val.parse::<u64>() {
+        return Some(TimerLen::Seconds(clamp_s(min.saturating_mul(60))));
+    }
+    if let Some((m, s)) = val.split_once(':') {
+        let m: u64 = m.parse().ok()?;
+        let s: u64 = s.parse().ok().filter(|s| *s < 60)?;
+        return Some(TimerLen::Seconds(clamp_s(m.saturating_mul(60) + s)));
+    }
+    let bytes = val.as_bytes();
+    let (mut i, mut total) = (0usize, 0u64);
+    while i < bytes.len() {
+        let start = i;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        let n: u64 = val[start..i].parse().ok()?;
+        let unit_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+            i += 1;
+        }
+        let mult = match &val[unit_start..i] {
+            "h" | "hr" | "hrs" | "hour" | "hours" => 3600,
+            "m" | "min" | "mins" => 60,
+            "s" | "sec" | "secs" => 1,
+            _ => return None,
+        };
+        total = total.saturating_add(n.saturating_mul(mult));
+    }
+    (!val.is_empty()).then(|| TimerLen::Seconds(clamp_s(total)))
+}
+
 fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
     let mut out = MetronomeArgs::default();
     for raw in tokenize_quoted(args) {
@@ -206,15 +350,23 @@ fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
                             let n: i32 = rest
                                 .parse()
                                 .map_err(|_| format!("bpm має бути числом, отримано `{val}`"))?;
-                            out.bpm_delta = Some(n.clamp(0, 200));
+                            out.bpm_delta = Some(n.clamp(0, 400));
                         } else if val.starts_with('-') {
                             let n: i32 = val
                                 .parse()
                                 .map_err(|_| format!("bpm має бути числом, отримано `{val}`"))?;
-                            out.bpm_delta = Some(n.clamp(-200, 0));
+                            out.bpm_delta = Some(n.clamp(-400, 0));
                         } else {
-                            out.bpm = Some(parse_ranged_u32("bpm", val, 40, 240)?);
+                            // Range depends on meter + unit; clamped on resolve.
+                            out.bpm = Some(parse_ranged_u32("bpm", val, 40, 960)?);
                         }
+                    }
+                    "unit" | "bpm_unit" => {
+                        out.unit = Some(match val {
+                            "beat" | "group" | "dotted" => BpmUnit::Group,
+                            "note" | "denominator" => BpmUnit::Denominator,
+                            other => return Err(format!("unit має бути beat|note, отримано `{other}`")),
+                        });
                     }
                     "sig" | "time" => {
                         let (num, den) = val
@@ -229,8 +381,8 @@ fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
                         if !(1..=16).contains(&n) {
                             return Err(format!("numerator поза 1–16: {n}"));
                         }
-                        if !matches!(d, 2 | 4 | 8) {
-                            return Err(format!("denominator має бути 2/4/8, отримано {d}"));
+                        if !is_valid_denominator(d) {
+                            return Err(format!("denominator має бути 2/4/8/16, отримано {d}"));
                         }
                         out.numerator = Some(n);
                         out.denominator = Some(d);
@@ -242,6 +394,34 @@ fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
                         }
                         out.subdivision = Some(n);
                     }
+                    "grouping" | "group" => {
+                        out.grouping = Some(parse_grouping(val).ok_or_else(|| {
+                            format!("grouping очікує частини 1–4 через +, напр. 2+2+3, отримано `{val}`")
+                        })?);
+                    }
+                    "figure" => {
+                        out.figure = Some(parse_figure(val).ok_or_else(|| bad_figure(val))?);
+                    }
+                    // `rhythm=` is both the flash-card switch and the
+                    // phase-1 alias of `figures=`: a switch word toggles the
+                    // trainer, anything else is a figure list. (`1`/`0` stay
+                    // figures — `1` is a one-step pattern.)
+                    "rhythm" if parse_word_switch(val).is_some() => {
+                        out.rhythm_enabled = parse_word_switch(val);
+                    }
+                    "figures" | "rhythm" => {
+                        let list: Vec<Option<String>> = val
+                            .split(',')
+                            .map(|f| match f.trim() {
+                                "" | "*" => Ok(None),
+                                f => parse_figure(f).map(Some).ok_or_else(|| bad_figure(f)),
+                            })
+                            .collect::<Result<_, _>>()?;
+                        if list.is_empty() || list.len() > 16 {
+                            return Err("figures: від 1 до 16 долей".into());
+                        }
+                        out.figures = Some(list);
+                    }
                     "sound" => {
                         if !matches!(val, "click" | "wood" | "beep") {
                             return Err(format!(
@@ -250,46 +430,163 @@ fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
                         }
                         out.sound = Some(val.to_string());
                     }
-                    "vol" | "volume" | "click_vol" | "click_volume" => {
+                    // `vol=` stays the click level (click-vs-accent balance);
+                    // `volume=` / `master=` is the overall metronome level.
+                    "vol" | "click_vol" | "click_volume" => {
                         out.click_volume = Some(parse_percent("vol", val)?);
+                    }
+                    "master" | "volume" | "master_vol" | "master_volume" => {
+                        out.master_volume = Some(parse_percent("master", val)?);
                     }
                     "accent_vol" | "accentvol" | "accent_volume" => {
                         out.accent_volume = Some(parse_percent("accent_vol", val)?);
                     }
-                    "accents" => {
-                        let pattern: Result<Vec<bool>, String> = val
+                    "accents" | "levels" => {
+                        let pattern: Vec<Option<BeatLevel>> = val
                             .chars()
                             .filter(|c| !matches!(c, ',' | ' '))
-                            .map(|c| match c {
-                                '1' | 'x' | '>' => Ok(true),
-                                '0' | '.' | '-' => Ok(false),
-                                other => Err(format!(
-                                    "accents: незрозумілий символ `{other}` (1/x = акцент, 0/. = ні)"
-                                )),
+                            .map(|c| {
+                                BeatLevel::parse_char(c).map_err(|other| {
+                                    format!(
+                                        "{key}: незрозумілий символ `{other}` (x/1 = акцент, ./0 = звичайна, m = тиша, * = без змін)"
+                                    )
+                                })
                             })
-                            .collect();
-                        let pattern = pattern?;
+                            .collect::<Result<_, _>>()?;
                         if pattern.is_empty() || pattern.len() > 16 {
-                            return Err("accents: від 1 до 16 долей".into());
+                            return Err(format!("{key}: від 1 до 16 долей"));
                         }
-                        out.beat_accents = Some(pattern);
+                        out.levels = Some(pattern);
                     }
+                    // ---- timer
+                    "timer" => match parse_word_switch(val) {
+                        Some(on) => out.timer_enabled = Some(on),
+                        None => {
+                            let len = parse_timer_len(val).ok_or_else(|| {
+                                format!("timer очікує on|off, тривалість (5m, 90s, 1m30s) або такти (16bars), отримано `{val}`")
+                            })?;
+                            match len {
+                                TimerLen::Seconds(s) => {
+                                    out.timer_seconds = Some(s);
+                                    out.timer_mode = Some(TimerMode::Time);
+                                }
+                                TimerLen::Bars(b) => {
+                                    out.timer_bars = Some(b);
+                                    out.timer_mode = Some(TimerMode::Bars);
+                                }
+                            }
+                            out.timer_enabled = Some(true);
+                        }
+                    },
+                    "timer_end" | "timer_on_end" => {
+                        out.timer_end = Some(parse_choice(key, val, TimerEnd::parse, "stop|chime")?);
+                    }
+                    "timer_mode" => {
+                        out.timer_mode = Some(parse_choice(key, val, TimerMode::parse, "time|bars")?);
+                    }
+                    // ---- tempo ramp
                     "trainer" => {
-                        out.trainer_enabled = Some(match val {
-                            "on" | "1" | "true" | "yes" => true,
-                            "off" | "0" | "false" | "no" => false,
-                            other => return Err(format!("trainer має бути on|off, отримано `{other}`")),
+                        out.trainer_enabled = Some(parse_switch(val).ok_or_else(|| {
+                            format!("trainer має бути on|off, отримано `{val}`")
+                        })?);
+                    }
+                    "ramp" => match RampDirection::parse(val) {
+                        Some(dir) => {
+                            out.ramp_direction = Some(dir);
+                            out.trainer_enabled = Some(true);
+                        }
+                        None => {
+                            out.trainer_enabled = Some(parse_switch(val).ok_or_else(|| {
+                                format!("ramp має бути up|down|on|off, отримано `{val}`")
+                            })?);
+                        }
+                    },
+                    "ramp_dir" | "ramp_direction" => {
+                        out.ramp_direction = Some(parse_choice(key, val, RampDirection::parse, "up|down")?);
+                    }
+                    "trainer_step" | "step" | "ramp_step" => {
+                        out.trainer_step = Some(parse_ranged_u32("trainer_step", val, 1, RAMP_STEP_MAX)?);
+                    }
+                    "trainer_bars" | "bars" | "ramp_bars" => {
+                        out.trainer_bars = Some(parse_ranged_u32("trainer_bars", val, 1, RAMP_BARS_MAX)?);
+                    }
+                    "trainer_target" | "target" | "ramp_target" => {
+                        out.trainer_target =
+                            Some(parse_ranged_u32("trainer_target", val, RAMP_BPM_MIN, RAMP_BPM_MAX)?);
+                    }
+                    "ramp_from" | "ramp_start" => {
+                        out.ramp_from = Some(match val {
+                            "current" | "now" | "off" => None,
+                            v => Some(parse_ranged_u32("ramp_from", v, RAMP_BPM_MIN, RAMP_BPM_MAX)?),
                         });
                     }
-                    "trainer_step" | "step" => {
-                        out.trainer_step = Some(parse_ranged_u32("trainer_step", val, 1, 50)?);
+                    "ramp_end" | "ramp_at_target" => {
+                        out.ramp_end = Some(parse_choice(key, val, AtTarget::parse, "keep|stop")?);
                     }
-                    "trainer_bars" | "bars" => {
-                        out.trainer_bars = Some(parse_ranged_u32("trainer_bars", val, 1, 64)?);
+                    // ---- gap click
+                    "gap" => match parse_switch(val) {
+                        Some(on) => out.gap_enabled = Some(on),
+                        None => {
+                            let (on, off) = val.split_once('/').ok_or_else(|| {
+                                format!("gap очікує on|off або N/M тактів (напр. 2/2), отримано `{val}`")
+                            })?;
+                            if on != "*" {
+                                out.gap_on = Some(parse_ranged_u32("gap", on, 1, GAP_BARS_MAX)?);
+                            }
+                            if off != "*" {
+                                out.gap_off = Some(parse_ranged_u32("gap", off, 1, GAP_BARS_MAX)?);
+                            }
+                            out.gap_enabled = Some(true);
+                        }
+                    },
+                    "gap_downbeat" => out.gap_downbeat = Some(parse_on_off(key, val)?),
+                    // ---- random mute
+                    "mute" => match parse_word_switch(val) {
+                        Some(on) => out.mute_enabled = Some(on),
+                        None => {
+                            out.mute_percent = Some(parse_percent("mute", val)? as u32);
+                            out.mute_enabled = Some(true);
+                        }
+                    },
+                    "mute_downbeat" => out.mute_downbeat = Some(parse_on_off(key, val)?),
+                    // ---- rhythm trainer
+                    "deck" => match val.parse::<u8>() {
+                        Ok(level) => {
+                            if !(1..=DECK_LEVELS.len() as u8).contains(&level) {
+                                return Err(format!("deck: рівень 1–{}, отримано {level}", DECK_LEVELS.len()));
+                            }
+                            out.rhythm_level = Some(level);
+                        }
+                        Err(_) => {
+                            let mut deck: Vec<String> = Vec::new();
+                            for f in val.split(',').map(str::trim).filter(|f| !f.is_empty()) {
+                                let id = parse_figure(f)
+                                    .filter(|id| is_figure_id(id))
+                                    .ok_or_else(|| bad_deck_figure(f))?;
+                                if !deck.contains(&id) {
+                                    deck.push(id);
+                                }
+                            }
+                            if deck.is_empty() {
+                                return Err("deck: рівень 1–4 або список фігур через кому".into());
+                            }
+                            out.rhythm_deck = Some(deck);
+                            out.rhythm_level = Some(0);
+                        }
+                    },
+                    "rhythm_every" | "cards_every" => {
+                        let n = parse_ranged_u32(key, val, 1, 8)?;
+                        if !RHYTHM_EVERY.contains(&n) {
+                            return Err(format!("{key} має бути 1, 2, 4 або 8, отримано {n}"));
+                        }
+                        out.rhythm_every = Some(n);
                     }
-                    "trainer_target" | "target" => {
-                        out.trainer_target = Some(parse_ranged_u32("trainer_target", val, 40, 240)?);
+                    "rhythm_click" | "cards_click" => {
+                        out.rhythm_click =
+                            Some(parse_choice(key, val, RhythmClick::parse, "full|beats|downbeat")?);
                     }
+                    "call_response" | "call" => out.call_response = Some(parse_on_off(key, val)?),
+                    // ---- presets
                     "preset" | "load" => out.preset = Some(non_empty("preset", val_raw)?),
                     "save" | "save_preset" => out.save_preset = Some(non_empty("save", val_raw)?),
                     "delete" | "delete_preset" => {
@@ -301,6 +598,20 @@ fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
         }
     }
     Ok(out)
+}
+
+fn bad_figure(v: &str) -> String {
+    format!(
+        "невідома фігура `{v}` — id (quarter, eighths, triplet, triplet-rest-2, sixteenths, …) \
+         або візерунок з x та - на 1/2/3/4/6 кроків (напр. x-xx)"
+    )
+}
+
+fn bad_deck_figure(v: &str) -> String {
+    format!(
+        "deck: невідома фігура `{v}` — лише id з бібліотеки (quarter, eighths, rest, triplet, \
+         sixteenths, dotted-eighth-sixteenth, …)"
+    )
 }
 
 fn non_empty(key: &str, v: &str) -> Result<String, String> {
@@ -320,8 +631,10 @@ fn find_metronome_preset<'a>(presets: &'a [MetronomePreset], key: &str) -> Optio
 
 /// Resolve parsed args against the persisted state. Returns the payload to
 /// emit (only changed fields) and the full next state to persist. Order:
-/// preset → explicit fields → save/delete, so `preset=x bpm=+5 save=y`
-/// does what it reads like.
+/// preset → unit / meter → BPM → bar → sound / session → save/delete, so
+/// `preset=x bpm=+5 save=y` does what it reads like. A unit or meter change
+/// without an explicit `bpm=` keeps the audible tempo (`rhythm::retempo`);
+/// an explicit `bpm=` is in the resulting unit, clamped per meter.
 fn resolve_metronome(
     args: &MetronomeArgs,
     cur: &MetronomeState,
@@ -332,49 +645,97 @@ fn resolve_metronome(
         action: args.action.clone(),
         ..Default::default()
     };
+    let mut bar_touched = false;
+    let mut tempo_touched = false;
+    let mut timer_touched = false;
+    let mut practice_touched = false;
 
     if let Some(key) = &args.preset {
         let p = find_metronome_preset(&cur.presets, key)
             .ok_or_else(|| format!("пресет `{key}` не знайдено"))?
             .clone();
         next.bpm = p.bpm;
-        next.numerator = p.numerator;
-        next.denominator = p.denominator;
-        next.subdivision = p.subdivision;
+        next.bpm_unit = p.bpm_unit;
+        next.set_bar(p.bar());
         next.sound = p.sound.clone();
-        next.beat_accents = p.beat_accents.clone();
-        remote.bpm = Some(p.bpm);
-        remote.numerator = Some(p.numerator);
-        remote.denominator = Some(p.denominator);
-        remote.subdivision = Some(p.subdivision);
         remote.sound = Some(p.sound);
-        remote.beat_accents = Some(p.beat_accents);
+        if let Some(t) = p.timer {
+            next.timer = t;
+            timer_touched = true;
+        }
+        if let Some(pr) = p.practice {
+            next.practice = pr;
+            practice_touched = true;
+        }
+        bar_touched = true;
+        tempo_touched = true;
     }
 
+    // Unit + meter first: the BPM number means something different after.
+    let before_den = next.denominator;
+    let before_grouping = next.grouping.clone();
+    let before_unit = next.bpm_unit;
+    if let Some(u) = args.unit {
+        next.bpm_unit = u;
+    }
+    // Bar: meter → grouping → apply-to-all figure → per-beat figures → levels,
+    // re-fitting cards the same way the tab does (`rhythm::Bar::with_meter`).
+    if let (Some(n), Some(d)) = (args.numerator, args.denominator) {
+        let bar = next.bar().with_meter(n, d, None)?;
+        next.set_bar(bar);
+        bar_touched = true;
+    }
+    if let Some(g) = &args.grouping {
+        let bar = next.bar().with_meter(next.numerator, next.denominator, Some(g))?;
+        next.set_bar(bar);
+        bar_touched = true;
+    }
+    let before = UnitBar {
+        denominator: before_den,
+        grouping: &before_grouping,
+        unit: before_unit,
+    };
     if let Some(bpm) = args.bpm {
-        next.bpm = bpm;
-        remote.bpm = Some(bpm);
+        next.bpm = clamp_bpm_for(next.unit_bar(), bpm as f64);
+        tempo_touched = true;
+    } else if before != next.unit_bar() {
+        next.bpm = retempo(before, next.unit_bar(), next.bpm);
+        tempo_touched = true;
     }
     if let Some(delta) = args.bpm_delta {
-        let bpm = (next.bpm as i32 + delta).clamp(40, 240) as u32;
-        next.bpm = bpm;
-        remote.bpm = Some(bpm);
+        next.bpm = clamp_bpm_for(next.unit_bar(), next.bpm as f64 + delta as f64);
+        tempo_touched = true;
     }
-    if let (Some(n), Some(d)) = (args.numerator, args.denominator) {
-        if n != next.numerator {
-            // Same reshape rule as the tab: keep the prefix, pad with downbeat.
-            next.beat_accents = (0..n as usize)
-                .map(|i| next.beat_accents.get(i).copied().unwrap_or(i == 0))
-                .collect();
+
+    let apply_all = args
+        .subdivision
+        .map(|s| SUBDIVISION_FIGURES[(s.clamp(1, 4) - 1) as usize].to_string())
+        .into_iter()
+        .chain(args.figure.clone())
+        .last();
+    if let Some(fig) = apply_all {
+        for b in &mut next.beats {
+            b.figure = fig.clone();
         }
-        next.numerator = n;
-        next.denominator = d;
-        remote.numerator = Some(n);
-        remote.denominator = Some(d);
+        bar_touched = true;
     }
-    if let Some(s) = args.subdivision {
-        next.subdivision = s;
-        remote.subdivision = Some(s);
+    if let Some(figs) = &args.figures {
+        check_beat_count("figures", figs.len(), &next)?;
+        for (b, f) in next.beats.iter_mut().zip(figs) {
+            if let Some(f) = f {
+                b.figure = f.clone();
+            }
+        }
+        bar_touched = true;
+    }
+    if let Some(levels) = &args.levels {
+        check_beat_count("accents", levels.len(), &next)?;
+        for (b, l) in next.beats.iter_mut().zip(levels) {
+            if let Some(l) = l {
+                b.level = *l;
+            }
+        }
+        bar_touched = true;
     }
     if let Some(s) = &args.sound {
         next.sound = s.clone();
@@ -388,37 +749,53 @@ fn resolve_metronome(
         next.accent_volume = v as f32 / 100.0;
         remote.accent_volume = Some(next.accent_volume);
     }
-    if let Some(acc) = &args.beat_accents {
-        if acc.len() != next.numerator as usize {
-            return Err(format!(
-                "accents має {} долей, а розмір {}/{} — потрібно {}",
-                acc.len(),
-                next.numerator,
-                next.denominator,
-                next.numerator
-            ));
-        }
-        next.beat_accents = acc.clone();
-        remote.beat_accents = Some(acc.clone());
+    if let Some(v) = args.master_volume {
+        next.master_volume = v as f32 / 100.0;
+        remote.master_volume = Some(next.master_volume);
     }
-    let trainer_touched = args.trainer_enabled.is_some()
-        || args.trainer_step.is_some()
-        || args.trainer_bars.is_some()
-        || args.trainer_target.is_some();
-    if trainer_touched {
-        if let Some(v) = args.trainer_enabled {
-            next.trainer.enabled = v;
+
+    // Session: every field is a merge onto the stored config.
+    fn set<T: Copy>(slot: &mut T, v: Option<T>, touched: &mut bool) {
+        if let Some(v) = v {
+            *slot = v;
+            *touched = true;
         }
-        if let Some(v) = args.trainer_step {
-            next.trainer.step_bpm = v;
-        }
-        if let Some(v) = args.trainer_bars {
-            next.trainer.every_bars = v;
-        }
-        if let Some(v) = args.trainer_target {
-            next.trainer.target_bpm = v;
-        }
-        remote.trainer = Some(next.trainer.clone());
+    }
+    let t = &mut next.timer;
+    set(&mut t.enabled, args.timer_enabled, &mut timer_touched);
+    set(&mut t.seconds, args.timer_seconds, &mut timer_touched);
+    set(&mut t.bars, args.timer_bars, &mut timer_touched);
+    set(&mut t.mode, args.timer_mode, &mut timer_touched);
+    set(&mut t.on_end, args.timer_end, &mut timer_touched);
+
+    let r = &mut next.practice.ramp;
+    set(&mut r.enabled, args.trainer_enabled, &mut practice_touched);
+    set(&mut r.step_bpm, args.trainer_step, &mut practice_touched);
+    set(&mut r.every_bars, args.trainer_bars, &mut practice_touched);
+    set(&mut r.target_bpm, args.trainer_target, &mut practice_touched);
+    set(&mut r.direction, args.ramp_direction, &mut practice_touched);
+    set(&mut r.start_bpm, args.ramp_from, &mut practice_touched);
+    set(&mut r.at_target, args.ramp_end, &mut practice_touched);
+    let g = &mut next.practice.gap;
+    set(&mut g.enabled, args.gap_enabled, &mut practice_touched);
+    set(&mut g.on_bars, args.gap_on, &mut practice_touched);
+    set(&mut g.off_bars, args.gap_off, &mut practice_touched);
+    set(&mut g.keep_downbeat, args.gap_downbeat, &mut practice_touched);
+    let m = &mut next.practice.random_mute;
+    set(&mut m.enabled, args.mute_enabled, &mut practice_touched);
+    set(&mut m.percent, args.mute_percent, &mut practice_touched);
+    set(&mut m.allow_downbeat, args.mute_downbeat, &mut practice_touched);
+
+    let mut rhythm_touched = false;
+    let rt = &mut next.rhythm;
+    set(&mut rt.enabled, args.rhythm_enabled, &mut rhythm_touched);
+    set(&mut rt.level, args.rhythm_level, &mut rhythm_touched);
+    set(&mut rt.every_bars, args.rhythm_every, &mut rhythm_touched);
+    set(&mut rt.click, args.rhythm_click, &mut rhythm_touched);
+    set(&mut rt.call_response, args.call_response, &mut rhythm_touched);
+    if let Some(deck) = &args.rhythm_deck {
+        rt.deck = deck.clone();
+        rhythm_touched = true;
     }
 
     let mut presets_changed = false;
@@ -430,15 +807,20 @@ fn resolve_metronome(
         presets_changed = true;
     }
     if let Some(name) = &args.save_preset {
+        // Like the tab: timer / practice ride along only when switched on.
         let snapshot = |id: String| MetronomePreset {
             id,
             name: name.clone(),
             bpm: next.bpm,
+            bpm_unit: next.bpm_unit,
             numerator: next.numerator,
             denominator: next.denominator,
-            subdivision: next.subdivision,
+            grouping: next.grouping.clone(),
+            beats: next.beats.clone(),
             sound: next.sound.clone(),
-            beat_accents: next.beat_accents.clone(),
+            timer: next.timer.enabled.then(|| next.timer.clone()),
+            practice: next.practice.any_enabled().then(|| next.practice.clone()),
+            ..Default::default()
         };
         // Re-using a name overwrites that preset in place (keeps its id).
         let existing = next
@@ -458,14 +840,168 @@ fn resolve_metronome(
         }
         presets_changed = true;
     }
+    next.normalize();
     if presets_changed {
         remote.presets = Some(next.presets.clone());
     }
-    next.normalize();
+    if tempo_touched || bar_touched {
+        remote.bpm = Some(next.bpm);
+        remote.bpm_unit = Some(next.bpm_unit);
+    }
+    if bar_touched {
+        remote.numerator = Some(next.numerator);
+        remote.denominator = Some(next.denominator);
+        remote.grouping = Some(next.grouping.clone());
+        remote.beats = Some(next.beats.clone());
+    }
+    if timer_touched {
+        remote.timer = Some(next.timer.clone());
+    }
+    if practice_touched {
+        remote.practice = Some(next.practice.clone());
+    }
+    if rhythm_touched {
+        remote.rhythm = Some(next.rhythm.clone());
+    }
     Ok((remote, next))
 }
 
-fn format_metronome_reply(r: &MetronomeRemote) -> String {
+/// Per-beat lists must cover every card of the resulting bar (one per group
+/// in x/8 and x/16 meters).
+fn check_beat_count(key: &str, len: usize, st: &MetronomeState) -> Result<(), String> {
+    let want = st.beats.len();
+    if len == want {
+        return Ok(());
+    }
+    let grouping = if st.grouping.iter().any(|&g| g != 1) {
+        format!(" ({})", format_grouping(&st.grouping))
+    } else {
+        String::new()
+    };
+    Err(format!(
+        "{key} має {len} долей, а розмір {}/{}{grouping} має {want} — потрібно {want}",
+        st.numerator, st.denominator
+    ))
+}
+
+// -------------------- text --------------------
+
+/// `100 BPM` for plain x/4; otherwise the counted note: `♩. = 120` (6/8
+/// counting groups), `♪ = 360`, `𝅘𝅥𝅯 = 600`.
+fn tempo_label(st: &MetronomeState) -> String {
+    let ub = st.unit_bar();
+    if st.denominator == 4 && notes_per_beat(ub) == 1 {
+        format!("{} BPM", st.bpm)
+    } else {
+        format!("{} = {}", tempo_unit_glyph(ub), st.bpm)
+    }
+}
+
+/// Ukrainian plural for "bar": 1 такт, 2 такти, 5 тактів.
+fn bars_word(n: u32) -> &'static str {
+    match (n % 10, n % 100) {
+        (1, r) if r != 11 => "такт",
+        (2..=4, r) if !(12..=14).contains(&r) => "такти",
+        _ => "тактів",
+    }
+}
+
+/// `3:42` / `1:05:00`.
+fn format_clock(sec: u32) -> String {
+    let (h, m, s) = (sec / 3600, (sec % 3600) / 60, sec % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+fn timer_label(t: &TimerConfig) -> String {
+    let len = match t.mode {
+        TimerMode::Time => format_clock(t.seconds),
+        TimerMode::Bars => format!("{} {}", t.bars, bars_word(t.bars)),
+    };
+    let end = match t.on_end {
+        TimerEnd::Stop => "стоп",
+        TimerEnd::Chime => "сигнал",
+    };
+    format!("таймер {len}, {end}")
+}
+
+/// `темп ↗ +4 / 4 такти → 160 (з 80, стоп)`.
+fn ramp_label(r: &RampConfig) -> String {
+    let (arrow, sign) = match r.direction {
+        RampDirection::Up => ("↗", '+'),
+        RampDirection::Down => ("↘", '−'),
+    };
+    let mut extra: Vec<String> = Vec::new();
+    if let Some(from) = r.start_bpm {
+        extra.push(format!("з {from}"));
+    }
+    if r.at_target == AtTarget::Stop {
+        extra.push("стоп".into());
+    }
+    let extra = if extra.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", extra.join(", "))
+    };
+    format!(
+        "темп {arrow} {sign}{} / {} {} → {}{extra}",
+        r.step_bpm,
+        r.every_bars,
+        bars_word(r.every_bars),
+        r.target_bpm
+    )
+}
+
+/// Enabled practice tools, one label each.
+fn practice_labels(p: &PracticeConfig) -> Vec<String> {
+    let mut out = Vec::new();
+    if p.ramp.enabled {
+        out.push(ramp_label(&p.ramp));
+    }
+    if p.gap.enabled {
+        let keep = if p.gap.keep_downbeat { " (+1-ша доля)" } else { "" };
+        out.push(format!("пауза {}/{}{keep}", p.gap.on_bars, p.gap.off_bars));
+    }
+    if p.random_mute.enabled {
+        let down = if p.random_mute.allow_downbeat { " (з 1-ю долею)" } else { "" };
+        out.push(format!("тиша {}%{down}", p.random_mute.percent));
+    }
+    out
+}
+
+/// `картки L2 кожні 2 такти · клік beats · заклик/відповідь`.
+fn rhythm_label(r: &RhythmTrainerConfig) -> String {
+    let deck = if r.level >= 1 {
+        format!("L{}", r.level)
+    } else {
+        format!("свої ({})", r.deck.len())
+    };
+    let mut s = format!("картки {deck} кожні {} {}", r.every_bars, bars_word(r.every_bars));
+    if r.click != RhythmClick::Full {
+        s.push_str(&format!(" · клік {}", r.click.as_str()));
+    }
+    if r.call_response {
+        s.push_str(" · заклик/відповідь");
+    }
+    s
+}
+
+fn master_percent(v: f32) -> u32 {
+    (v.clamp(0.0, 1.0) * 100.0).round() as u32
+}
+
+/// `гучність 80%` / `гучність 0% (без звуку)`.
+fn master_label(v: f32) -> String {
+    match master_percent(v) {
+        0 => "гучність 0% (без звуку)".into(),
+        p => format!("гучність {p}%"),
+    }
+}
+
+fn format_metronome_reply(r: &MetronomeRemote, st: &MetronomeState) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(a) = &r.action {
         parts.push(match a.as_str() {
@@ -476,29 +1012,49 @@ fn format_metronome_reply(r: &MetronomeRemote) -> String {
             other => other.into(),
         });
     }
-    if let Some(bpm) = r.bpm {
-        parts.push(format!("{bpm} BPM"));
+    if r.bpm.is_some() {
+        parts.push(tempo_label(st));
     }
     if let (Some(n), Some(d)) = (r.numerator, r.denominator) {
-        parts.push(format!("{n}/{d}"));
+        match &r.grouping {
+            Some(g) if g.len() > 1 && g.iter().any(|&v| v != 1) => {
+                parts.push(format!("{n}/{d} ({})", format_grouping(g)))
+            }
+            _ => parts.push(format!("{n}/{d}")),
+        }
     }
-    if let Some(sub) = r.subdivision {
-        parts.push(format!("sub={sub}"));
+    if let Some(beats) = &r.beats {
+        parts.push(format!("ритм: {}", describe_beats(beats)));
     }
     if let Some(sound) = &r.sound {
         parts.push(format!("звук={sound}"));
     }
+    if let Some(v) = r.master_volume {
+        parts.push(master_label(v));
+    }
     if let Some(v) = r.click_volume {
-        parts.push(format!("гучність {}%", (v * 100.0).round() as u32));
+        parts.push(format!("клік {}%", (v * 100.0).round() as u32));
     }
     if let Some(v) = r.accent_volume {
         parts.push(format!("акцент {}%", (v * 100.0).round() as u32));
     }
-    if r.beat_accents.is_some() {
-        parts.push("акценти".into());
+    if let Some(t) = &r.timer {
+        parts.push(if t.enabled { timer_label(t) } else { "таймер off".into() });
     }
-    if let Some(t) = &r.trainer {
-        parts.push(format!("тренер {}", if t.enabled { "on" } else { "off" }));
+    if let Some(p) = &r.practice {
+        let labels = practice_labels(p);
+        parts.push(if labels.is_empty() {
+            "практика off".into()
+        } else {
+            labels.join(", ")
+        });
+    }
+    if let Some(rt) = &r.rhythm {
+        parts.push(if rt.enabled {
+            rhythm_label(rt)
+        } else {
+            format!("{} — вимкнено (rhythm=on, щоб увімкнути)", rhythm_label(rt))
+        });
     }
     if r.presets.is_some() {
         parts.push("пресети оновлено".into());
@@ -519,33 +1075,71 @@ fn subdivision_glyph(sub: u8) -> &'static str {
     }
 }
 
+/// `sub=1..4` the whole bar currently matches, if any.
+fn common_subdivision(st: &MetronomeState) -> Option<u8> {
+    let fig = common_figure(&st.beats)?;
+    SUBDIVISION_FIGURES
+        .iter()
+        .position(|f| *f == fig)
+        .map(|i| i as u8 + 1)
+}
+
+/// `x eighths · . x-xx · m rest` — level char + figure per beat card.
+fn describe_beats(beats: &[Beat]) -> String {
+    if let Some(fig) = common_figure(beats) {
+        let levels: String = beats.iter().map(|b| b.level.as_char()).collect();
+        return format!("{fig} ×{} [{levels}]", beats.len());
+    }
+    beats
+        .iter()
+        .map(|b| format!("{} {}", b.level.as_char(), b.figure))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 /// Live card text: state line first so taps visibly change it.
 fn format_metronome_card(st: &MetronomeState, playing: Option<bool>) -> String {
     let icon = if playing == Some(true) { "▶️" } else { "⏹" };
+    let sig = if st.grouping.iter().any(|&g| g != 1) && st.grouping.len() > 1 {
+        format!("{}/{} ({})", st.numerator, st.denominator, format_grouping(&st.grouping))
+    } else {
+        format!("{}/{}", st.numerator, st.denominator)
+    };
+    let rhythm = common_subdivision(st).map(subdivision_glyph).unwrap_or("mix");
     let mut lines = vec![format!(
-        "{icon} {} BPM · {}/{} · {} · {}",
-        st.bpm,
-        st.numerator,
-        st.denominator,
-        subdivision_glyph(st.subdivision),
+        "{icon} {} · {sig} · {rhythm} · {}",
+        tempo_label(st),
         st.sound
     )];
     lines.push(format!(
-        "🔊 клік {}% · акцент {}%",
+        "🔊 {} · клік {}% · акцент {}%",
+        master_label(st.master_volume),
         (st.click_volume * 100.0).round() as u32,
         (st.accent_volume * 100.0).round() as u32
     ));
     let accents: String = st
-        .beat_accents
+        .beats
         .iter()
-        .map(|a| if *a { '●' } else { '○' })
+        .map(|b| match b.level {
+            BeatLevel::Accent => '●',
+            BeatLevel::Normal => '○',
+            BeatLevel::Mute => '·',
+        })
         .collect();
     lines.push(format!("🥁 {accents}"));
-    if st.trainer.enabled {
-        lines.push(format!(
-            "🎯 тренер: +{} BPM кожні {} такт. → {}",
-            st.trainer.step_bpm, st.trainer.every_bars, st.trainer.target_bpm
-        ));
+    if common_figure(&st.beats).is_none() {
+        let figs: Vec<&str> = st.beats.iter().map(|b| b.figure.as_str()).collect();
+        lines.push(format!("🎵 {}", figs.join(" · ")));
+    }
+    if st.timer.enabled {
+        lines.push(format!("⏱ {}", timer_label(&st.timer)));
+    }
+    let practice = practice_labels(&st.practice);
+    if !practice.is_empty() {
+        lines.push(format!("🎯 {}", practice.join(" · ")));
+    }
+    if st.rhythm.enabled {
+        lines.push(format!("🃏 {}", rhythm_label(&st.rhythm)));
     }
     if !st.presets.is_empty() {
         let names: Vec<&str> = st.presets.iter().map(|p| p.name.as_str()).collect();
@@ -559,6 +1153,13 @@ fn format_metronome_card(st: &MetronomeState, playing: Option<bool>) -> String {
 
 fn metronome_keyboard(st: &MetronomeState, playing: Option<bool>) -> InlineKeyboard {
     let b = |text: &str, args: &str| InlineButton::new(text, format!("refresh:metronome:{args}"));
+    let switch = |label: &str, on: bool, key: &str| {
+        if on {
+            b(&format!("{label}: on"), &format!("{key}=off"))
+        } else {
+            b(&format!("{label}: off"), &format!("{key}=on"))
+        }
+    };
     let transport = if playing == Some(true) {
         b("⏹ Стоп", "stop")
     } else {
@@ -572,7 +1173,7 @@ fn metronome_keyboard(st: &MetronomeState, playing: Option<bool>) -> InlineKeybo
             b("+1", "bpm=+1"),
             b("+5", "bpm=+5"),
         ],
-        [(2u8, 4u8), (3, 4), (4, 4), (6, 8)]
+        [(2u8, 4u8), (3, 4), (4, 4), (6, 8), (7, 8)]
             .iter()
             .map(|&(n, d)| {
                 let label = if st.numerator == n && st.denominator == d {
@@ -586,7 +1187,7 @@ fn metronome_keyboard(st: &MetronomeState, playing: Option<bool>) -> InlineKeybo
         (1u8..=4)
             .map(|s| {
                 let glyph = subdivision_glyph(s);
-                let label = if st.subdivision == s {
+                let label = if common_subdivision(st) == Some(s) {
                     format!("• {glyph}")
                 } else {
                     glyph.to_string()
@@ -594,11 +1195,19 @@ fn metronome_keyboard(st: &MetronomeState, playing: Option<bool>) -> InlineKeybo
                 b(&label, &format!("sub={s}"))
             })
             .collect(),
-        vec![if st.trainer.enabled {
-            b("🎯 Тренер: on", "trainer=off")
-        } else {
-            b("🎯 Тренер: off", "trainer=on")
-        }],
+        {
+            let m = master_percent(st.master_volume);
+            vec![
+                b("🔉 −10%", &format!("master={}", m.saturating_sub(10))),
+                b(&format!("🔊 {m}%"), ""),
+                b("🔊 +10%", &format!("master={}", (m + 10).min(100))),
+            ]
+        },
+        vec![
+            switch("🎯 Темп", st.practice.ramp.enabled, "ramp"),
+            switch("⏱", st.timer.enabled, "timer"),
+            switch("🃏", st.rhythm.enabled, "rhythm"),
+        ],
     ];
     // Presets by id — names may be long or contain spaces; ids are short.
     let presets: Vec<InlineButton> = st
@@ -634,9 +1243,158 @@ fn metronome_card(st: &MetronomeState, playing: Option<bool>, note: Option<&str>
 
 pub struct MetronomeControl;
 
+/// A figure id / pattern as one slash token (no spaces, commas or quotes).
+fn slash_token(key: &str, v: &str) -> Result<String, String> {
+    let t = v.trim();
+    if t.is_empty() || t.contains(|c: char| c.is_whitespace() || c == ',' || c == '"' || c == '=') {
+        return Err(format!("{key} must be a figure id or an x/- pattern (got `{v}`)"));
+    }
+    Ok(t.to_string())
+}
+
+/// An enum-ish string value as one slash token (validated by the parser).
+fn word(key: &str, v: &Value) -> Result<Option<String>, String> {
+    match v.as_str() {
+        None => Ok(None),
+        Some(s) if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') => {
+            Ok(Some(s.to_ascii_lowercase()))
+        }
+        Some(s) => Err(format!("{key}: unexpected value `{s}`")),
+    }
+}
+
+fn on_off(b: bool) -> &'static str {
+    if b {
+        "on"
+    } else {
+        "off"
+    }
+}
+
 /// Quote a free-text slash value so names with spaces survive tokenizing.
 fn quote_slash_value(v: &str) -> String {
     format!("\"{}\"", v.replace('"', ""))
+}
+
+fn obj<'a>(args: &'a Value, key: &str) -> Option<&'a Map<String, Value>> {
+    args.get(key).and_then(|v| v.as_object())
+}
+
+fn get_u64(o: &Map<String, Value>, key: &str) -> Option<u64> {
+    o.get(key).and_then(|v| v.as_u64())
+}
+
+fn get_bool(o: &Map<String, Value>, key: &str) -> Option<bool> {
+    o.get(key).and_then(|v| v.as_bool())
+}
+
+/// `timer{enabled, mode, seconds, bars, on_end}` → slash tokens. Lengths
+/// first (they enable), then mode, then an explicit `enabled` wins.
+fn timer_slash(t: &Map<String, Value>, parts: &mut Vec<String>) -> Result<(), String> {
+    if let Some(s) = get_u64(t, "seconds") {
+        parts.push(format!("timer={s}s"));
+    }
+    if let Some(b) = get_u64(t, "bars") {
+        parts.push(format!("timer={b}bars"));
+    }
+    if let Some(m) = t.get("mode").map(|v| word("timer.mode", v)).transpose()?.flatten() {
+        parts.push(format!("timer_mode={m}"));
+    }
+    if let Some(en) = get_bool(t, "enabled") {
+        parts.push(format!("timer={}", on_off(en)));
+    }
+    if let Some(e) = t.get("on_end").map(|v| word("timer.on_end", v)).transpose()?.flatten() {
+        parts.push(format!("timer_end={e}"));
+    }
+    Ok(())
+}
+
+fn ramp_slash(r: &Map<String, Value>, parts: &mut Vec<String>) -> Result<(), String> {
+    if let Some(d) = r.get("direction").map(|v| word("ramp.direction", v)).transpose()?.flatten() {
+        parts.push(format!("ramp_dir={d}"));
+    }
+    if let Some(v) = get_u64(r, "step_bpm") {
+        parts.push(format!("ramp_step={v}"));
+    }
+    if let Some(v) = get_u64(r, "every_bars") {
+        parts.push(format!("ramp_bars={v}"));
+    }
+    if let Some(v) = get_u64(r, "target_bpm") {
+        parts.push(format!("ramp_target={v}"));
+    }
+    match r.get("start_bpm") {
+        Some(Value::Null) => parts.push("ramp_from=current".into()),
+        Some(v) => {
+            let n = v.as_u64().ok_or("ramp.start_bpm must be an integer or null")?;
+            parts.push(format!("ramp_from={n}"));
+        }
+        None => {}
+    }
+    if let Some(a) = r.get("at_target").map(|v| word("ramp.at_target", v)).transpose()?.flatten() {
+        parts.push(format!("ramp_end={a}"));
+    }
+    if let Some(en) = get_bool(r, "enabled") {
+        parts.push(format!("ramp={}", on_off(en)));
+    }
+    Ok(())
+}
+
+fn gap_slash(g: &Map<String, Value>, parts: &mut Vec<String>) {
+    let on = get_u64(g, "on_bars");
+    let off = get_u64(g, "off_bars");
+    if on.is_some() || off.is_some() {
+        let side = |v: Option<u64>| v.map(|n| n.to_string()).unwrap_or_else(|| "*".into());
+        parts.push(format!("gap={}/{}", side(on), side(off)));
+    }
+    if let Some(k) = get_bool(g, "keep_downbeat") {
+        parts.push(format!("gap_downbeat={}", on_off(k)));
+    }
+    if let Some(en) = get_bool(g, "enabled") {
+        parts.push(format!("gap={}", on_off(en)));
+    }
+}
+
+fn mute_slash(m: &Map<String, Value>, parts: &mut Vec<String>) {
+    if let Some(p) = get_u64(m, "percent") {
+        parts.push(format!("mute={}%", p.min(100)));
+    }
+    if let Some(a) = get_bool(m, "allow_downbeat") {
+        parts.push(format!("mute_downbeat={}", on_off(a)));
+    }
+    if let Some(en) = get_bool(m, "enabled") {
+        parts.push(format!("mute={}", on_off(en)));
+    }
+}
+
+fn rhythm_slash(r: &Map<String, Value>, parts: &mut Vec<String>) -> Result<(), String> {
+    if let Some(deck) = r.get("deck").and_then(|v| v.as_array()) {
+        let ids = deck
+            .iter()
+            .map(|f| f.as_str().ok_or("rhythm_trainer.deck must be figure ids").and_then(|s| {
+                slash_token("rhythm_trainer.deck", s).map_err(|_| "rhythm_trainer.deck must be figure ids")
+            }))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !ids.is_empty() {
+            parts.push(format!("deck={}", ids.join(",")));
+        }
+    }
+    // Level 0 = "use the custom deck" — implied by `deck=<list>` above.
+    if let Some(l) = get_u64(r, "level").filter(|l| *l >= 1) {
+        parts.push(format!("deck={l}"));
+    }
+    if let Some(e) = get_u64(r, "every_bars") {
+        parts.push(format!("rhythm_every={e}"));
+    }
+    if let Some(c) = r.get("click").map(|v| word("rhythm_trainer.click", v)).transpose()?.flatten() {
+        parts.push(format!("rhythm_click={c}"));
+    }
+    if let Some(cr) = get_bool(r, "call_response") {
+        parts.push(format!("call_response={}", on_off(cr)));
+    }
+    if let Some(en) = get_bool(r, "enabled") {
+        parts.push(format!("rhythm={}", on_off(en)));
+    }
+    Ok(())
 }
 
 /// Translate the typed `metronome_control` payload into `/metronome` slash
@@ -645,6 +1403,13 @@ fn metronome_slash_args(args: &Value) -> Result<String, String> {
     let mut parts: Vec<String> = Vec::new();
     if let Some(a) = args.get("action").and_then(|v| v.as_str()) {
         parts.push(a.to_string());
+    }
+    if let Some(u) = args.get("bpm_unit").and_then(|v| v.as_str()) {
+        parts.push(match u {
+            "group" | "beat" => "unit=beat".to_string(),
+            "denominator" | "note" => "unit=note".to_string(),
+            other => return Err(format!("bpm_unit must be group or denominator (got {other})")),
+        });
     }
     if let Some(bpm) = args.get("bpm").and_then(|v| v.as_u64()) {
         parts.push(format!("bpm={bpm}"));
@@ -658,8 +1423,8 @@ fn metronome_slash_args(args: &Value) -> Result<String, String> {
     let den = args.get("denominator").and_then(|v| v.as_u64());
     match (num, den) {
         (Some(n), Some(d)) => {
-            if !matches!(d, 2 | 4 | 8) {
-                return Err(format!("denominator must be 2, 4, or 8 (got {d})"));
+            if !matches!(d, 2 | 4 | 8 | 16) {
+                return Err(format!("denominator must be 2, 4, 8 or 16 (got {d})"));
             }
             parts.push(format!("sig={n}/{d}"));
         }
@@ -668,17 +1433,52 @@ fn metronome_slash_args(args: &Value) -> Result<String, String> {
         }
         _ => {}
     }
+    if let Some(g) = args.get("grouping").and_then(|v| v.as_array()) {
+        let g: Vec<String> = g.iter().filter_map(|v| v.as_u64()).map(|v| v.to_string()).collect();
+        if !g.is_empty() {
+            parts.push(format!("grouping={}", g.join("+")));
+        }
+    }
     if let Some(sub) = args.get("subdivision").and_then(|v| v.as_u64()) {
         parts.push(format!("sub={sub}"));
     }
+    if let Some(f) = args.get("figure").and_then(|v| v.as_str()) {
+        parts.push(format!("figure={}", slash_token("figure", f)?));
+    }
+    if let Some(beats) = args.get("beats").and_then(|v| v.as_array()) {
+        let mut figures = Vec::with_capacity(beats.len());
+        let mut levels = String::with_capacity(beats.len());
+        for b in beats {
+            figures.push(match b.get("figure").and_then(|v| v.as_str()) {
+                Some(f) => slash_token("figure", f)?,
+                None => "*".to_string(),
+            });
+            levels.push(match b.get("level").and_then(|v| v.as_str()) {
+                Some("accent") => 'x',
+                Some("normal") => '.',
+                Some("mute") => 'm',
+                Some(other) => return Err(format!("beat level must be accent, normal or mute (got {other})")),
+                None => '*',
+            });
+        }
+        if figures.iter().any(|f| f != "*") {
+            parts.push(format!("figures={}", figures.join(",")));
+        }
+        if levels.chars().any(|c| c != '*') {
+            parts.push(format!("levels={levels}"));
+        }
+    }
     if let Some(sound) = args.get("sound").and_then(|v| v.as_str()) {
-        parts.push(format!("sound={sound}"));
+        parts.push(format!("sound={}", slash_token("sound", sound)?));
     }
     if let Some(v) = args.get("click_volume").and_then(|v| v.as_u64()) {
         parts.push(format!("vol={}", v.min(100)));
     }
     if let Some(v) = args.get("accent_volume").and_then(|v| v.as_u64()) {
         parts.push(format!("accent_vol={}", v.min(100)));
+    }
+    if let Some(v) = args.get("master_volume").and_then(|v| v.as_u64()) {
+        parts.push(format!("master={}", v.min(100)));
     }
     if let Some(acc) = args.get("beat_accents").and_then(|v| v.as_array()) {
         let pattern: String = acc
@@ -689,19 +1489,37 @@ fn metronome_slash_args(args: &Value) -> Result<String, String> {
             parts.push(format!("accents={pattern}"));
         }
     }
-    if let Some(t) = args.get("trainer").and_then(|v| v.as_object()) {
-        if let Some(en) = t.get("enabled").and_then(|v| v.as_bool()) {
-            parts.push(format!("trainer={}", if en { "on" } else { "off" }));
+    if let Some(t) = obj(args, "timer") {
+        timer_slash(t, &mut parts)?;
+    }
+    // Legacy phase-1 `trainer{}` = the tempo ramp.
+    if let Some(t) = obj(args, "trainer") {
+        if let Some(en) = get_bool(t, "enabled") {
+            parts.push(format!("trainer={}", on_off(en)));
         }
-        if let Some(v) = t.get("step_bpm").and_then(|v| v.as_u64()) {
+        if let Some(v) = get_u64(t, "step_bpm") {
             parts.push(format!("trainer_step={v}"));
         }
-        if let Some(v) = t.get("every_bars").and_then(|v| v.as_u64()) {
+        if let Some(v) = get_u64(t, "every_bars") {
             parts.push(format!("trainer_bars={v}"));
         }
-        if let Some(v) = t.get("target_bpm").and_then(|v| v.as_u64()) {
+        if let Some(v) = get_u64(t, "target_bpm") {
             parts.push(format!("trainer_target={v}"));
         }
+    }
+    if let Some(p) = obj(args, "practice") {
+        if let Some(r) = p.get("ramp").and_then(|v| v.as_object()) {
+            ramp_slash(r, &mut parts)?;
+        }
+        if let Some(g) = p.get("gap").and_then(|v| v.as_object()) {
+            gap_slash(g, &mut parts);
+        }
+        if let Some(m) = p.get("random_mute").and_then(|v| v.as_object()) {
+            mute_slash(m, &mut parts);
+        }
+    }
+    if let Some(r) = obj(args, "rhythm_trainer") {
+        rhythm_slash(r, &mut parts)?;
     }
     for (field, key) in [
         ("preset", "preset"),
@@ -730,13 +1548,47 @@ impl Tool for MetronomeControl {
     }
     fn description(&self) -> &'static str {
         "Full control of the metronome tab with a typed payload — playback, \
-         BPM (absolute or relative), time signature, subdivision, sound, click \
-         and accent volume, per-beat accent pattern, the tempo trainer, and \
-         saved presets (apply / save current / delete). Any field you omit is \
-         left untouched; `action:\"status\"` returns the current state \
-         (incl. preset names and whether it's playing). Order of application: \
-         preset → explicit fields → save/delete. The metronome lives in the \
-         Studio tab, which is revealed automatically for start/toggle."
+         BPM (absolute or relative) and what it counts (bpm_unit), time \
+         signature (x/2, x/4, x/8, x/16) with beat grouping for x/8 and x/16 \
+         (e.g. 7/8 = 2+2+3), the per-beat bar (each beat card has a level \
+         accent|normal|mute and a rhythm figure), sound, the overall master volume (master_volume) plus the \
+         click-vs-accent balance (click_volume / accent_volume), a practice \
+         countdown timer, practice tools (tempo ramp up or \
+         down, gap click, random mute), the rhythm flash-card trainer, and \
+         saved presets (apply / save current / delete). \
+         BPM UNIT: in meters grouped all in 3s (6/8, 9/8, 12/8, 6/16) \
+         bpm_unit \"group\" counts the dotted group (6/8 ♩. = 120) and \
+         \"denominator\" counts the written note (6/8 ♪ = 360 — same audible \
+         tempo). Other meters always count the denominator note (quarter in \
+         4/4, eighth in 7/8). Switching bpm_unit without a bpm keeps the \
+         audible tempo; a bpm you pass is in the resulting unit. Range: 40–240 \
+         when counting beats or x/2, x/4; up to 480 for an x/8 note and 960 for \
+         an x/16 note. In x/8 and x/16 meters there is ONE beat card per group \
+         (6/8 = 2 beats, 7/8 = 3 beats), and a figure spans the whole group \
+         (\"triplet\" in a 3-group = three eighths). \
+         Figures: quarter, eighths, offbeat-eighth, rest, triplet, \
+         triplet-rest-1, triplet-rest-2 (shuffle/swing), triplet-rest-3, \
+         sixteenths, sixteenth-offbeats, two-sixteenths-eighth, \
+         eighth-two-sixteenths, dotted-eighth-sixteenth, \
+         sixteenth-dotted-eighth, sixteenth-eighth-sixteenth, sextuplet — or a \
+         custom step pattern of x (hit) and - (rest) with 2, 3, 4 or 6 steps \
+         (\"x-xx\"). \
+         Map natural language onto these args yourself, e.g. \"practise 5 \
+         minutes\" → timer{enabled:true, mode:\"time\", seconds:300}; \"play 16 \
+         bars then stop\" → timer{enabled:true, mode:\"bars\", bars:16, \
+         on_end:\"stop\"}; \"speed up from 80 to 120 by 4 every 2 bars\" → \
+         practice.ramp{enabled:true, direction:\"up\", start_bpm:80, \
+         target_bpm:120, step_bpm:4, every_bars:2}; \"drop the click every \
+         other 2 bars\" → practice.gap{enabled:true, on_bars:2, off_bars:2}; \
+         \"randomly mute 30% of beats\" → practice.random_mute{enabled:true, \
+         percent:30}; \"random flash cards level 2\" → \
+         rhythm_trainer{enabled:true, level:2}. Any field you omit is left \
+         untouched (nested objects merge too); `action:\"status\"` returns \
+         the current state (incl. preset names and whether it's playing). \
+         Order of application: preset → bpm_unit / time signature / grouping \
+         → BPM → subdivision/figure (all beats) → beats → sound / volumes / \
+         timer / practice / rhythm trainer → save/delete. The metronome lives \
+         in the Studio tab, which is revealed automatically for start/toggle."
     }
     fn schema(&self) -> Value {
         json!({
@@ -749,13 +1601,19 @@ impl Tool for MetronomeControl {
                 "bpm": {
                     "type": "integer",
                     "minimum": 40,
-                    "maximum": 240
+                    "maximum": 960,
+                    "description": "Tempo in the resulting bpm_unit; clamped to the meter's range (40–240 counting beats, up to 480 for an x/8 note, 960 for an x/16 note)."
                 },
                 "bpm_delta": {
                     "type": "integer",
-                    "minimum": -200,
-                    "maximum": 200,
-                    "description": "Relative BPM change, e.g. 5 = faster by 5, -10 = slower by 10. Result clamps to 40..240."
+                    "minimum": -400,
+                    "maximum": 400,
+                    "description": "Relative BPM change, e.g. 5 = faster by 5, -10 = slower by 10. Result clamps to the meter's range."
+                },
+                "bpm_unit": {
+                    "type": "string",
+                    "enum": ["group", "denominator"],
+                    "description": "What BPM counts. group = the beat (dotted group ♩. in 6/8, 9/8, 12/8); denominator = the written note (♪ in 6/8). Only matters in meters grouped all in 3s."
                 },
                 "numerator": {
                     "type": "integer",
@@ -765,13 +1623,39 @@ impl Tool for MetronomeControl {
                 },
                 "denominator": {
                     "type": "integer",
-                    "description": "Bottom number of the time signature. Must be 2, 4, or 8."
+                    "enum": [2, 4, 8, 16],
+                    "description": "Bottom number of the time signature. A new signature resets the grouping to its default (6/8 = 3+3, 7/8 = 2+2+3, 5/8 = 3+2)."
+                },
+                "grouping": {
+                    "type": "array",
+                    "items": { "type": "integer", "minimum": 1, "maximum": 4 },
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "description": "Beat grouping for x/8 and x/16 meters, in denominator notes; must sum to the numerator. E.g. [2,2,3] or [3,2,2] for 7/8, [3,3] for 6/8. Not allowed for x/2 and x/4."
                 },
                 "subdivision": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 4,
-                    "description": "1 = quarters, 2 = eighths, 3 = triplets, 4 = sixteenths."
+                    "description": "Shortcut: apply quarter (1), eighths (2), triplet (3) or sixteenths (4) to ALL beats."
+                },
+                "figure": {
+                    "type": "string",
+                    "description": "Apply one rhythm figure (library id or x/- pattern) to ALL beats."
+                },
+                "beats": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "description": "Per-beat bar, one entry per beat card of the RESULTING meter (per group in x/8, x/16). Omit a key inside an entry to keep that beat's current value.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "level": { "type": "string", "enum": ["accent", "normal", "mute"] },
+                            "figure": { "type": "string", "description": "Library figure id or x/- step pattern (2, 3, 4 or 6 steps)." }
+                        },
+                        "additionalProperties": false
+                    }
                 },
                 "sound": {
                     "type": "string",
@@ -789,21 +1673,94 @@ impl Tool for MetronomeControl {
                     "maximum": 100,
                     "description": "Volume of accented clicks, percent."
                 },
+                "master_volume": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Overall metronome level, percent (0 = silent). Use this for \"louder\" / \"quieter\" / \"mute the metronome\"; click_volume / accent_volume are the click-vs-accent balance. Not stored in presets."
+                },
                 "beat_accents": {
                     "type": "array",
                     "items": { "type": "boolean" },
                     "minItems": 1,
                     "maxItems": 16,
-                    "description": "Per-beat accent flags; length must equal the (resulting) numerator."
+                    "description": "Legacy shortcut: per-beat accent flags (true = accent, false = normal); length must equal the number of beat cards. Prefer `beats`."
+                },
+                "timer": {
+                    "type": "object",
+                    "description": "Practice countdown. Ends on a bar line: after `seconds` (mode time) or exactly `bars` bars (mode bars). Setting a length enables it.",
+                    "properties": {
+                        "enabled": { "type": "boolean" },
+                        "mode": { "type": "string", "enum": ["time", "bars"] },
+                        "seconds": { "type": "integer", "minimum": 10, "maximum": 7200 },
+                        "bars": { "type": "integer", "minimum": 1, "maximum": 999 },
+                        "on_end": { "type": "string", "enum": ["stop", "chime"], "description": "stop = stop playback; chime = ring and keep playing." }
+                    },
+                    "additionalProperties": false
+                },
+                "practice": {
+                    "type": "object",
+                    "description": "Practice tools, each applied per bar.",
+                    "properties": {
+                        "ramp": {
+                            "type": "object",
+                            "description": "Tempo ramp: change BPM by step_bpm every every_bars bars until target_bpm.",
+                            "properties": {
+                                "enabled": { "type": "boolean" },
+                                "direction": { "type": "string", "enum": ["up", "down"] },
+                                "step_bpm": { "type": "integer", "minimum": 1, "maximum": 50 },
+                                "every_bars": { "type": "integer", "minimum": 1, "maximum": 64 },
+                                "target_bpm": { "type": "integer", "minimum": 40, "maximum": 960 },
+                                "start_bpm": { "type": ["integer", "null"], "minimum": 40, "maximum": 960, "description": "Jump to this BPM on play; null = start from the current tempo." },
+                                "at_target": { "type": "string", "enum": ["keep", "stop"], "description": "keep playing at the target, or stop after one more step there." }
+                            },
+                            "additionalProperties": false
+                        },
+                        "gap": {
+                            "type": "object",
+                            "description": "Gap click: on_bars audible, then off_bars silent, repeating.",
+                            "properties": {
+                                "enabled": { "type": "boolean" },
+                                "on_bars": { "type": "integer", "minimum": 1, "maximum": 16 },
+                                "off_bars": { "type": "integer", "minimum": 1, "maximum": 16 },
+                                "keep_downbeat": { "type": "boolean", "description": "Keep beat 1 audible in silent bars." }
+                            },
+                            "additionalProperties": false
+                        },
+                        "random_mute": {
+                            "type": "object",
+                            "description": "Randomly silence whole beats.",
+                            "properties": {
+                                "enabled": { "type": "boolean" },
+                                "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+                                "allow_downbeat": { "type": "boolean", "description": "Allow beat 1 to be muted too." }
+                            },
+                            "additionalProperties": false
+                        }
+                    },
+                    "additionalProperties": false
+                },
+                "rhythm_trainer": {
+                    "type": "object",
+                    "description": "Rhythm flash cards: deals random figures from a deck onto the beat cards every every_bars bars.",
+                    "properties": {
+                        "enabled": { "type": "boolean" },
+                        "level": { "type": "integer", "minimum": 0, "maximum": 4, "description": "Deck difficulty 1–4 (cumulative: 1 quarters/eighths/rests, 2 + sixteenths & offbeats, 3 + dotted figures, 4 + triplets). 0 = custom deck." },
+                        "deck": { "type": "array", "items": { "type": "string" }, "description": "Custom deck of library figure ids (implies level 0)." },
+                        "every_bars": { "type": "integer", "enum": [1, 2, 4, 8] },
+                        "click": { "type": "string", "enum": ["full", "beats", "downbeat"], "description": "What sounds: the full figures, only the pulse, or only beat 1." },
+                        "call_response": { "type": "boolean", "description": "Alternate a listen bar (figures play) with a your-turn bar (pulse only)." }
+                    },
+                    "additionalProperties": false
                 },
                 "trainer": {
                     "type": "object",
-                    "description": "Tempo trainer: raises BPM by step_bpm every every_bars bars until target_bpm.",
+                    "description": "Legacy alias of practice.ramp (tempo ramp up). Prefer practice.ramp.",
                     "properties": {
                         "enabled": { "type": "boolean" },
                         "step_bpm": { "type": "integer", "minimum": 1, "maximum": 50 },
                         "every_bars": { "type": "integer", "minimum": 1, "maximum": 64 },
-                        "target_bpm": { "type": "integer", "minimum": 40, "maximum": 240 }
+                        "target_bpm": { "type": "integer", "minimum": 40, "maximum": 960 }
                     },
                     "additionalProperties": false
                 },
@@ -813,7 +1770,7 @@ impl Tool for MetronomeControl {
                 },
                 "save_preset": {
                     "type": "string",
-                    "description": "Save the resulting settings as a preset with this name (overwrites same name)."
+                    "description": "Save the resulting settings as a preset with this name (overwrites same name). Includes the timer / practice setup when they are on."
                 },
                 "delete_preset": {
                     "type": "string",
@@ -903,7 +1860,16 @@ mod tests {
             denominator: Some(8),
             ..Default::default()
         };
-        let out = format_metronome_reply(&r);
+        let st = MetronomeState {
+            bpm: 140,
+            bpm_unit: BpmUnit::Denominator,
+            numerator: 6,
+            denominator: 8,
+            grouping: vec![3, 3],
+            beats: Vec::new(),
+            ..Default::default()
+        };
+        let out = format_metronome_reply(&r, &st);
         assert!(out.contains("140"));
         assert!(out.contains("6/8"));
         assert!(out.contains("старт"));
@@ -916,10 +1882,21 @@ mod tests {
             bpm: 90,
             numerator: n,
             denominator: 4,
-            subdivision: 2,
+            grouping: vec![1; n as usize],
+            beats: (0..n)
+                .map(|i| Beat::new(if i == 0 { BeatLevel::Accent } else { BeatLevel::Normal }, "eighths"))
+                .collect(),
             sound: "wood".into(),
-            beat_accents: (0..n).map(|i| i == 0).collect(),
+            ..Default::default()
         }
+    }
+
+    fn levels(st: &MetronomeState) -> String {
+        st.beats.iter().map(|b| b.level.as_char()).collect()
+    }
+
+    fn figures(st: &MetronomeState) -> Vec<&str> {
+        st.beats.iter().map(|b| b.figure.as_str()).collect()
     }
 
     // ---- metronome ----
@@ -934,7 +1911,15 @@ mod tests {
         assert_eq!(r.bpm_delta, Some(5));
         assert_eq!(r.click_volume, Some(60));
         assert_eq!(r.accent_volume, Some(85));
-        assert_eq!(r.beat_accents, Some(vec![true, false, true, false]));
+        assert_eq!(
+            r.levels,
+            Some(vec![
+                Some(BeatLevel::Accent),
+                Some(BeatLevel::Normal),
+                Some(BeatLevel::Accent),
+                Some(BeatLevel::Normal)
+            ])
+        );
         assert_eq!(r.trainer_enabled, Some(true));
         assert_eq!(r.trainer_step, Some(2));
         assert_eq!(r.trainer_bars, Some(8));
@@ -983,7 +1968,10 @@ mod tests {
         assert_eq!(next.bpm, 100);
         assert_eq!(next.numerator, 3);
         assert_eq!(next.sound, "wood");
-        assert_eq!(remote.beat_accents, Some(vec![true, false, false]));
+        let beats = remote.beats.expect("preset sends the bar");
+        assert_eq!(beats.len(), 3);
+        assert_eq!(beats[0], Beat::new(BeatLevel::Accent, "eighths"));
+        assert_eq!(remote.grouping, Some(vec![1, 1, 1]));
         assert!(resolve_metronome(&parse_metronome_args("preset=nope").unwrap(), &cur, 1).is_err());
     }
 
@@ -1018,12 +2006,17 @@ mod tests {
         let (_, next) =
             resolve_metronome(&parse_metronome_args("sig=3/4 accents=101").unwrap(), &cur, 1)
                 .unwrap();
-        assert_eq!(next.beat_accents, vec![true, false, true]);
-        // Signature change alone reshapes like the tab does.
-        let (_, next) =
+        assert_eq!(levels(&next), "x.x");
+        // Signature change alone reshapes like the tab does: 6/8 = two groups.
+        let (remote, next) =
             resolve_metronome(&parse_metronome_args("sig=6/8").unwrap(), &cur, 1).unwrap();
-        assert_eq!(next.beat_accents.len(), 6);
-        assert!(next.beat_accents[0]);
+        assert_eq!(next.grouping, vec![3, 3]);
+        assert_eq!(figures(&next), ["triplet", "triplet"]);
+        assert_eq!(levels(&next), "x.");
+        assert_eq!(remote.beats.as_ref().map(|b| b.len()), Some(2));
+        let err = resolve_metronome(&parse_metronome_args("sig=6/8 accents=100000").unwrap(), &cur, 1)
+            .unwrap_err();
+        assert!(err.contains("3+3"), "{err}");
     }
 
     #[test]
@@ -1031,11 +2024,87 @@ mod tests {
         let cur = MetronomeState::default();
         let (remote, next) =
             resolve_metronome(&parse_metronome_args("trainer=on vol=50").unwrap(), &cur, 1).unwrap();
-        let t = remote.trainer.unwrap();
+        let t = remote.practice.unwrap().ramp;
         assert!(t.enabled);
-        assert_eq!(t.step_bpm, cur.trainer.step_bpm, "unset trainer fields preserved");
+        assert_eq!(t.step_bpm, cur.practice.ramp.step_bpm, "unset trainer fields preserved");
+        assert!(next.practice.ramp.enabled);
+        assert!(remote.timer.is_none() && remote.rhythm.is_none());
         assert!((next.click_volume - 0.5).abs() < 1e-6);
         assert_eq!(remote.click_volume, Some(0.5));
+    }
+
+    #[test]
+    fn metronome_parses_bar_grammar() {
+        let r = parse_metronome_args("sig=7/16 grouping=2+2+3 figures=quarter,x-xx,*,rest levels=x.m* figure=Eighths")
+            .unwrap();
+        assert_eq!((r.numerator, r.denominator), (Some(7), Some(16)));
+        assert_eq!(r.grouping, Some(vec![2, 2, 3]));
+        assert_eq!(
+            r.figures,
+            Some(vec![
+                Some("quarter".into()),
+                Some("eighth-two-sixteenths".into()),
+                None,
+                Some("rest".into())
+            ])
+        );
+        assert_eq!(
+            r.levels,
+            Some(vec![Some(BeatLevel::Accent), Some(BeatLevel::Normal), Some(BeatLevel::Mute), None])
+        );
+        assert_eq!(r.figure.as_deref(), Some("eighths"));
+        assert!(parse_metronome_args("figures=quarter,swing").unwrap_err().contains("swing"));
+        assert!(parse_metronome_args("figure=xxxxx").is_err());
+        assert!(parse_metronome_args("grouping=2+9").unwrap_err().contains("grouping"));
+        assert!(parse_metronome_args("levels=xq").unwrap_err().contains("levels"));
+        assert!(parse_metronome_args("sig=4/32").is_err());
+    }
+
+    #[test]
+    fn metronome_resolve_bar_order_and_validation() {
+        let cur = MetronomeState::default();
+        let args = parse_metronome_args("sig=7/8 grouping=3+2+2 sub=2 figures=*,x-,rest levels=xm.").unwrap();
+        let (remote, next) = resolve_metronome(&args, &cur, 1).unwrap();
+        assert_eq!(next.grouping, vec![3, 2, 2]);
+        assert_eq!(figures(&next), ["eighths", "x-", "rest"]);
+        assert_eq!(levels(&next), "xm.");
+        assert_eq!(remote.beats, Some(next.beats.clone()));
+        assert_eq!(remote.grouping, Some(vec![3, 2, 2]));
+        assert_eq!((remote.numerator, remote.denominator), (Some(7), Some(8)));
+        // Grouping must fit the meter and only exists for x/8, x/16.
+        assert!(resolve_metronome(&parse_metronome_args("grouping=2+2").unwrap(), &cur, 1).is_err());
+        assert!(resolve_metronome(&parse_metronome_args("sig=7/8 grouping=3+3").unwrap(), &cur, 1).is_err());
+        // Per-beat lists must match the card count.
+        assert!(resolve_metronome(&parse_metronome_args("figures=quarter,eighths").unwrap(), &cur, 1)
+            .unwrap_err()
+            .contains("figures"));
+        // Untouched bar → no bar fields in the payload.
+        let (remote, _) = resolve_metronome(&parse_metronome_args("bpm=90").unwrap(), &cur, 1).unwrap();
+        assert!(remote.beats.is_none() && remote.grouping.is_none());
+    }
+
+    #[test]
+    fn metronome_preset_round_trips_the_full_bar() {
+        let cur = MetronomeState::default();
+        let (_, saved) = resolve_metronome(
+            &parse_metronome_args("sig=7/8 figures=eighths,x-,triplet-rest-2 levels=x.m save=Odd").unwrap(),
+            &cur,
+            7,
+        )
+        .unwrap();
+        let (_, back_to_four) =
+            resolve_metronome(&parse_metronome_args("sig=4/4").unwrap(), &saved, 8).unwrap();
+        let (remote, applied) =
+            resolve_metronome(&parse_metronome_args("preset=odd").unwrap(), &back_to_four, 9).unwrap();
+        assert_eq!(applied.grouping, vec![2, 2, 3]);
+        assert_eq!(figures(&applied), ["eighths", "x-", "triplet-rest-2"]);
+        assert_eq!(levels(&applied), "x.m");
+        assert_eq!(remote.beats, Some(applied.beats.clone()));
+        // And through JSON on disk.
+        let json = serde_json::to_string(&applied).unwrap();
+        let mut reread: MetronomeState = serde_json::from_str(&json).unwrap();
+        reread.normalize();
+        assert_eq!(reread, applied);
     }
 
     #[test]
@@ -1115,5 +2184,371 @@ mod tests {
         assert!(metronome_slash_args(&json!({})).is_err());
         assert_eq!(metronome_slash_args(&json!({ "bpm_delta": 3 })).unwrap(), "bpm=+3");
         assert!(metronome_slash_args(&json!({ "numerator": 3 })).is_err());
+    }
+
+    #[test]
+    fn metronome_slash_args_maps_bar_fields_and_parses_back() {
+        let args = json!({
+            "numerator": 7,
+            "denominator": 8,
+            "grouping": [2, 2, 3],
+            "figure": "triplet",
+            "beats": [
+                { "level": "accent", "figure": "eighths" },
+                { "level": "mute" },
+                { "figure": "x-x" }
+            ]
+        });
+        let s = metronome_slash_args(&args).unwrap();
+        for part in ["sig=7/8", "grouping=2+2+3", "figure=triplet", "figures=eighths,*,x-x", "levels=xm*"] {
+            assert!(s.contains(part), "missing `{part}` in `{s}`");
+        }
+        let (_, next) =
+            resolve_metronome(&parse_metronome_args(&s).unwrap(), &MetronomeState::default(), 1).unwrap();
+        assert_eq!(figures(&next), ["eighths", "triplet", "triplet-rest-2"]);
+        assert_eq!(levels(&next), "xm.");
+        assert!(metronome_slash_args(&json!({ "figure": "two words" })).is_err());
+        assert!(metronome_slash_args(&json!({ "beats": [{ "level": "loud" }] })).is_err());
+        assert!(metronome_slash_args(&json!({ "numerator": 7, "denominator": 16 })).is_ok());
+    }
+
+    // ---- phase 2: unit / timer / practice / rhythm trainer ----
+
+    fn six_eight(unit: BpmUnit, bpm: u32) -> MetronomeState {
+        let mut s = MetronomeState {
+            bpm,
+            bpm_unit: unit,
+            numerator: 6,
+            denominator: 8,
+            grouping: vec![3, 3],
+            beats: Vec::new(),
+            ..Default::default()
+        };
+        s.normalize();
+        s
+    }
+
+    fn resolve(args: &str, cur: &MetronomeState) -> (MetronomeRemote, MetronomeState) {
+        resolve_metronome(&parse_metronome_args(args).unwrap(), cur, 1).unwrap()
+    }
+
+    #[test]
+    fn parses_unit_and_timer_tokens() {
+        assert_eq!(parse_metronome_args("unit=beat").unwrap().unit, Some(BpmUnit::Group));
+        assert_eq!(parse_metronome_args("unit=note").unwrap().unit, Some(BpmUnit::Denominator));
+        assert!(parse_metronome_args("unit=bar").unwrap_err().contains("unit"));
+        let secs = |v: &str| parse_metronome_args(&format!("timer={v}")).unwrap().timer_seconds;
+        assert_eq!(secs("3m"), Some(180));
+        assert_eq!(secs("90s"), Some(90));
+        assert_eq!(secs("1m30s"), Some(90));
+        assert_eq!(secs("2:30"), Some(150));
+        assert_eq!(secs("5"), Some(300), "bare number = minutes");
+        assert_eq!(secs("1"), Some(60), "`1` is a minute, not `on`");
+        assert_eq!(secs("1h"), Some(3600));
+        assert_eq!(secs("3s"), Some(10), "clamps to 10 s");
+        assert_eq!(secs("500m"), Some(7200), "clamps to 120 min");
+        let r = parse_metronome_args("timer=16bars").unwrap();
+        assert_eq!((r.timer_bars, r.timer_mode, r.timer_enabled), (Some(16), Some(TimerMode::Bars), Some(true)));
+        assert_eq!(parse_metronome_args("timer=8b").unwrap().timer_bars, Some(8));
+        assert_eq!(parse_metronome_args("timer=5000bars").unwrap().timer_bars, Some(999));
+        assert_eq!(parse_metronome_args("timer=0bars").unwrap().timer_bars, Some(1));
+        assert_eq!(parse_metronome_args("timer=off").unwrap().timer_enabled, Some(false));
+        let r = parse_metronome_args("timer=on timer_end=chime").unwrap();
+        assert_eq!((r.timer_enabled, r.timer_end), (Some(true), Some(TimerEnd::Chime)));
+        assert_eq!(r.timer_seconds, None);
+        assert!(parse_metronome_args("timer=soon").unwrap_err().contains("timer"));
+        assert!(parse_metronome_args("timer=5x").is_err());
+        assert!(parse_metronome_args("timer_end=boom").unwrap_err().contains("timer_end"));
+    }
+
+    #[test]
+    fn parses_practice_tokens() {
+        let r = parse_metronome_args("ramp=down step=3 bars=2 target=90 ramp_from=120 ramp_end=stop").unwrap();
+        assert_eq!(r.ramp_direction, Some(RampDirection::Down));
+        assert_eq!(r.trainer_enabled, Some(true), "a direction switches the ramp on");
+        assert_eq!((r.trainer_step, r.trainer_bars, r.trainer_target), (Some(3), Some(2), Some(90)));
+        assert_eq!(r.ramp_from, Some(Some(120)));
+        assert_eq!(r.ramp_end, Some(AtTarget::Stop));
+        assert_eq!(parse_metronome_args("ramp_from=current").unwrap().ramp_from, Some(None));
+        assert_eq!(parse_metronome_args("ramp=off").unwrap().trainer_enabled, Some(false));
+        assert_eq!(parse_metronome_args("trainer_target=400").unwrap().trainer_target, Some(400));
+        assert!(parse_metronome_args("ramp=sideways").unwrap_err().contains("ramp"));
+        assert!(parse_metronome_args("ramp_from=10").unwrap_err().contains("ramp_from"));
+        assert!(parse_metronome_args("ramp_end=loop").unwrap_err().contains("ramp_end"));
+
+        let r = parse_metronome_args("gap=3/1 gap_downbeat=on").unwrap();
+        assert_eq!((r.gap_on, r.gap_off, r.gap_enabled, r.gap_downbeat), (Some(3), Some(1), Some(true), Some(true)));
+        let r = parse_metronome_args("gap=*/4").unwrap();
+        assert_eq!((r.gap_on, r.gap_off), (None, Some(4)));
+        assert_eq!(parse_metronome_args("gap=off").unwrap().gap_enabled, Some(false));
+        assert!(parse_metronome_args("gap=0/2").unwrap_err().contains("gap"));
+        assert!(parse_metronome_args("gap=2/17").unwrap_err().contains("gap"));
+        assert!(parse_metronome_args("gap=2").unwrap_err().contains("gap"));
+
+        let r = parse_metronome_args("mute=30% mute_downbeat=on").unwrap();
+        assert_eq!((r.mute_percent, r.mute_enabled, r.mute_downbeat), (Some(30), Some(true), Some(true)));
+        assert_eq!(parse_metronome_args("mute=45").unwrap().mute_percent, Some(45));
+        assert_eq!(parse_metronome_args("mute=0").unwrap().mute_percent, Some(0));
+        assert_eq!(parse_metronome_args("mute=off").unwrap().mute_enabled, Some(false));
+        assert!(parse_metronome_args("mute=130%").unwrap_err().contains("mute"));
+        assert!(parse_metronome_args("mute_downbeat=maybe").unwrap_err().contains("mute_downbeat"));
+    }
+
+    #[test]
+    fn parses_rhythm_trainer_tokens_and_disambiguates_rhythm() {
+        let r = parse_metronome_args("rhythm=on").unwrap();
+        assert_eq!(r.rhythm_enabled, Some(true));
+        assert!(r.figures.is_none());
+        assert_eq!(parse_metronome_args("rhythm=false").unwrap().rhythm_enabled, Some(false));
+        // Anything else is still the phase-1 alias of `figures=`.
+        let r = parse_metronome_args("rhythm=quarter,x-xx").unwrap();
+        assert!(r.rhythm_enabled.is_none());
+        assert_eq!(r.figures, Some(vec![Some("quarter".into()), Some("eighth-two-sixteenths".into())]));
+        assert_eq!(parse_metronome_args("rhythm=1").unwrap().figures, Some(vec![Some("quarter".into())]));
+        assert!(parse_metronome_args("rhythm=maybe").unwrap_err().contains("maybe"));
+
+        let r = parse_metronome_args("deck=3 rhythm_every=4 rhythm_click=downbeat call_response=on").unwrap();
+        assert_eq!(r.rhythm_level, Some(3));
+        assert!(r.rhythm_deck.is_none());
+        assert_eq!(r.rhythm_every, Some(4));
+        assert_eq!(r.rhythm_click, Some(RhythmClick::Downbeat));
+        assert_eq!(r.call_response, Some(true));
+        assert!(r.rhythm_enabled.is_none(), "deck args alone don't switch the trainer on");
+        let r = parse_metronome_args("deck=quarter,eighths,xx,quarter").unwrap();
+        assert_eq!(r.rhythm_deck, Some(vec!["quarter".to_string(), "eighths".to_string()]));
+        assert_eq!(r.rhythm_level, Some(0));
+        assert!(parse_metronome_args("deck=5").unwrap_err().contains("deck"));
+        assert!(parse_metronome_args("deck=0").unwrap_err().contains("deck"));
+        assert!(parse_metronome_args("deck=quarter,x-x--x").unwrap_err().contains("x-x--x"));
+        assert!(parse_metronome_args("deck=swing").unwrap_err().contains("swing"));
+        assert!(parse_metronome_args("rhythm_every=3").unwrap_err().contains("rhythm_every"));
+        assert!(parse_metronome_args("rhythm_click=loud").unwrap_err().contains("rhythm_click"));
+        assert!(parse_metronome_args("call_response=sometimes").unwrap_err().contains("call_response"));
+    }
+
+    #[test]
+    fn unit_switch_keeps_the_audible_tempo() {
+        let cur = six_eight(BpmUnit::Group, 120);
+        let (remote, next) = resolve("unit=note", &cur);
+        assert_eq!((next.bpm, next.bpm_unit), (360, BpmUnit::Denominator));
+        assert_eq!((remote.bpm, remote.bpm_unit), (Some(360), Some(BpmUnit::Denominator)));
+        let (_, back) = resolve("unit=beat", &next);
+        assert_eq!((back.bpm, back.bpm_unit), (120, BpmUnit::Group));
+        // Explicit bpm is in the new unit, clamped per meter.
+        let (_, n) = resolve("unit=note bpm=300", &cur);
+        assert_eq!(n.bpm, 300);
+        let (_, n) = resolve("bpm=360", &cur);
+        assert_eq!(n.bpm, 240, "6/8 counting groups caps at 240");
+        // Meter changes go through retempo / clamp: 7/8 ♪=360 → 6/8 ♩.=120.
+        let (_, seven) = resolve("sig=7/8 unit=beat bpm=360", &MetronomeState::default());
+        assert_eq!(seven.bpm, 360, "7/8 counts the eighth, up to 480");
+        let (remote, six) = resolve("sig=6/8", &seven);
+        assert_eq!((six.bpm, remote.bpm), (120, Some(120)));
+        let (_, four) = resolve("sig=4/4", &seven);
+        assert_eq!(four.bpm, 240, "across denominators the number is kept, then clamped");
+        let (_, sixteen) = resolve("sig=7/16 bpm=960", &MetronomeState::default());
+        assert_eq!(sixteen.bpm, 960);
+        // Relative change clamps per meter too.
+        let (_, n) = resolve("bpm=+50", &six_eight(BpmUnit::Denominator, 450));
+        assert_eq!(n.bpm, 480);
+        // Untouched tempo → no bpm in the payload.
+        let (remote, _) = resolve("sound=wood", &cur);
+        assert!(remote.bpm.is_none() && remote.bpm_unit.is_none());
+    }
+
+    #[test]
+    fn resolves_session_args_into_full_objects() {
+        let cur = MetronomeState::default();
+        let (remote, next) = resolve("timer=16bars timer_end=chime", &cur);
+        let t = remote.timer.expect("timer sent whole");
+        assert!(t.enabled);
+        assert_eq!((t.mode, t.bars, t.on_end, t.seconds), (TimerMode::Bars, 16, TimerEnd::Chime, 300));
+        assert_eq!(next.timer, t);
+        assert!(remote.practice.is_none() && remote.rhythm.is_none());
+
+        let (remote, next) = resolve("ramp=up step=4 bars=2 target=120 ramp_from=80 gap=2/2 mute=30%", &cur);
+        let p = remote.practice.expect("practice sent whole");
+        assert!(p.ramp.enabled && p.gap.enabled && p.random_mute.enabled);
+        assert_eq!((p.ramp.step_bpm, p.ramp.every_bars, p.ramp.target_bpm), (4, 2, 120));
+        assert_eq!(p.ramp.start_bpm, Some(80));
+        assert_eq!(p.random_mute.percent, 30);
+        assert_eq!(next.practice, p);
+        let (_, cleared) = resolve("ramp_from=current", &next);
+        assert_eq!(cleared.practice.ramp.start_bpm, None);
+
+        let (remote, next) = resolve("deck=2 rhythm_every=4", &cur);
+        let r = remote.rhythm.expect("rhythm sent whole");
+        assert!(!r.enabled, "deck args alone keep the trainer off");
+        assert_eq!((r.level, r.every_bars), (2, 4));
+        let reply = format_metronome_reply(&resolve("deck=2", &cur).0, &next);
+        assert!(reply.contains("rhythm=on"), "{reply}");
+        let (_, on) = resolve("rhythm=on deck=quarter,rest", &next);
+        assert!(on.rhythm.enabled);
+        assert_eq!((on.rhythm.level, on.rhythm.deck.clone()), (0, vec!["quarter".to_string(), "rest".to_string()]));
+
+        // Legacy trainer args still drive the ramp.
+        let (_, n) = resolve("trainer=on trainer_step=2 trainer_target=180", &cur);
+        assert!(n.practice.ramp.enabled);
+        assert_eq!((n.practice.ramp.step_bpm, n.practice.ramp.target_bpm), (2, 180));
+    }
+
+    #[test]
+    fn presets_carry_unit_timer_and_practice() {
+        let cur = six_eight(BpmUnit::Group, 120);
+        let (_, saved) = resolve("timer=5m gap=2/2 save=Jig", &cur);
+        let p = &saved.presets[0];
+        assert_eq!((p.bpm, p.bpm_unit), (120, BpmUnit::Group));
+        assert_eq!(p.timer.as_ref().map(|t| t.seconds), Some(300));
+        assert!(p.practice.as_ref().is_some_and(|pr| pr.gap.enabled));
+        let (_, plain) = resolve("save=Plain", &MetronomeState::default());
+        assert!(plain.presets[0].timer.is_none() && plain.presets[0].practice.is_none());
+        // Applying restores unit + session; a preset without them leaves them.
+        let (_, reset) = resolve("unit=note timer=off gap=off", &saved);
+        let (remote, applied) = resolve("preset=jig", &reset);
+        assert_eq!((applied.bpm, applied.bpm_unit), (120, BpmUnit::Group));
+        assert!(applied.timer.enabled && applied.practice.gap.enabled);
+        assert_eq!(remote.bpm_unit, Some(BpmUnit::Group));
+        assert!(remote.timer.is_some() && remote.practice.is_some());
+        let mut with_plain = applied.clone();
+        with_plain.presets.push(MetronomePreset { id: "pl".into(), name: "Plain".into(), ..preset("pl", "Plain", 4) });
+        let (remote, n) = resolve("preset=plain", &with_plain);
+        assert!(remote.timer.is_none() && remote.practice.is_none());
+        assert!(n.timer.enabled, "preset without timer keeps the current one");
+    }
+
+    #[test]
+    fn reply_and_card_mention_session_and_unit_glyph() {
+        let cur = six_eight(BpmUnit::Group, 120);
+        let (remote, next) = resolve("timer=5m ramp=up step=4 bars=4 target=160 gap=2/2 mute=30% rhythm=on deck=2", &cur);
+        let reply = format_metronome_reply(&remote, &next);
+        for part in ["таймер 5:00, стоп", "↗ +4 / 4 такти → 160", "пауза 2/2", "тиша 30%", "картки L2 кожні 2 такти"] {
+            assert!(reply.contains(part), "missing `{part}` in `{reply}`");
+        }
+        let card = format_metronome_card(&next, Some(false));
+        assert!(card.starts_with("⏹ ♩. = 120 · 6/8"), "{card}");
+        for part in ["⏱ таймер 5:00", "🎯 темп ↗", "пауза 2/2", "🃏 картки L2"] {
+            assert!(card.contains(part), "missing `{part}` in `{card}`");
+        }
+        let (_, note) = resolve("unit=note", &cur);
+        assert!(format_metronome_card(&note, None).contains("♪ = 360"));
+        let (_, bars) = resolve("timer=16bars", &cur);
+        assert!(format_metronome_card(&bars, None).contains("таймер 16 тактів"));
+        let kb = metronome_keyboard(&next, Some(true));
+        assert_fits(&kb);
+        for d in all_callbacks(&kb) {
+            let args = d.strip_prefix("refresh:metronome:").unwrap();
+            assert!(parse_metronome_args(args).is_ok(), "unparseable button arg: {args}");
+        }
+        assert!(all_callbacks(&kb).contains(&"refresh:metronome:rhythm=off".to_string()));
+    }
+
+    #[test]
+    fn tool_session_objects_round_trip_through_slash() {
+        let args = json!({
+            "bpm_unit": "denominator",
+            "numerator": 6,
+            "denominator": 8,
+            "timer": { "enabled": true, "mode": "bars", "bars": 16, "on_end": "chime" },
+            "practice": {
+                "ramp": { "enabled": true, "direction": "down", "step_bpm": 3, "every_bars": 2,
+                          "target_bpm": 300, "start_bpm": 400, "at_target": "stop" },
+                "gap": { "enabled": true, "on_bars": 3, "off_bars": 1, "keep_downbeat": true },
+                "random_mute": { "enabled": false, "percent": 40, "allow_downbeat": true }
+            },
+            "rhythm_trainer": { "enabled": true, "level": 3, "every_bars": 4, "click": "beats", "call_response": true }
+        });
+        let s = metronome_slash_args(&args).unwrap();
+        for part in ["unit=note", "sig=6/8", "timer=16bars", "timer_mode=bars", "timer=on", "timer_end=chime",
+                     "ramp_dir=down", "ramp_from=400", "ramp_end=stop", "gap=3/1", "gap_downbeat=on",
+                     "mute=40%", "mute=off", "mute_downbeat=on", "deck=3", "rhythm_every=4",
+                     "rhythm_click=beats", "call_response=on", "rhythm=on"] {
+            assert!(s.contains(part), "missing `{part}` in `{s}`");
+        }
+        let cur = MetronomeState::default();
+        let (remote, next) = resolve_metronome(&parse_metronome_args(&s).unwrap(), &cur, 1).unwrap();
+        assert_eq!(next.bpm_unit, BpmUnit::Denominator);
+        assert_eq!(remote.bpm_unit, Some(BpmUnit::Denominator));
+        let t = &next.timer;
+        assert!(t.enabled);
+        assert_eq!((t.mode, t.bars, t.on_end), (TimerMode::Bars, 16, TimerEnd::Chime));
+        let r = &next.practice.ramp;
+        assert!(r.enabled);
+        assert_eq!((r.direction, r.step_bpm, r.every_bars, r.target_bpm), (RampDirection::Down, 3, 2, 300));
+        assert_eq!((r.start_bpm, r.at_target), (Some(400), AtTarget::Stop));
+        let g = &next.practice.gap;
+        assert!(g.enabled && g.keep_downbeat);
+        assert_eq!((g.on_bars, g.off_bars), (3, 1));
+        let m = &next.practice.random_mute;
+        assert!(!m.enabled, "explicit enabled:false wins over the percent");
+        assert_eq!((m.percent, m.allow_downbeat), (40, true));
+        let rt = &next.rhythm;
+        assert!(rt.enabled && rt.call_response);
+        assert_eq!((rt.level, rt.every_bars, rt.click), (3, 4, RhythmClick::Beats));
+
+        // Custom deck + null start, and the legacy trainer object.
+        let s = metronome_slash_args(&json!({
+            "practice": { "ramp": { "start_bpm": null } },
+            "rhythm_trainer": { "deck": ["quarter", "triplet"], "level": 0 },
+            "trainer": { "enabled": true, "target_bpm": 180 }
+        }))
+        .unwrap();
+        let (_, n) = resolve(&s, &cur);
+        assert_eq!(n.practice.ramp.start_bpm, None);
+        assert_eq!((n.rhythm.level, n.rhythm.deck.clone()), (0, vec!["quarter".to_string(), "triplet".to_string()]));
+        assert!(n.practice.ramp.enabled);
+        assert_eq!(n.practice.ramp.target_bpm, 180);
+        // Timer seconds only → enables in time mode.
+        let s = metronome_slash_args(&json!({ "timer": { "seconds": 300 } })).unwrap();
+        assert_eq!(s, "timer=300s");
+        let (_, n) = resolve(&s, &cur);
+        assert!(n.timer.enabled && n.timer.mode == TimerMode::Time && n.timer.seconds == 300);
+        // Bad values are rejected.
+        assert!(metronome_slash_args(&json!({ "bpm_unit": "bar" })).is_err());
+        assert!(metronome_slash_args(&json!({ "rhythm_trainer": { "deck": ["a b"] } })).is_err());
+        assert!(metronome_slash_args(&json!({ "timer": { "mode": "lap s" } })).is_err());
+        assert!(parse_metronome_args(&metronome_slash_args(&json!({ "timer": { "on_end": "boom" } })).unwrap()).is_err());
+    }
+
+    #[test]
+    fn master_volume_grammar_resolve_and_card() {
+        let r = parse_metronome_args("master=40 vol=60").unwrap();
+        assert_eq!((r.master_volume, r.click_volume), (Some(40), Some(60)), "vol= stays the click level");
+        assert_eq!(parse_metronome_args("master=40%").unwrap().master_volume, Some(40));
+        let r = parse_metronome_args("volume=80%").unwrap();
+        assert_eq!((r.master_volume, r.click_volume), (Some(80), None), "volume= is now the master level");
+        assert_eq!(parse_metronome_args("click_vol=30").unwrap().click_volume, Some(30));
+        assert!(parse_metronome_args("master=101").unwrap_err().contains("master"));
+        assert!(parse_metronome_args("volume=loud").unwrap_err().contains("master"));
+
+        let cur = MetronomeState::default();
+        let (remote, next) = resolve("master=80", &cur);
+        assert!((next.master_volume - 0.8).abs() < 1e-6);
+        assert_eq!(remote.master_volume, Some(0.8));
+        assert!(remote.click_volume.is_none());
+        assert!(format_metronome_reply(&remote, &next).contains("гучність 80%"));
+        let (remote, muted) = resolve("master=0", &next);
+        assert!(format_metronome_reply(&remote, &muted).contains("гучність 0% (без звуку)"));
+        assert!(format_metronome_card(&muted, None).contains("гучність 0% (без звуку)"));
+        let (remote, _) = resolve("bpm=90", &cur);
+        assert!(remote.master_volume.is_none(), "untouched master is not sent");
+
+        // Presets neither store nor restore it.
+        let (_, saved) = resolve("master=30 save=Quiet", &cur);
+        let (_, loud) = resolve("master=90", &saved);
+        let (remote, applied) = resolve("preset=quiet", &loud);
+        assert!((applied.master_volume - 0.9).abs() < 1e-6);
+        assert!(remote.master_volume.is_none());
+
+        // Card buttons step by 10, clamped, and parse back.
+        let kb = metronome_keyboard(&muted, None);
+        let data = all_callbacks(&kb);
+        assert!(data.contains(&"refresh:metronome:master=0".to_string()));
+        assert!(data.contains(&"refresh:metronome:master=10".to_string()));
+        let full = metronome_keyboard(&cur, None);
+        assert!(all_callbacks(&full).contains(&"refresh:metronome:master=100".to_string()));
+        assert!(all_callbacks(&full).contains(&"refresh:metronome:master=90".to_string()));
+
+        let s = metronome_slash_args(&json!({ "master_volume": 120, "click_volume": 50 })).unwrap();
+        assert!(s.contains("master=100") && s.contains("vol=50"), "{s}");
     }
 }

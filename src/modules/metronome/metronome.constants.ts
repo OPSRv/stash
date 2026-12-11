@@ -1,10 +1,26 @@
+import {
+  type Beat,
+  type BpmUnit,
+  clampBpmFor,
+  normalizeBar,
+  SUBDIVISION_FIGURES,
+} from './rhythm';
+import {
+  DEFAULT_PRACTICE,
+  DEFAULT_RHYTHM,
+  DEFAULT_TIMER,
+  normalizePractice,
+  normalizeRhythm,
+  normalizeTimer,
+  type PracticeConfig,
+  type RhythmTrainerConfig,
+  type TimerConfig,
+} from './session';
+
+export { DENOMINATORS, NUMERATOR_MAX, NUMERATOR_MIN, type Denominator } from './rhythm';
+
 export const BPM_MIN = 40;
 export const BPM_MAX = 240;
-
-export const NUMERATOR_MIN = 1;
-export const NUMERATOR_MAX = 16;
-export const DENOMINATORS = [2, 4, 8] as const;
-export type Denominator = (typeof DENOMINATORS)[number];
 
 export type SoundId = 'click' | 'wood' | 'beep';
 
@@ -36,16 +52,21 @@ export const TIME_SIGNATURES: readonly TimeSignature[] = [
   { numerator: 3, denominator: 4 },
   { numerator: 4, denominator: 4 },
   { numerator: 5, denominator: 4 },
+  { numerator: 6, denominator: 4 },
+  { numerator: 3, denominator: 8 },
+  { numerator: 5, denominator: 8 },
   { numerator: 6, denominator: 8 },
   { numerator: 7, denominator: 8 },
   { numerator: 9, denominator: 8 },
+  { numerator: 12, denominator: 8 },
 ];
 
-export const SUBDIVISIONS: readonly { value: 1 | 2 | 3 | 4; label: string; title: string }[] = [
-  { value: 1, label: '♩', title: 'Quarter' },
-  { value: 2, label: '♪♪', title: 'Eighths' },
-  { value: 3, label: '♪♪♪', title: 'Triplets' },
-  { value: 4, label: '♬♬', title: 'Sixteenths' },
+/** "Apply to all beats" shortcuts on the card (and keys 1–4 / `sub=1..4`). */
+export const SUBDIVISIONS: readonly { value: 1 | 2 | 3 | 4; figure: string; title: string }[] = [
+  { value: 1, figure: SUBDIVISION_FIGURES[0], title: 'Quarter' },
+  { value: 2, figure: SUBDIVISION_FIGURES[1], title: 'Eighths' },
+  { value: 3, figure: SUBDIVISION_FIGURES[2], title: 'Triplets' },
+  { value: 4, figure: SUBDIVISION_FIGURES[3], title: 'Sixteenths' },
 ];
 
 /** Italian tempo names — used as a small subtitle under the BPM. */
@@ -59,50 +80,123 @@ export const tempoName = (bpm: number): string => {
   return 'Presto';
 };
 
-export type TrainerConfig = {
-  enabled: boolean;
-  /** BPM added per step. */
-  step_bpm: number;
-  /** How many bars between steps. */
-  every_bars: number;
-  /** Stop auto-increasing at this BPM. */
-  target_bpm: number;
-};
-
-export const DEFAULT_TRAINER: TrainerConfig = {
-  enabled: false,
-  step_bpm: 4,
-  every_bars: 4,
-  target_bpm: 160,
-};
-
 export const TRAINER_STEP_MIN = 1;
 export const TRAINER_STEP_MAX = 50;
 export const TRAINER_BARS_MIN = 1;
 export const TRAINER_BARS_MAX = 64;
 
+/** A saved bar + tempo + sound (+ optional timer / practice setup). Old
+ *  presets (`subdivision` + `beat_accents`, no unit) are migrated by
+ *  `normalizePreset`. */
 export type Preset = {
   id: string;
   name: string;
   bpm: number;
+  bpm_unit: BpmUnit;
   numerator: number;
   denominator: number;
-  subdivision: 1 | 2 | 3 | 4;
+  grouping: number[];
+  beats: Beat[];
   sound: SoundId;
-  beat_accents: boolean[];
+  timer?: TimerConfig | null;
+  practice?: PracticeConfig | null;
 };
 
-export const DEFAULT_STATE = {
+export type MetronomeState = {
+  /** In `bpm_unit` (see `rhythm.ts` → BPM convention). */
+  bpm: number;
+  bpm_unit: BpmUnit;
+  numerator: number;
+  denominator: number;
+  /** Group sizes in denominator notes (all 1s for x/2, x/4). */
+  grouping: number[];
+  /** One card per group — the single source of truth for the bar. */
+  beats: Beat[];
+  sound: SoundId;
+  click_volume: number;
+  accent_volume: number;
+  /** Overall metronome level 0–1 (monitoring, never stored in presets).
+   *  Sits before the backing bus, so it also sets the click level mixed
+   *  into Recorder takes. */
+  master_volume: number;
+  timer: TimerConfig;
+  practice: PracticeConfig;
+  rhythm: RhythmTrainerConfig;
+  presets: Preset[];
+};
+
+export const DEFAULT_STATE: MetronomeState = {
   bpm: 100,
+  bpm_unit: 'group',
   numerator: 4,
   denominator: 4,
-  subdivision: 1 as 1 | 2 | 3 | 4,
-  sound: 'click' as SoundId,
+  grouping: [1, 1, 1, 1],
+  beats: [
+    { level: 'accent', figure: 'quarter' },
+    { level: 'normal', figure: 'quarter' },
+    { level: 'normal', figure: 'quarter' },
+    { level: 'normal', figure: 'quarter' },
+  ],
+  sound: 'click',
   click_volume: 0.7,
   accent_volume: 0.9,
-  beat_accents: [true, false, false, false] as boolean[],
-  trainer: DEFAULT_TRAINER,
-  presets: [] as Preset[],
+  master_volume: 1,
+  timer: DEFAULT_TIMER,
+  practice: DEFAULT_PRACTICE,
+  rhythm: DEFAULT_RHYTHM,
+  presets: [],
 };
 
-export type MetronomeState = typeof DEFAULT_STATE;
+const clampNum = (v: unknown, lo: number, hi: number, fallback: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
+
+const asSound = (v: unknown): SoundId =>
+  SOUND_PRESETS.some((p) => p.id === v) ? (v as SoundId) : DEFAULT_STATE.sound;
+
+/** A file without `bpm_unit` predates it and counted the denominator note —
+ *  keep that so its audible tempo is unchanged. */
+const asUnit = (v: unknown): BpmUnit => (v === 'group' || v === 'denominator' ? v : 'denominator');
+
+type Loose = Partial<Record<string, unknown>>;
+
+const tempoOf = (p: Loose) => {
+  const bar = normalizeBar(p);
+  const bpm_unit = asUnit(p.bpm_unit);
+  const bpm = clampBpmFor({ ...bar, bpm_unit }, typeof p.bpm === 'number' && Number.isFinite(p.bpm) ? p.bpm : DEFAULT_STATE.bpm);
+  return { ...bar, bpm, bpm_unit };
+};
+
+/** Coerce a stored / remote preset (current or legacy shape); null when it
+ *  has no id or name. */
+export const normalizePreset = (raw: unknown): Preset | null => {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw as Loose;
+  if (typeof p.id !== 'string' || !p.id || typeof p.name !== 'string' || !p.name) return null;
+  return {
+    id: p.id,
+    name: p.name,
+    ...tempoOf(p),
+    sound: asSound(p.sound),
+    timer: p.timer ? normalizeTimer(p.timer) : null,
+    practice: p.practice ? normalizePractice(p.practice) : null,
+  };
+};
+
+/** Coerce whatever `metronome_get_state` returned (any app version) into a
+ *  full, valid state. Missing fields take defaults; never throws. */
+export const normalizeState = (raw: unknown): MetronomeState => {
+  const s = (raw && typeof raw === 'object' ? raw : {}) as Loose;
+  return {
+    ...tempoOf(s),
+    sound: asSound(s.sound),
+    click_volume: clampNum(s.click_volume, 0, 1, DEFAULT_STATE.click_volume),
+    accent_volume: clampNum(s.accent_volume, 0, 1, DEFAULT_STATE.accent_volume),
+    master_volume: clampNum(s.master_volume, 0, 1, DEFAULT_STATE.master_volume),
+    timer: normalizeTimer(s.timer),
+    practice: normalizePractice(s.practice, s.trainer),
+    rhythm: normalizeRhythm(s.rhythm),
+    presets: Array.isArray(s.presets)
+      ? s.presets.map(normalizePreset).filter((p): p is Preset => p !== null)
+      : [],
+  };
+};
