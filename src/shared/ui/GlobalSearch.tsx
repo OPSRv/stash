@@ -108,7 +108,7 @@ export const GlobalSearch = ({
         aria-label="Global search"
         className="rounded-xl w-full max-w-[560px] overflow-hidden"
         style={{
-          background: 'var(--bg-elev)',
+          background: 'var(--bg-elev-solid)',
           border: '1px solid var(--hairline)',
         }}
         onClick={(e) => e.stopPropagation()}

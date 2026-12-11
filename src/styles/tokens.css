@@ -251,7 +251,14 @@
       var(--bg-pane-solid) calc(var(--stash-surface-opacity) * 100%),
       transparent
     );
-    --bg-elev: #262626;
+    --bg-elev-solid: #262626;
+    /* Nested surface on a card — translucent like `--bg-pane`. Floating UI
+     * (menus, popovers, toasts, tooltips) uses `--bg-elev-solid`. */
+    --bg-elev: color-mix(
+      in srgb,
+      var(--bg-elev-solid) calc(var(--stash-surface-opacity) * 100%),
+      transparent
+    );
     --bg-hover: rgba(255, 255, 255, 0.04);
     --bg-row-active: rgba(255, 255, 255, 0.06);
     /* Unfilled part of gauges, sliders and progress bars. */
@@ -358,7 +365,7 @@
     --bg-sidebar: #ededeb;
     --bg-pane-solid: #ffffff;
     /* Nested surfaces sit on white panes, so elev must differ from pane. */
-    --bg-elev: #efefed;
+    --bg-elev-solid: #efefed;
     --bg-hover: rgba(0, 0, 0, 0.035);
     --bg-row-active: rgba(0, 0, 0, 0.05);
     --bg-track: rgba(0, 0, 0, 0.12);
@@ -471,7 +478,7 @@
    * readable over any content (xterm scrollback, images in the web module).
    * Both themes come from the surface tokens. */
   .stash-context-menu {
-    background: var(--bg-elev);
+    background: var(--bg-elev-solid);
     border: 1px solid var(--hairline-strong);
   }
 
@@ -489,7 +496,7 @@
    * the heavier 12 px radius and 18 px padding. The shadow recipe lives
    * in `--sh-floating` so light-theme picks up the right alpha + inset. */
   .floating-panel {
-    background: var(--bg-elev);
+    background: var(--bg-elev-solid);
     border: 0.5px solid var(--hairline-strong);
     border-radius: var(--r-xl);
     box-shadow: var(--sh-floating);
@@ -567,7 +574,7 @@
    * lightens to 0.4 white in light, with an 8 px blur and 80 % saturation
    * to mimic macOS native modal scrims. */
   .modal-panel {
-    background: var(--bg-elev);
+    background: var(--bg-elev-solid);
     border: 0.5px solid var(--hairline-strong);
     border-radius: var(--r-2xl);
     padding: 18px;
@@ -816,7 +823,7 @@
    * themes come from the token swap. */
   .tip-label {
     padding: 6px 10px;
-    background: var(--bg-elev);
+    background: var(--bg-elev-solid);
     color: var(--fg);
     font: var(--t-ui-sm);
     line-height: 1;
@@ -916,7 +923,7 @@
   }
 
   .select-popup {
-    background: var(--bg-elev);
+    background: var(--bg-elev-solid);
     border: 1px solid var(--hairline-strong);
     box-shadow:
       0 12px 28px -8px rgba(0, 0, 0, 0.55),

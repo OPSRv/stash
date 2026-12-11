@@ -17,7 +17,7 @@ const variantBorder: Record<ToastVariant, string> = {
 const variantBackground = (variant: ToastVariant): string => {
   if (variant === 'success') return 'var(--color-success-bg)';
   if (variant === 'error') return 'var(--color-danger-bg)';
-  return 'var(--bg-elev)';
+  return 'var(--bg-elev-solid)';
 };
 
 export const ToastCard = ({ toast, onDismiss }: ToastCardProps) => {

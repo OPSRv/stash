@@ -47,6 +47,20 @@ pub fn set_popup_pinned(app: &AppHandle, pinned: bool) {
     apply_popup_level(app);
 }
 
+/// Is the popup pinned on top right now?
+pub fn popup_pinned() -> bool {
+    POPUP_PINNED.load(Ordering::SeqCst)
+}
+
+/// Should losing focus hide the popup? Never while it is pinned; otherwise
+/// only when nothing has suspended auto-hide (`auto_hide_enabled`, the
+/// `set_popup_auto_hide` flag native dialogs, drags and the AI tab toggle).
+/// The pin is kept apart from that flag on purpose: those callers flip it
+/// back to `true` when they finish, which must not unpin the popup.
+pub fn hides_on_blur(pinned: bool, auto_hide_enabled: bool) -> bool {
+    !pinned && auto_hide_enabled
+}
+
 /// Light windows shown / hidden.
 pub fn set_light_active(app: &AppHandle, active: bool) {
     if LIGHT_ACTIVE.swap(active, Ordering::SeqCst) != active {
@@ -86,5 +100,14 @@ mod tests {
         assert_eq!(popup_level(true, true), ABOVE_LIGHT);
         const { assert!(LIGHT > 24, "the light must cover the menu bar") };
         const { assert!(ABOVE_LIGHT > LIGHT) };
+    }
+
+    #[test]
+    fn a_pinned_popup_never_hides_on_blur() {
+        assert!(hides_on_blur(false, true));
+        assert!(!hides_on_blur(false, false));
+        // Auto-hide re-enabled by a finished drag / dialog must not unpin.
+        assert!(!hides_on_blur(true, true));
+        assert!(!hides_on_blur(true, false));
     }
 }

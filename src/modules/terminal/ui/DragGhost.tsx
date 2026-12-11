@@ -29,7 +29,7 @@ export const DragGhost = ({
       fontSize: 11,
       background: hasTarget
         ? 'var(--stash-accent)'
-        : 'var(--bg-elev)',
+        : 'var(--bg-elev-solid)',
       color: hasTarget
         ? 'var(--accent-fg)'
         : 'var(--fg)',

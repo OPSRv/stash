@@ -992,7 +992,7 @@ export const WebShell = () => {
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 200),
             top: Math.min(contextMenu.y, window.innerHeight - 280),
-            background: 'var(--bg-elev)',
+            background: 'var(--bg-elev-solid)',
           }}
         >
           <ContextMenuItem

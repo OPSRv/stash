@@ -209,7 +209,7 @@ export const PedalSelect = ({
             ref={listRef}
             role="listbox"
             tabIndex={-1}
-            className="scroll-area fixed min-w-max rounded-xl border border-[var(--hairline-strong)] bg-[var(--bg-elev)] p-1"
+            className="scroll-area fixed min-w-max rounded-xl border border-[var(--hairline-strong)] bg-[var(--bg-elev-solid)] p-1"
             style={{
               left: coords?.left,
               top: coords?.top,

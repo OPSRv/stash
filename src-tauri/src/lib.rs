@@ -112,11 +112,14 @@ fn hide_popup(app: tauri::AppHandle) {
     }
 }
 
-/// Toggle the popup's "always on top" pin. Bundles three things that have
+/// Toggle the popup's "always on top" pin. Bundles the things that have
 /// to move together: the NSPanel window level (so the popup stays above
 /// other apps' windows and fullscreen apps), `hidesOnDeactivate` (so
 /// switching to another app doesn't make AppKit auto-hide the panel),
-/// and the blur auto-hide flag the Tauri-side handler reads.
+/// and the pinned flag the blur handler reads. The pin is deliberately
+/// NOT stored in `PopupAutoHide`: that flag is toggled by every native
+/// dialog, header drag and the AI tab, and each of them re-enabling it
+/// used to silently unpin the popup.
 ///
 /// On macOS we deliberately do NOT also call `set_always_on_top` —
 /// Tauri's implementation calls `NSWindow.setLevel(NSFloatingWindowLevel=3)`
@@ -125,9 +128,6 @@ fn hide_popup(app: tauri::AppHandle) {
 /// pin button looks active.
 #[tauri::command]
 fn set_popup_pinned(app: tauri::AppHandle, pinned: bool) {
-    if let Some(auto_hide) = app.try_state::<Arc<PopupAutoHide>>() {
-        auto_hide.0.store(!pinned, Ordering::SeqCst);
-    }
     // NSStatusWindowLevel = 25, above normal windows (0), floating panels
     // (3) and the menu bar (24). Combined with the `FullScreenAuxiliary`
     // collection behaviour set at panel creation, the popup stays above
@@ -1479,7 +1479,10 @@ pub fn run() {
                 let app_handle = app.handle().clone();
                 win.on_window_event(move |event| match event {
                     WindowEvent::Focused(false) => {
-                        if auto_hide_clone.0.load(Ordering::SeqCst) {
+                        if platform::window_level::hides_on_blur(
+                            platform::window_level::popup_pinned(),
+                            auto_hide_clone.0.load(Ordering::SeqCst),
+                        ) {
                             // Ghosts instead of hiding while a take records.
                             popup_ghost::hide(&app_handle, &win_clone.as_ref().window());
                         }

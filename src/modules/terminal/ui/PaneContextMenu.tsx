@@ -105,7 +105,7 @@ export const PaneContextMenu = ({
         top,
         width: MENU_W,
         zIndex: 1000,
-        background: 'var(--bg-elev)',
+        background: 'var(--bg-elev-solid)',
         border: '1px solid var(--hairline)',
         borderRadius: 6,
         boxShadow: '0 8px 24px rgba(0,0,0,0.4)',

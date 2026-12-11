@@ -866,10 +866,10 @@ export const PopupShell = () => {
             onClick={async () => {
               const next = !pinned;
               setPinned(next);
-              // One Rust command bundles: NSPanel window level, auto-hide
-              // flag, and the cross-platform `set_always_on_top` fallback.
-              // Bundling avoids the race the split front-end sequence had
-              // (level set after blur fired, auto-hide stale).
+              // One Rust command bundles: NSPanel window level, the pinned
+              // flag the blur handler checks, and the cross-platform
+              // `set_always_on_top` fallback. The pin is independent of
+              // `set_popup_auto_hide`, so drags and dialogs can't undo it.
               await invoke('set_popup_pinned', { pinned: next }).catch(
                 () => {},
               );
