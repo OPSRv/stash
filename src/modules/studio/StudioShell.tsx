@@ -40,6 +40,9 @@ const CircleShell = lazy(() =>
 // Lazy and mounted only while its section is open (the light itself lives in
 // Rust-owned windows, so collapsing the section never turns it off).
 const LightPanel = lazy(() => import('../light').then((m) => ({ default: m.LightPanel })));
+// Lazy and mounted only while its section is open: the journal is a
+// read-only view (capture runs in Rust whether it's open or not).
+const PracticeJournal = lazy(() => import('../practice').then((m) => ({ default: m.PracticeJournal })));
 // Lazy and mounted only while its section is open: the tuner holds the
 // microphone, so collapsing the section unmounts it and releases the mic.
 const TunerShell = lazy(() => import('../tuner').then((m) => ({ default: m.TunerShell })));
@@ -208,6 +211,18 @@ export const StudioShell = () => {
                 {layout.open.light && (
                   <Suspense fallback={<CenterSpinner />}>
                     <LightPanel />
+                  </Suspense>
+                )}
+              </CollapsibleSection>
+              <CollapsibleSection
+                title="Practice journal"
+                open={layout.open.journal}
+                onOpenChange={(o) => setOpen('journal', o)}
+                bodyClassName="flex shrink-0 flex-col"
+              >
+                {layout.open.journal && (
+                  <Suspense fallback={<CenterSpinner />}>
+                    <PracticeJournal />
                   </Suspense>
                 )}
               </CollapsibleSection>

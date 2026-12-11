@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { StatCard } from './StatCard';
-import { Sparkline } from '../../modules/system/Sparkline';
+import { Sparkline } from './Sparkline';
 import { Badge } from './Badge';
 
 const meta = {

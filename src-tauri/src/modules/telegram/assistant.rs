@@ -726,6 +726,7 @@ pub fn build_runtime_assistant(
     crate::modules::circle::agent::register_tools(&mut tools, app);
     crate::modules::valeton::agent::register_tools(&mut tools, app);
     crate::modules::recorder::agent::register_tools(&mut tools, app);
+    crate::modules::practice::agent::register_tools(&mut tools, app);
     crate::modules::light::agent::register_tools(&mut tools, app);
     crate::modules::music::agent::register_tools(&mut tools, app);
 

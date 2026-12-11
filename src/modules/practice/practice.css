@@ -1,0 +1,162 @@
+/* Practice journal (Studio). Charts are flat accent marks on the card
+ * surface: no gradients, no glow; colours come from tokens / `accent(α)`. */
+
+/* ---- minutes chart ---- */
+.practice-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.practice-chart__plot {
+  position: relative;
+  height: 148px;
+  padding-top: 18px;
+  touch-action: pan-y;
+  cursor: crosshair;
+  /* Baseline */
+  border-bottom: 1px solid var(--hairline);
+}
+.practice-chart__peak {
+  position: absolute;
+  top: 0;
+  left: 0;
+  line-height: 1;
+}
+/* Peak gridline */
+.practice-chart__plot::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 18px;
+  border-top: 1px dashed var(--hairline);
+  pointer-events: none;
+}
+.practice-chart__bars,
+.practice-chart__ticks {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(2px, 1.2%, 8px);
+}
+.practice-chart__bars {
+  height: 100%;
+  align-items: end;
+}
+.practice-chart__col {
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.practice-chart__bar {
+  width: 100%;
+  max-width: 28px;
+  border-radius: 5px 5px 2px 2px;
+  transition:
+    height 180ms ease,
+    background-color 120ms ease;
+}
+.practice-chart__stub {
+  width: 100%;
+  max-width: 28px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--hairline-strong);
+}
+.practice-chart__ticks > span {
+  text-align: center;
+  white-space: nowrap;
+  overflow: visible;
+  line-height: 1;
+}
+
+/* ---- exercises ---- */
+.practice-ex__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: var(--r-card-inner);
+  transition: background-color 120ms ease;
+}
+.practice-ex__row:hover,
+.practice-ex__row[aria-expanded='true'] {
+  background: var(--bg-hover);
+}
+.practice-ex__detail {
+  padding: 4px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.practice-ex__big {
+  position: relative;
+  height: 112px;
+  padding: 14px 0;
+}
+.practice-ex__axis-top,
+.practice-ex__axis-bottom {
+  position: absolute;
+  right: 0;
+  line-height: 1;
+}
+.practice-ex__axis-top {
+  top: 0;
+}
+.practice-ex__axis-bottom {
+  bottom: 0;
+}
+
+/* ---- streak heatmap ---- */
+.practice-heat {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.practice-heat__rows {
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  width: 2rem;
+  flex: none;
+}
+.practice-heat__rows > span {
+  display: flex;
+  align-items: center;
+  line-height: 1;
+}
+.practice-heat__grid {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, auto);
+  /* Cells cap at 22 px so the calendar stays a compact strip on wide
+   * columns and shrinks (never overflows) on a phone. */
+  grid-template-columns: repeat(12, minmax(0, 22px));
+  gap: 4px;
+  touch-action: pan-y;
+}
+.practice-heat__cell {
+  aspect-ratio: 1;
+  border-radius: 4px;
+}
+.practice-heat__cell--today {
+  outline: 1.5px solid var(--fg-mute);
+  outline-offset: 1px;
+}
+.practice-heat__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .practice-chart__bar,
+  .practice-ex__row {
+    transition: none;
+  }
+}

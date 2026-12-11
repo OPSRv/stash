@@ -8,7 +8,7 @@ import { Badge } from '../../shared/ui/Badge';
 import { Card } from '../../shared/ui/Card';
 import { CardGrid, PageCanvas } from '../../shared/ui/PageCanvas';
 import { RadialGauge } from './RadialGauge';
-import { Sparkline } from './Sparkline';
+import { Sparkline } from '../../shared/ui/Sparkline';
 import { dashboardMetrics, type DashboardMetrics, type NetIface } from './api';
 import { formatBytes } from './format';
 import { usePausedInterval } from './usePausedInterval';

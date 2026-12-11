@@ -957,6 +957,10 @@ pub fn run() {
             modules::telegram::digest::telegram_get_digest_settings,
             modules::telegram::digest::telegram_set_digest_settings,
             modules::telegram::digest::telegram_send_digest_now,
+            modules::practice::commands::practice_dashboard,
+            modules::practice::commands::practice_log,
+            modules::practice::commands::practice_delete_session,
+            modules::practice::commands::practice_clear,
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -1137,6 +1141,22 @@ pub fn run() {
             // Plugin FX: the VST3/AU host sidecar lives under `fxhost/` and is
             // only spawned when the user turns FX on.
             app.manage(modules::recorder::fx::FxState::new(data_dir.join("fxhost")));
+            // Practice journal — passive capture from `metronome:status` /
+            // `recorder:saved`, own SQLite store.
+            match Connection::open(data_dir.join("practice.sqlite"))
+                .map_err(|e| e.to_string())
+                .and_then(|c| modules::practice::repo::PracticeRepo::new(c).map_err(|e| e.to_string()))
+            {
+                Ok(repo) => {
+                    let practice = Arc::new(modules::practice::PracticeState::new(
+                        repo,
+                        data_dir.join("metronome.json"),
+                    ));
+                    app.manage(Arc::clone(&practice));
+                    modules::practice::init(app.handle(), &practice);
+                }
+                Err(e) => tracing::error!("practice repo init failed: {e}"),
+            }
             // Floating camera preview window — geometry persisted across runs.
             app.manage(CameraFloatState::load(data_dir.join("camera_float.json")));
             // Screen fill light — settings in light.json; restores any display
@@ -1250,6 +1270,7 @@ pub fn run() {
             modules::drums::agent::register_commands(&telegram_state, app.handle());
             modules::tuner::agent::register_commands(&telegram_state, app.handle());
             modules::recorder::agent::register_commands(&telegram_state, app.handle());
+            modules::practice::agent::register_commands(&telegram_state, app.handle());
             modules::light::agent::register_commands(&telegram_state, app.handle());
             modules::valeton::agent::register_commands(&telegram_state, app.handle());
 

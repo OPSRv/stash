@@ -18,6 +18,7 @@ pub mod npm_scripts;
 pub mod ocr;
 pub mod oled;
 pub mod pomodoro;
+pub mod practice;
 pub mod recorder;
 pub mod search;
 pub mod separator;

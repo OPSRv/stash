@@ -212,6 +212,18 @@ pub async fn build_digest(app: &AppHandle, state: &TelegramState) -> Reply {
         .unwrap_or_default();
     let offset = super::inbox::local_offset_seconds_public();
     let now = now_secs();
+    // Practice journal: daily recap, or last week's summary on the first
+    // digest day of the week. Omitted when there was no practice.
+    let settings = DigestSettings::load(state);
+    if settings.practice {
+        if let Some(practice) = crate::modules::practice::state(app) {
+            let weekly = is_first_digest_day(settings.weekdays, local_day(now + offset));
+            if let Some(section) = crate::modules::practice::digest::digest_section(&practice, weekly) {
+                text.push_str(section.trim());
+                text.push_str("\n\n");
+            }
+        }
+    }
     text.push_str(&format_today_reminders(&reminders, now, offset));
     // Rest of today's Calendar.app events (osascript is blocking; failures
     // — no permission, Calendar not running — just omit the section).
@@ -226,6 +238,13 @@ pub async fn build_digest(app: &AppHandle, state: &TelegramState) -> Reply {
         keyboard: Some(digest_keyboard()),
         ..Default::default()
     }
+}
+
+/// Today is the first enabled digest weekday of its week — the day the
+/// weekly practice summary goes out.
+pub(crate) fn is_first_digest_day(weekdays: u8, day: i64) -> bool {
+    let mask = weekdays & DIGEST_ALL_DAYS;
+    mask != 0 && mask.trailing_zeros() == weekday_index(day)
 }
 
 fn minutes_until_local_midnight(now: i64, offset: i64) -> u32 {
@@ -378,7 +397,7 @@ fn settings_card(s: &DigestSettings, notice: Option<&str>) -> Reply {
         text.push_str("\n\n");
     }
     text.push_str(&format!(
-        "🌅 *Ранковий дайджест*\n\nСтатус: {}\nЧас: {}\nДні: {}",
+        "🌅 *Ранковий дайджест*\n\nСтатус: {}\nЧас: {}\nДні: {}\nПрактика: {}",
         if s.enabled {
             "✅ увімкнено"
         } else {
@@ -386,6 +405,7 @@ fn settings_card(s: &DigestSettings, notice: Option<&str>) -> Reply {
         },
         s.time,
         format_days(s.weekdays),
+        if s.practice { "так" } else { "ні" },
     ));
     let mark = |on: bool, label: &str| {
         if on {
@@ -420,7 +440,13 @@ fn settings_card(s: &DigestSettings, notice: Option<&str>) -> Reply {
         text,
         keyboard: Some(InlineKeyboard {
             rows: vec![
-                vec![toggle],
+                vec![
+                    toggle,
+                    InlineButton::new(
+                        if s.practice { "🎸 Без практики" } else { "🎸 З практикою" },
+                        if s.practice { "refresh:digest:practice off" } else { "refresh:digest:practice on" },
+                    ),
+                ],
                 times,
                 days,
                 vec![
@@ -442,7 +468,7 @@ impl CommandHandler for DigestCmd {
         "Ранковий дайджест: cockpit + нагадування на сьогодні за розкладом"
     }
     fn usage(&self) -> &'static str {
-        "/digest [on|off|time HH:MM|days будні|now]"
+        "/digest [on|off|time HH:MM|days будні|practice on|off|now]"
     }
     async fn handle(&self, ctx: Ctx, args: &str) -> Reply {
         let args = args.trim();
@@ -498,6 +524,17 @@ impl CommandHandler for DigestCmd {
                     Some("⚠️ Дні: `all`, `weekdays`, `weekends` або список `пн,ср,пт`"),
                 ),
             },
+            "practice" => match rest.to_lowercase().as_str() {
+                "on" | "так" => update(
+                    DigestSettings { practice: true, ..current.clone() },
+                    "🎸 Практика в дайджесті: так",
+                ),
+                "off" | "ні" => update(
+                    DigestSettings { practice: false, ..current.clone() },
+                    "🎸 Практика в дайджесті: ні",
+                ),
+                _ => settings_card(&current, Some("⚠️ `/digest practice on` або `off`")),
+            },
             "now" | "preview" => build_digest(&ctx.app, state).await,
             _ => Reply::text(format!("Usage: `{}`", self.usage())),
         }
@@ -513,6 +550,7 @@ fn settings_json(s: &DigestSettings) -> Value {
         "enabled": s.enabled,
         "time": s.time,
         "weekdays": days_to_names(s.weekdays),
+        "practice": s.practice,
     })
 }
 
@@ -526,8 +564,10 @@ impl Tool for ConfigureDigest {
          reminders pushed to Telegram once a day). Omit every field to just \
          read the current settings. `time` is local 24h HH:MM. `weekdays` is \
          either a preset ('all', 'weekdays', 'weekends') or a list of days \
-         ('mon'..'sun'). Set `send_now: true` to push the digest immediately. \
-         Returns the resulting settings."
+         ('mon'..'sun'). `practice` toggles the practice-journal section (a \
+         daily recap, plus last week's summary on the first digest day of the \
+         week; omitted when there was no practice). Set `send_now: true` to \
+         push the digest immediately. Returns the resulting settings."
     }
     fn schema(&self) -> Value {
         json!({
@@ -542,6 +582,7 @@ impl Tool for ConfigureDigest {
                         { "type": "array", "items": { "type": "string", "enum": ["mon","tue","wed","thu","fri","sat","sun"] }, "minItems": 1 }
                     ]
                 },
+                "practice": { "type": "boolean", "description": "Include the practice-journal section." },
                 "send_now": { "type": "boolean", "description": "Push the digest to Telegram right now." }
             },
             "additionalProperties": false
@@ -552,6 +593,10 @@ impl Tool for ConfigureDigest {
         let mut changed = false;
         if let Some(b) = args.get("enabled").and_then(Value::as_bool) {
             next.enabled = b;
+            changed = true;
+        }
+        if let Some(b) = args.get("practice").and_then(Value::as_bool) {
+            next.practice = b;
             changed = true;
         }
         if let Some(t) = args.get("time").and_then(Value::as_str) {
@@ -624,6 +669,17 @@ pub async fn telegram_send_digest_now(app: AppHandle) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn weekly_practice_goes_out_on_first_digest_day() {
+        let monday = 20_437; // 2025-12-15
+        assert_eq!(super::weekday_index(monday), 0);
+        assert!(super::is_first_digest_day(super::DIGEST_ALL_DAYS, monday));
+        assert!(!super::is_first_digest_day(super::DIGEST_ALL_DAYS, monday + 1));
+        assert!(super::is_first_digest_day(super::DIGEST_WEEKENDS, monday + 5));
+        assert!(!super::is_first_digest_day(super::DIGEST_WEEKENDS, monday + 6));
+        assert!(!super::is_first_digest_day(0, monday));
+    }
+
+    #[test]
     fn minutes_until_midnight_counts_rest_of_local_day() {
         // 23:00 UTC with +2h offset → 01:00 local → 23h left.
         assert_eq!(super::minutes_until_local_midnight(82_800, 7_200), 23 * 60);
@@ -637,6 +693,7 @@ mod tests {
             enabled,
             time: time.into(),
             weekdays,
+            practice: true,
         }
     }
 

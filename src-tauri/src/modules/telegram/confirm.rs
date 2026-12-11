@@ -205,6 +205,11 @@ pub fn tool_needs_confirmation(name: &str, args: &Value) -> bool {
             args.get("action").and_then(Value::as_str).is_some_and(|a| a.trim() == "remove_track")
                 && args.get("take_id").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty())
         }
+        // Dropping practice history (one session or the whole journal).
+        "practice_journal" => args
+            .get("action")
+            .and_then(Value::as_str)
+            .is_some_and(|a| matches!(a.trim().to_ascii_lowercase().as_str(), "delete" | "clear")),
         // Saving overwrites a stored GP-5 patch on the device.
         "valeton_copy_block" | "valeton_apply_preset" => {
             args.get("save").and_then(Value::as_bool) == Some(true)

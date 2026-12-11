@@ -15,7 +15,7 @@ const defaultPresetName = (s: MetronomeState): string => {
   const shared = commonFigure(s.beats);
   const rhythm = shared === null ? ' · mixed' : shared === 'quarter' ? '' : ` · ${figureLabel(shared).toLowerCase()}`;
   const unit = notesPerBeat(s) > 1 ? tempoUnitGlyph(s) : '';
-  const extras = `${s.timer.enabled ? ' · timer' : ''}${s.practice.ramp.enabled ? ' · ramp' : ''}`;
+  const extras = `${s.timer.enabled ? ' · timer' : ''}${s.practice.ramp.enabled ? ' · speed trainer' : ''}`;
   return `${unit ? `${unit}=` : ''}${s.bpm} · ${barSummary(s, s.bpm).split(' · ')[0]}${rhythm}${extras}`;
 };
 

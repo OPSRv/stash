@@ -24,23 +24,87 @@
   color: var(--accent-fg);
 }
 
-/* Flat input-level bar: neutral track, accent fill while a take rolls. */
-.recorder-meter {
+/* Input meter: dB bar (accent → amber → red zones, stops from TS via
+   `--warn-at` / `--hot-at`), peak-hold tick, readout, clip light. The rAF
+   loop only writes `--lvl` / `--hold` / `--hold-on` (0..1) — the fill is
+   clipped and the tick translated, so a frame never re-lays out. */
+.recorder-level {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 24px;
+}
+
+.recorder-level-track {
   position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 6px;
-  width: 100%;
   border-radius: 9999px;
   background: var(--bg-track);
   overflow: hidden;
 }
 
-.recorder-meter-fill {
-  display: block;
-  height: 100%;
-  width: 0;
-  border-radius: 9999px;
-  background: rgb(var(--stash-accent-rgb));
-  transition: width 60ms linear;
+.recorder-level-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to right,
+    rgb(var(--stash-accent-rgb)) 0 var(--warn-at, 80%),
+    var(--warn) var(--warn-at, 80%) var(--hot-at, 95%),
+    var(--danger) var(--hot-at, 95%) 100%
+  );
+  clip-path: inset(0 calc((1 - var(--lvl, 0)) * 100%) 0 0);
+}
+
+/* Full-width carrier slid left so its right edge (the tick) sits at --hold. */
+.recorder-level-hold {
+  position: absolute;
+  inset: 0;
+  transform: translateX(calc((var(--hold, 0) - 1) * 100%));
+  opacity: var(--hold-on, 0);
+  pointer-events: none;
+}
+
+.recorder-level-hold::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--fg);
+}
+
+.recorder-level-readout {
+  flex-shrink: 0;
+  width: 3.75em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.recorder-level[data-live] .recorder-level-readout {
+  color: var(--fg-mute);
+}
+
+/* Clip light: dim pill until latched, then solid red until clicked. */
+.recorder-clip {
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 20px;
+  color: var(--fg-ghost);
+  background: var(--bg-elev);
+  cursor: pointer;
+}
+
+.recorder-clip[data-clipped] {
+  color: var(--bg-pane);
+  background: var(--color-danger-fg);
 }
 
 /* Inline notices inside the card — tinted inner surfaces, no borders. */
@@ -115,7 +179,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .recorder-meter-fill,
   .recorder-take {
     transition: none;
   }

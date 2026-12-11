@@ -29,7 +29,11 @@ import {
   normalizePractice,
   normalizeRhythm,
   normalizeTimer,
+  RAMP_SECONDS_MAX,
+  RAMP_SECONDS_MIN,
   rampDone,
+  rampFraction,
+  rampStepDue,
   rampNextBpm,
   timerEndsAt,
 } from './session';
@@ -111,23 +115,56 @@ describe('countdown timer', () => {
   });
 });
 
-describe('tempo ramp', () => {
+describe('speed trainer (tempo ramp)', () => {
   const up = { ...DEFAULT_PRACTICE.ramp, enabled: true, step_bpm: 5, every_bars: 2, target_bpm: 110 };
+  const bars = (n: number) => ({ bars: n, sec: n * 2 });
 
   it('steps up every N bars and stops at the target', () => {
-    expect(rampNextBpm(up, 1, 100, 240)).toBeNull();
-    expect(rampNextBpm(up, 2, 100, 240)).toBe(105);
-    expect(rampNextBpm(up, 4, 108, 240)).toBe(110);
-    expect(rampNextBpm(up, 6, 110, 240)).toBeNull();
-    expect(rampDone(up, 6, 110, 240)).toBe(false);
-    expect(rampDone({ ...up, at_target: 'stop' }, 6, 110, 240)).toBe(true);
+    expect(rampNextBpm(up, bars(1), 100, 240)).toBeNull();
+    expect(rampNextBpm(up, bars(2), 100, 240)).toBe(105);
+    expect(rampNextBpm(up, bars(2), 108, 240)).toBe(110);
+    expect(rampNextBpm(up, bars(2), 110, 240)).toBeNull();
+    expect(rampDone(up, bars(2), 110, 240)).toBe(false);
+    expect(rampDone({ ...up, at_target: 'stop' }, bars(2), 110, 240)).toBe(true);
+    expect(rampDone({ ...up, at_target: 'stop' }, bars(1), 110, 240)).toBe(false);
   });
 
   it('steps down to the target', () => {
     const down = { ...up, direction: 'down' as const, target_bpm: 90 };
-    expect(rampNextBpm(down, 2, 100, 240)).toBe(95);
-    expect(rampNextBpm(down, 2, 92, 240)).toBe(90);
-    expect(rampNextBpm(down, 2, 90, 240)).toBeNull();
+    expect(rampNextBpm(down, bars(2), 100, 240)).toBe(95);
+    expect(rampNextBpm(down, bars(2), 92, 240)).toBe(90);
+    expect(rampNextBpm(down, bars(2), 90, 240)).toBeNull();
+  });
+
+  it('time interval: steps at the first bar line at/after N seconds, ignoring bars', () => {
+    const timed = { ...up, every_unit: 'seconds' as const, every_seconds: 30, every_bars: 1 };
+    expect(rampStepDue(timed, { bars: 14, sec: 28 })).toBe(false);
+    expect(rampNextBpm(timed, { bars: 14, sec: 28 }, 100, 240)).toBeNull();
+    expect(rampStepDue(timed, { bars: 15, sec: 30 })).toBe(true);
+    expect(rampNextBpm(timed, { bars: 15, sec: 31.4 }, 100, 240)).toBe(105);
+    expect(rampDone({ ...timed, at_target: 'stop' }, { bars: 2, sec: 29.9 }, 110, 240)).toBe(false);
+    expect(rampDone({ ...timed, at_target: 'stop' }, { bars: 16, sec: 32 }, 110, 240)).toBe(true);
+  });
+
+  it('bars interval never fires at the run start', () => {
+    expect(rampStepDue(up, { bars: 0, sec: 0 })).toBe(false);
+  });
+
+  it('progress runs from start to target in the ramp direction', () => {
+    expect(rampFraction(up, 100, 100, 240)).toBe(0);
+    expect(rampFraction(up, 100, 105, 240)).toBe(0.5);
+    expect(rampFraction(up, 100, 110, 240)).toBe(1);
+    expect(rampFraction(up, 120, 120, 240)).toBe(1);
+    expect(rampFraction({ ...up, direction: 'down', target_bpm: 80 }, 100, 90, 240)).toBe(0.5);
+  });
+
+  it('normalises the interval unit and seconds; legacy states load as bars', () => {
+    const p = normalizePractice({ ramp: { enabled: true, every_unit: 'seconds', every_seconds: 1 } });
+    expect(p.ramp).toMatchObject({ every_unit: 'seconds', every_seconds: RAMP_SECONDS_MIN });
+    expect(normalizePractice({ ramp: { every_seconds: 99999 } }).ramp.every_seconds).toBe(RAMP_SECONDS_MAX);
+    expect(normalizePractice({ ramp: { every_unit: 'minutes' } }).ramp.every_unit).toBe('bars');
+    const legacy = normalizePractice({ ramp: { enabled: true, step_bpm: 5, every_bars: 2, target_bpm: 140, start_bpm: 100 } });
+    expect(legacy.ramp).toMatchObject({ every_unit: 'bars', every_bars: 2, every_seconds: 60, start_bpm: 100 });
   });
 
   it('loads the legacy trainer as an upward ramp', () => {

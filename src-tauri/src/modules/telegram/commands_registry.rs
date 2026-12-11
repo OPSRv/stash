@@ -244,7 +244,7 @@ const HELP_CATEGORIES: &[(&str, &[&str])] = &[
     ),
     (
         "🎵 Музика",
-        &["music", "metronome", "drums", "tuner", "record", "fx", "light", "valeton", "stems", "bpm"],
+        &["music", "metronome", "drums", "tuner", "record", "practice", "fx", "light", "valeton", "stems", "bpm"],
     ),
     ("📁 Файли та медіа", &["dl", "tr"]),
     (

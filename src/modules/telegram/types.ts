@@ -91,6 +91,8 @@ export type DigestSettings = {
   /// Local 24h `HH:MM`.
   time: string;
   weekdays: number;
+  /// Practice-journal section (daily recap + weekly summary).
+  practice: boolean;
 };
 
 /// Payload of the `telegram:status` event — `error` is `null` once

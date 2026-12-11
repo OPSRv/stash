@@ -28,6 +28,7 @@ import { useSessionTracks } from './hooks/useSessionTracks';
 import { getSharedAudioContext } from '../../shared/audio/sharedAudioContext';
 import { CameraPreview } from './components/CameraPreview';
 import { CountInDisplay } from './components/CountInDisplay';
+import { InputLevel } from './components/InputLevel';
 import { RecordingRow } from './components/RecordingRow';
 import { SessionTracks } from './components/SessionTracks';
 import { FxPanel } from './fx/FxPanel';
@@ -632,7 +633,6 @@ export const RecorderShell = ({
     </div>
   );
 
-  const meterPct = recording ? Math.round(Math.min(1, level) * 100) : 0;
   const subheading = busy ? (
     <span className="inline-flex items-center gap-1.5">
       <span className="recorder-rec-dot" aria-hidden />
@@ -671,8 +671,8 @@ export const RecorderShell = ({
           )}
           {preview && !previewHost && <div className="aspect-video shrink-0">{preview}</div>}
 
-          {/* Hero: big record / stop button beside the take clock and a flat
-              input-level bar (accent fill on the neutral track). */}
+          {/* Hero: big record / stop button beside the take clock and the
+              input meter (live before Record too — see `InputLevel`). */}
           <div className="flex shrink-0 items-center gap-4">
             <Tooltip label={recordLabel}>
               <button
@@ -714,9 +714,13 @@ export const RecorderShell = ({
                   </span>
                 )}
               </div>
-              <div className="recorder-meter" aria-hidden>
-                <span className="recorder-meter-fill" style={{ width: `${meterPct}%` }} />
-              </div>
+              <InputLevel
+                deviceId={engine.deviceId}
+                channel={engine.channel}
+                gain={engine.gain}
+                fxActive={fx.active}
+                capturing={recording || countingIn}
+              />
             </div>
           </div>
 

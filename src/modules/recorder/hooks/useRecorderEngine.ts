@@ -123,7 +123,7 @@ const readSavedGain = (): number => {
 
 /** Placeholder ids (`__audioinput_0`) stand in for devices whose real id is
  *  hidden until permission is granted — never pass them as a constraint. */
-const realId = (id: string | null): string | null => (id && !id.startsWith('__') ? id : null);
+export const realId = (id: string | null): string | null => (id && !id.startsWith('__') ? id : null);
 
 const readSavedMode = (): RecordMode => (read(MODE_PREF_KEY) === 'video' ? 'video' : 'audio');
 
@@ -143,7 +143,7 @@ const readSavedChannel = (): InputChannel => {
  *  quiet" complaint. We want the full, unprocessed interface level; the in-app
  *  gain stage is the only thing allowed to scale it. Stereo + 48 kHz so an
  *  audio interface isn't folded down to a mono 44.1 kHz voice path. */
-const RAW_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
+export const RAW_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   echoCancellation: false,
   noiseSuppression: false,
   autoGainControl: false,
@@ -225,7 +225,7 @@ const contextToPerf = (ctx: AudioContext): ((t: number) => number) => {
   return (t) => perfNow + (t - ctxNow) * 1000;
 };
 
-const isPermissionError = (e: unknown): boolean => {
+export const isPermissionError = (e: unknown): boolean => {
   const name = (e as DOMException | undefined)?.name;
   return name === 'NotAllowedError' || name === 'SecurityError';
 };

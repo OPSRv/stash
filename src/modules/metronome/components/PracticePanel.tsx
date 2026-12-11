@@ -1,3 +1,4 @@
+import { Button } from '../../../shared/ui/Button';
 import { SegmentedControl } from '../../../shared/ui/SegmentedControl';
 import { Toggle } from '../../../shared/ui/Toggle';
 import {
@@ -8,8 +9,17 @@ import {
   type MetronomeState,
 } from '../metronome.constants';
 import { bpmRange } from '../rhythm';
-import type { GapConfig, PracticeConfig, RampConfig, RandomMuteConfig } from '../session';
+import {
+  formatClock,
+  RAMP_SECONDS_MAX,
+  RAMP_SECONDS_MIN,
+  type GapConfig,
+  type PracticeConfig,
+  type RampConfig,
+  type RandomMuteConfig,
+} from '../session';
 import { Stepper } from './Stepper';
+import { nextSeconds } from './TimerPanel';
 import { ToolField, ToolRow } from './ToolRow';
 
 type Props = {
@@ -19,10 +29,24 @@ type Props = {
 
 const bars = (n: number) => (n === 1 ? 'bar' : 'bars');
 
+/** Quick time intervals for the speed trainer (seconds). */
+const QUICK_INTERVALS = [
+  { sec: 30, label: '30 s' },
+  { sec: 60, label: '1 min' },
+  { sec: 120, label: '2 min' },
+  { sec: 300, label: '5 min' },
+] as const;
+
+/** `4 bars` / `2:00`. */
+export const rampEveryLabel = (r: RampConfig) =>
+  r.every_unit === 'seconds' ? formatClock(r.every_seconds) : `${r.every_bars} ${bars(r.every_bars)}`;
+/** `+5 / 4 bars`. */
+export const rampStepLabel = (r: RampConfig) => `${r.direction === 'up' ? '+' : '−'}${r.step_bpm} / ${rampEveryLabel(r)}`;
+
 /** Short status text for a tool — shared by the panel hints and the card's
  *  status chips so both always read the same. */
 export const rampLabel = (r: RampConfig) =>
-  `${r.direction === 'up' ? '↗ +' : '↘ −'}${r.step_bpm} / ${r.every_bars} ${bars(r.every_bars)} → ${r.target_bpm}`;
+  `${r.direction === 'up' ? '↗' : '↘'} ${r.start_bpm !== null ? `${r.start_bpm} → ` : '→ '}${r.target_bpm} · ${rampStepLabel(r)}`;
 export const gapLabel = (g: GapConfig) => `Gap ${g.on_bars}/${g.off_bars}`;
 export const muteLabel = (m: RandomMuteConfig) => `Mute ${m.percent}%`;
 
@@ -34,8 +58,8 @@ const Switch = ({ label, checked, onChange }: { label: string; checked: boolean;
   </label>
 );
 
-/** Setup → Practice: tempo ramp, gap click and random mute. Each tool acts
- *  on whole bars, decided at the bar line. */
+/** Setup → Practice: speed trainer, gap click and random mute. Each tool
+ *  acts on whole bars, decided at the bar line. */
 export const PracticePanel = ({ state, onPatch }: Props) => {
   const { ramp, gap, random_mute } = state.practice;
   const range = bpmRange(state);
@@ -47,16 +71,16 @@ export const PracticePanel = ({ state, onPatch }: Props) => {
   return (
     <>
       <ToolRow
-        label="Tempo ramp"
+        label="Speed trainer"
         enabled={ramp.enabled}
         onToggle={(enabled) => setRamp({ enabled })}
-        toggleLabel="Tempo ramp"
-        hint={ramp.enabled ? rampLabel(ramp) : 'Speed up (or slow down) as you play'}
+        toggleLabel="Speed trainer"
+        hint={ramp.enabled ? rampLabel(ramp) : 'Step the tempo up (or down) as you play'}
         testId="trainer-row"
       >
         <ToolField caption="Direction">
           <SegmentedControl
-            ariaLabel="Ramp direction"
+            ariaLabel="Speed trainer direction"
             size="sm"
             value={ramp.direction}
             onChange={(direction) => setRamp({ direction })}
@@ -66,53 +90,16 @@ export const PracticePanel = ({ state, onPatch }: Props) => {
             ]}
           />
         </ToolField>
-        <ToolField caption="Step">
-          <Stepper
-            value={ramp.step_bpm}
-            min={TRAINER_STEP_MIN}
-            max={TRAINER_STEP_MAX}
-            onChange={(step_bpm) => setRamp({ step_bpm })}
-            decLabel="Decrease Step"
-            incLabel="Increase Step"
-            suffix="bpm"
-            testId="trainer-step"
-          />
-        </ToolField>
-        <ToolField caption="Every">
-          <Stepper
-            value={ramp.every_bars}
-            min={TRAINER_BARS_MIN}
-            max={TRAINER_BARS_MAX}
-            onChange={(every_bars) => setRamp({ every_bars })}
-            decLabel="Decrease Every"
-            incLabel="Increase Every"
-            suffix={bars(ramp.every_bars)}
-            testId="trainer-bars"
-          />
-        </ToolField>
-        <ToolField caption="Target">
-          <Stepper
-            value={ramp.target_bpm}
-            min={range.min}
-            max={range.max}
-            onChange={(target_bpm) => setRamp({ target_bpm })}
-            decLabel="Decrease Target"
-            incLabel="Increase Target"
-            suffix="bpm"
-            valueWidth={30}
-            testId="trainer-target"
-          />
-        </ToolField>
         <ToolField caption="Start at">
           <div className="metro-tool-inline">
             <SegmentedControl
-              ariaLabel="Ramp start"
+              ariaLabel="Speed trainer start"
               size="sm"
               value={ramp.start_bpm === null ? 'current' : 'set'}
               onChange={(v) => setRamp({ start_bpm: v === 'current' ? null : state.bpm })}
               options={[
                 { value: 'current', label: 'Current', title: 'Start from the current tempo' },
-                { value: 'set', label: 'Fixed', title: 'Start from a fixed tempo' },
+                { value: 'set', label: 'Fixed', title: 'Jump to a fixed tempo on play' },
               ]}
             />
             {ramp.start_bpm !== null && (
@@ -130,6 +117,89 @@ export const PracticePanel = ({ state, onPatch }: Props) => {
             )}
           </div>
         </ToolField>
+        <ToolField caption="Target">
+          <Stepper
+            value={ramp.target_bpm}
+            min={range.min}
+            max={range.max}
+            onChange={(target_bpm) => setRamp({ target_bpm })}
+            decLabel="Decrease Target"
+            incLabel="Increase Target"
+            suffix="bpm"
+            valueWidth={30}
+            testId="trainer-target"
+          />
+        </ToolField>
+        <ToolField caption="Step">
+          <Stepper
+            value={ramp.step_bpm}
+            min={TRAINER_STEP_MIN}
+            max={TRAINER_STEP_MAX}
+            onChange={(step_bpm) => setRamp({ step_bpm })}
+            decLabel="Decrease Step"
+            incLabel="Increase Step"
+            suffix="bpm"
+            testId="trainer-step"
+          />
+        </ToolField>
+        <ToolField caption="Every">
+          <div className="metro-tool-inline">
+            <SegmentedControl
+              ariaLabel="Step interval unit"
+              size="sm"
+              value={ramp.every_unit}
+              onChange={(every_unit) => setRamp({ every_unit })}
+              options={[
+                { value: 'bars', label: 'Bars', title: 'Step every few bars' },
+                { value: 'seconds', label: 'Time', title: 'Step every few seconds or minutes (on the next bar line)' },
+              ]}
+            />
+            {ramp.every_unit === 'bars' ? (
+              <Stepper
+                value={ramp.every_bars}
+                min={TRAINER_BARS_MIN}
+                max={TRAINER_BARS_MAX}
+                onChange={(every_bars) => setRamp({ every_bars })}
+                decLabel="Decrease Every"
+                incLabel="Increase Every"
+                suffix={bars(ramp.every_bars)}
+                testId="trainer-bars"
+              />
+            ) : (
+              <>
+                <Stepper
+                  value={ramp.every_seconds}
+                  min={RAMP_SECONDS_MIN}
+                  max={RAMP_SECONDS_MAX}
+                  next={nextSeconds}
+                  format={formatClock}
+                  onChange={(every_seconds) => setRamp({ every_seconds })}
+                  decLabel="Shorter interval"
+                  incLabel="Longer interval"
+                  valueWidth={40}
+                  testId="trainer-seconds"
+                />
+                <div className="metro-quick" role="group" aria-label="Quick intervals">
+                  {QUICK_INTERVALS.map(({ sec, label }) => {
+                    const on = ramp.every_seconds === sec;
+                    return (
+                      <Button
+                        key={sec}
+                        size="xs"
+                        variant={on ? 'soft' : 'ghost'}
+                        tone={on ? 'accent' : 'neutral'}
+                        aria-pressed={on}
+                        onClick={() => setRamp({ every_seconds: sec })}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        </ToolField>
         <ToolField caption="At target">
           <SegmentedControl
             ariaLabel="At the target tempo"
@@ -142,6 +212,11 @@ export const PracticePanel = ({ state, onPatch }: Props) => {
             ]}
           />
         </ToolField>
+        {ramp.every_unit === 'seconds' && (
+          <div className="metro-tool-foot">
+            <span className="text-meta t-tertiary">Each step lands on the first bar line after the time is up.</span>
+          </div>
+        )}
       </ToolRow>
 
       <ToolRow

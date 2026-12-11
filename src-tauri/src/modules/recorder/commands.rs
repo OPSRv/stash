@@ -509,6 +509,8 @@ pub async fn recorder_finish(
         }
         first = Recording { note: first.note.take(), ..to_recording_in(&repo, repo.get(&take_id).ok().flatten().ok_or("take vanished")?, &state.audio_dir) };
     }
+    // Take-saved broadcast (the practice journal counts takes).
+    let _ = tauri::Emitter::emit(&app, "recorder:saved", serde_json::json!({ "id": first.id, "duration_ms": first.duration_ms }));
     Ok(first)
 }
 

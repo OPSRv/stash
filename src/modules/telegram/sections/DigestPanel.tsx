@@ -145,6 +145,19 @@ export function DigestPanel() {
       />
 
       <SettingRow
+        title="Practice summary"
+        description="Yesterday's practice daily, last week's summary on the first digest day of the week. Skipped when you didn't practise."
+        control={
+          <Toggle
+            checked={settings.practice}
+            label="Practice summary"
+            disabled={!settings.enabled}
+            onChange={(practice) => void mutate({ ...settings, practice })}
+          />
+        }
+      />
+
+      <SettingRow
         title="Send digest now"
         description={note ?? 'Push the digest to your chat immediately.'}
         control={

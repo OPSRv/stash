@@ -484,7 +484,8 @@
   gap: 6px;
   margin-top: 12px;
 }
-.metro-chip--timer {
+.metro-chip--timer,
+.metro-chip--ramp {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -514,6 +515,45 @@
 }
 .metro-chip-btn {
   gap: 6px;
+}
+/* Speed trainer: start → target track + next-step countdown. */
+.metro-chip--ramp {
+  gap: 6px;
+  padding-left: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+.metro-ramp-track {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-track);
+}
+.metro-ramp-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--stash-accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 240ms linear;
+}
+.metro-ramp-next {
+  min-width: 78px;
+  white-space: nowrap;
+}
+@container (max-width: 420px) {
+  .metro-ramp-step {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .metro-ramp-fill {
+    transition: none;
+  }
 }
 
 /* ---------- Session states on the beat strip ---------- */

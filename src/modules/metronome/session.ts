@@ -3,7 +3,8 @@
  * build time, so every tool is bar-synchronous and testable:
  *
  *  - countdown timer (`timerEndsAt`),
- *  - practice tools: tempo ramp (`rampNextBpm`, driven on the main thread),
+ *  - practice tools: speed trainer / tempo ramp (`rampNextBpm`, driven on the
+ *    main thread; steps every N bars or every N seconds, always on a bar line),
  *    gap click and random mute (`applyPractice` on the bar's event list),
  *  - rhythm trainer / flash cards (`nextTrainerBar`, `applyClickMode`).
  *
@@ -33,17 +34,25 @@ export const TIMER_BARS_MAX = 999;
 
 export const DEFAULT_TIMER: TimerConfig = { enabled: false, mode: 'time', seconds: 300, bars: 32, on_end: 'stop' };
 
+export type RampUnit = 'bars' | 'seconds';
 export type RampConfig = {
   enabled: boolean;
   direction: 'up' | 'down';
   step_bpm: number;
+  /** Step interval unit. Time steps still land on the next bar line. */
+  every_unit: RampUnit;
   every_bars: number;
+  /** Interval in seconds (`every_unit: 'seconds'`), 5 s – 30 min. */
+  every_seconds: number;
   target_bpm: number;
   /** BPM to jump to on play; null = start from the current tempo. */
   start_bpm: number | null;
   /** What to do once the target has been held for one more step. */
   at_target: 'keep' | 'stop';
 };
+
+export const RAMP_SECONDS_MIN = 5;
+export const RAMP_SECONDS_MAX = 30 * 60;
 
 export type GapConfig = { enabled: boolean; on_bars: number; off_bars: number; keep_downbeat: boolean };
 export type RandomMuteConfig = { enabled: boolean; percent: number; allow_downbeat: boolean };
@@ -54,7 +63,9 @@ export const DEFAULT_PRACTICE: PracticeConfig = {
     enabled: false,
     direction: 'up',
     step_bpm: 4,
+    every_unit: 'bars',
     every_bars: 4,
+    every_seconds: 60,
     target_bpm: 160,
     start_bpm: null,
     at_target: 'keep',
@@ -137,7 +148,9 @@ export const normalizePractice = (raw: unknown, legacyTrainer?: unknown): Practi
       enabled: bool(r.enabled, d.ramp.enabled),
       direction: oneOf(r.direction, ['up', 'down'] as const, d.ramp.direction),
       step_bpm: num(r.step_bpm, 1, 50, d.ramp.step_bpm),
+      every_unit: oneOf(r.every_unit, ['bars', 'seconds'] as const, d.ramp.every_unit),
       every_bars: num(r.every_bars, 1, 64, d.ramp.every_bars),
+      every_seconds: num(r.every_seconds, RAMP_SECONDS_MIN, RAMP_SECONDS_MAX, d.ramp.every_seconds),
       target_bpm: num(r.target_bpm, 40, 960, d.ramp.target_bpm),
       start_bpm: typeof r.start_bpm === 'number' ? num(r.start_bpm, 40, 960, 100) : null,
       at_target: oneOf(r.at_target, ['keep', 'stop'] as const, d.ramp.at_target),
@@ -210,23 +223,45 @@ export const formatClock = (sec: number): string => {
 
 // ---------------------------------------------------------------- ramp
 
-/** Next BPM after `barsCompleted` bars, or null for no change. At the target
- *  it returns null (`at_target: keep`); `rampDone` tells the caller to stop. */
-export const rampNextBpm = (ramp: RampConfig, barsCompleted: number, bpm: number, max: number): number | null => {
-  if (!ramp.enabled || barsCompleted <= 0 || ramp.every_bars <= 0) return null;
-  if (barsCompleted % ramp.every_bars !== 0) return null;
-  const target = Math.max(40, Math.min(max, ramp.target_bpm));
+/** How long the speed trainer has run since its last step (or since play),
+ *  measured at a bar line: whole bars and audio seconds. */
+export type RampClock = { bars: number; sec: number };
+
+/** Is a step due at this bar line? Bars mode: exactly every N bars. Time
+ *  mode: the first bar line at/after N seconds — so the tempo never changes
+ *  mid-bar. The caller restarts its clock whenever a step is due. */
+export const rampStepDue = (ramp: RampConfig, since: RampClock): boolean =>
+  ramp.every_unit === 'seconds'
+    ? since.sec >= ramp.every_seconds - 1e-6
+    : since.bars > 0 && since.bars >= ramp.every_bars;
+
+/** Effective target BPM inside the meter's range. */
+export const rampTarget = (ramp: RampConfig, max: number) => Math.max(40, Math.min(max, ramp.target_bpm));
+
+/** Next BPM at a due step, or null for no change. At the target it returns
+ *  null (`at_target: keep`); `rampDone` tells the caller to stop. */
+export const rampNextBpm = (ramp: RampConfig, since: RampClock, bpm: number, max: number): number | null => {
+  if (!ramp.enabled || !rampStepDue(ramp, since)) return null;
+  const target = rampTarget(ramp, max);
   if (ramp.direction === 'up') return bpm >= target ? null : Math.min(target, bpm + ramp.step_bpm);
   return bpm <= target ? null : Math.max(target, bpm - ramp.step_bpm);
 };
 
-/** At a ramp step with the target already reached and `at_target: stop`. */
-export const rampDone = (ramp: RampConfig, barsCompleted: number, bpm: number, max: number): boolean =>
+/** At a due step with the target already reached and `at_target: stop`. */
+export const rampDone = (ramp: RampConfig, since: RampClock, bpm: number, max: number): boolean =>
   ramp.enabled &&
   ramp.at_target === 'stop' &&
-  barsCompleted > 0 &&
-  barsCompleted % ramp.every_bars === 0 &&
-  rampNextBpm(ramp, barsCompleted, bpm, max) === null;
+  rampStepDue(ramp, since) &&
+  rampNextBpm(ramp, since, bpm, max) === null;
+
+/** 0 → 1 of the way from `from` to the target (1 when there is no way to go
+ *  in the ramp's direction). */
+export const rampFraction = (ramp: RampConfig, from: number, bpm: number, max: number): number => {
+  const span = rampTarget(ramp, max) - from;
+  const sign = ramp.direction === 'up' ? 1 : -1;
+  if (span * sign <= 0) return 1;
+  return Math.max(0, Math.min(1, (bpm - from) / span));
+};
 
 // ---------------------------------------------------------------- practice
 

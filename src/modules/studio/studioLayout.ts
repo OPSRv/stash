@@ -2,7 +2,7 @@
  *  Stored as one JSON object under `stash:studio:layout`. Keys missing from
  *  an older saved object fall back to their defaults. */
 
-export type StudioToolId = 'recorder' | 'metronome' | 'tuner' | 'drums' | 'circle' | 'light';
+export type StudioToolId = 'recorder' | 'metronome' | 'tuner' | 'drums' | 'circle' | 'light' | 'journal';
 
 export type StudioLayout = {
   /** Width of the Recorder column, percent of the Studio width. */
@@ -23,6 +23,7 @@ export const DEFAULT_LAYOUT: StudioLayout = {
     drums: false,
     circle: false,
     light: false,
+    journal: false,
   },
 };
 

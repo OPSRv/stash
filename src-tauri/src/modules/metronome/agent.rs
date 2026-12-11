@@ -15,10 +15,11 @@ use crate::modules::metronome::rhythm::{
     SUBDIVISION_FIGURES,
 };
 use crate::modules::metronome::session::{
-    is_figure_id, AtTarget, PracticeConfig, RampConfig, RampDirection, RhythmClick,
+    is_figure_id, AtTarget, PracticeConfig, RampConfig, RampDirection, RampUnit, RhythmClick,
     RhythmTrainerConfig, TimerConfig, TimerEnd, TimerMode, DECK_LEVELS, GAP_BARS_MAX,
-    RAMP_BARS_MAX, RAMP_BPM_MAX, RAMP_BPM_MIN, RAMP_STEP_MAX, RHYTHM_EVERY, TIMER_BARS_MAX,
-    TIMER_BARS_MIN, TIMER_SECONDS_MAX, TIMER_SECONDS_MIN,
+    RAMP_BARS_MAX, RAMP_BPM_MAX, RAMP_BPM_MIN, RAMP_SECONDS_MAX, RAMP_SECONDS_MIN,
+    RAMP_STEP_MAX, RHYTHM_EVERY, TIMER_BARS_MAX, TIMER_BARS_MIN, TIMER_SECONDS_MAX,
+    TIMER_SECONDS_MIN,
 };
 use crate::modules::metronome::state::{MetronomeState, Preset as MetronomePreset};
 use crate::modules::telegram::agent_util::{
@@ -100,10 +101,14 @@ pub struct MetronomeArgs {
     pub timer_bars: Option<u32>,
     pub timer_mode: Option<TimerMode>,
     pub timer_end: Option<TimerEnd>,
-    // Tempo ramp (`practice.ramp`; `trainer*` names kept from phase 1).
+    // Speed trainer (`practice.ramp`; `trainer*` names kept from phase 1).
     pub trainer_enabled: Option<bool>,
     pub trainer_step: Option<u32>,
     pub trainer_bars: Option<u32>,
+    /// Time-based step interval (seconds).
+    pub ramp_seconds: Option<u32>,
+    /// Explicit interval unit; otherwise implied by `ramp_seconds` / `trainer_bars`.
+    pub ramp_unit: Option<RampUnit>,
     pub trainer_target: Option<u32>,
     pub ramp_direction: Option<RampDirection>,
     /// `Some(None)` = start from the current tempo.
@@ -145,7 +150,8 @@ impl CommandHandler for MetronomeCmd {
         "Керувати метрономом. Приклади: `start bpm=140 sig=6/8`, `sig=6/8 unit=note bpm=360`, \
          `sig=7/8 grouping=2+2+3`, `figures=quarter,eighths,x-xx,rest`, `levels=x.m.`, `stop`, \
          `bpm=+5`, `timer=5m timer_end=chime`, `ramp=up step=4 bars=2 target=120 ramp_from=80`, \
-         `gap=2/2`, `mute=30%`, `rhythm=on deck=2 rhythm_every=2`, `preset=\"Slow blues\"`. \
+         `ramp=+5/2m:100-140` (тренер швидкості: +5 bpm кожні 2 хв від 100 до 140), \
+         `ramp=-4/8bars:90`, `ramp_every=30s`, `gap=2/2`, `mute=30%`, `rhythm=on deck=2 rhythm_every=2`, `preset=\"Slow blues\"`. \
          unit=beat рахує долю групи (♩. у 6/8), unit=note — ноту знаменника (♪). \
          volume=/master= — загальна гучність метронома; vol=/click_vol= — баланс кліку й акценту."
     }
@@ -154,7 +160,9 @@ impl CommandHandler for MetronomeCmd {
          [grouping=2+2+3] [sub=1..4] [figure=<id|x-x>] [figures=<id|x-x>,…] [levels=x.m.] \
          [sound=click|wood|beep] [master=0..100|volume=0..100] [vol=0..100] [accent_vol=0..100] \
          [timer=off|on|5m|90s|1m30s|16bars] [timer_end=stop|chime] [timer_mode=time|bars] \
-         [ramp=up|down|on|off] [step=N] [bars=N] [target=N] [ramp_from=current|N] [ramp_end=keep|stop] \
+         [ramp=up|down|on|off|±STEP/EVERY[:FROM-TO|:TO]] [step=N] [bars=N] \
+         [ramp_every=4bars|4|30s|2m|1m30s] [ramp_unit=bars|seconds] [target=N] \
+         [ramp_from=current|N] [ramp_end=keep|stop] \
          [gap=2/2|on|off] [gap_downbeat=on|off] [mute=30%|on|off] [mute_downbeat=on|off] \
          [rhythm=on|off] [deck=1..4|<id>,…] [rhythm_every=1|2|4|8] [rhythm_click=full|beats|downbeat] \
          [call_response=on|off] [preset=<name>] [save=<name>] [delete=<name>]"
@@ -288,21 +296,31 @@ enum TimerLen {
     Bars(u32),
 }
 
+/// `16bars` / `16bar` / `16b` → 16.
+fn parse_bars_suffix(val: &str) -> Option<Option<u32>> {
+    ["bars", "bar", "b"]
+        .iter()
+        .find_map(|suffix| val.strip_suffix(suffix).map(|n| n.parse().ok()))
+}
+
 fn parse_timer_len(val: &str) -> Option<TimerLen> {
     let clamp_s = |s: u64| (s.min(u32::MAX as u64) as u32).clamp(TIMER_SECONDS_MIN, TIMER_SECONDS_MAX);
-    for suffix in ["bars", "bar", "b"] {
-        if let Some(n) = val.strip_suffix(suffix) {
-            let n: u32 = n.parse().ok()?;
-            return Some(TimerLen::Bars(n.clamp(TIMER_BARS_MIN, TIMER_BARS_MAX)));
-        }
+    if let Some(n) = parse_bars_suffix(val) {
+        return Some(TimerLen::Bars(n?.clamp(TIMER_BARS_MIN, TIMER_BARS_MAX)));
     }
     if let Ok(min) = val.parse::<u64>() {
         return Some(TimerLen::Seconds(clamp_s(min.saturating_mul(60))));
     }
+    parse_duration_secs(val).map(|s| TimerLen::Seconds(clamp_s(s)))
+}
+
+/// Unit-suffixed duration: `90s`, `3m`, `1m30s`, `1h`, `2:30` (no bare numbers —
+/// callers decide what those mean).
+fn parse_duration_secs(val: &str) -> Option<u64> {
     if let Some((m, s)) = val.split_once(':') {
         let m: u64 = m.parse().ok()?;
         let s: u64 = s.parse().ok().filter(|s| *s < 60)?;
-        return Some(TimerLen::Seconds(clamp_s(m.saturating_mul(60) + s)));
+        return Some(m.saturating_mul(60) + s);
     }
     let bytes = val.as_bytes();
     let (mut i, mut total) = (0usize, 0u64);
@@ -324,7 +342,67 @@ fn parse_timer_len(val: &str) -> Option<TimerLen> {
         };
         total = total.saturating_add(n.saturating_mul(mult));
     }
-    (!val.is_empty()).then(|| TimerLen::Seconds(clamp_s(total)))
+    (!val.is_empty()).then_some(total)
+}
+
+/// Speed-trainer step interval: `4bars` / `4b` / bare `4` = bars (1–64),
+/// a duration (`30s`, `2m`, `1m30s`, `1:30`) = seconds (5 s – 30 min).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RampEvery {
+    Bars(u32),
+    Seconds(u32),
+}
+
+fn parse_ramp_every(val: &str) -> Option<RampEvery> {
+    let bars = parse_bars_suffix(val).or_else(|| val.parse::<u32>().ok().map(Some));
+    if let Some(n) = bars {
+        return Some(RampEvery::Bars(n?.clamp(1, RAMP_BARS_MAX)));
+    }
+    let s = parse_duration_secs(val)?;
+    Some(RampEvery::Seconds(
+        (s.min(u32::MAX as u64) as u32).clamp(RAMP_SECONDS_MIN, RAMP_SECONDS_MAX),
+    ))
+}
+
+/// Compact speed trainer: `+5/2m:100-140`, `-4/8bars:90`, `+2/4`.
+/// Sign = direction, then step / interval, then optional `:FROM-TO` or `:TO`.
+fn parse_ramp_compact(val: &str, out: &mut MetronomeArgs) -> Result<(), String> {
+    let bad = || {
+        format!("ramp: очікую ±КРОК/ІНТЕРВАЛ[:ВІД-ДО] (напр. +5/2m:100-140), отримано `{val}`")
+    };
+    let (dir, rest) = match val.chars().next() {
+        Some('+') => (RampDirection::Up, &val[1..]),
+        Some('-') => (RampDirection::Down, &val[1..]),
+        Some('−') => (RampDirection::Down, &val['−'.len_utf8()..]),
+        _ => return Err(bad()),
+    };
+    let (step, rest) = rest.split_once('/').ok_or_else(bad)?;
+    let (every, range) = match rest.rsplit_once(':') {
+        // `1:30` is a duration, not `1` + `:30` — only split when the tail
+        // holds a BPM (≥ 2 digits or a range).
+        Some((e, r)) if r.contains('-') || r.parse::<u32>().map_or(false, |n| n >= RAMP_BPM_MIN) => {
+            (e, Some(r))
+        }
+        _ => (rest, None),
+    };
+    out.trainer_step = Some(parse_ranged_u32("ramp step", step, 1, RAMP_STEP_MAX)?);
+    match parse_ramp_every(every).ok_or_else(bad)? {
+        RampEvery::Bars(b) => out.trainer_bars = Some(b),
+        RampEvery::Seconds(s) => out.ramp_seconds = Some(s),
+    }
+    if let Some(r) = range {
+        let bpm = |v: &str| parse_ranged_u32("ramp bpm", v, RAMP_BPM_MIN, RAMP_BPM_MAX);
+        match r.split_once('-') {
+            Some((from, to)) => {
+                out.ramp_from = Some(Some(bpm(from)?));
+                out.trainer_target = Some(bpm(to)?);
+            }
+            None => out.trainer_target = Some(bpm(r)?),
+        }
+    }
+    out.ramp_direction = Some(dir);
+    out.trainer_enabled = Some(true);
+    Ok(())
 }
 
 fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
@@ -490,6 +568,7 @@ fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
                             format!("trainer має бути on|off, отримано `{val}`")
                         })?);
                     }
+                    "ramp" if val.contains('/') => parse_ramp_compact(val, &mut out)?,
                     "ramp" => match RampDirection::parse(val) {
                         Some(dir) => {
                             out.ramp_direction = Some(dir);
@@ -509,6 +588,18 @@ fn parse_metronome_args(args: &str) -> Result<MetronomeArgs, String> {
                     }
                     "trainer_bars" | "bars" | "ramp_bars" => {
                         out.trainer_bars = Some(parse_ranged_u32("trainer_bars", val, 1, RAMP_BARS_MAX)?);
+                    }
+                    "ramp_every" | "every" => match parse_ramp_every(val) {
+                        Some(RampEvery::Bars(b)) => out.trainer_bars = Some(b),
+                        Some(RampEvery::Seconds(s)) => out.ramp_seconds = Some(s),
+                        None => {
+                            return Err(format!(
+                                "ramp_every очікує такти (4bars, 4) або час (30s, 2m, 1m30s), отримано `{val}`"
+                            ))
+                        }
+                    },
+                    "ramp_unit" => {
+                        out.ramp_unit = Some(parse_choice(key, val, RampUnit::parse, "bars|seconds")?);
                     }
                     "trainer_target" | "target" | "ramp_target" => {
                         out.trainer_target =
@@ -772,6 +863,14 @@ fn resolve_metronome(
     set(&mut r.enabled, args.trainer_enabled, &mut practice_touched);
     set(&mut r.step_bpm, args.trainer_step, &mut practice_touched);
     set(&mut r.every_bars, args.trainer_bars, &mut practice_touched);
+    set(&mut r.every_seconds, args.ramp_seconds, &mut practice_touched);
+    // Explicit unit wins; otherwise the interval you gave picks it.
+    let unit = args.ramp_unit.or(match (args.ramp_seconds, args.trainer_bars) {
+        (Some(_), _) => Some(RampUnit::Seconds),
+        (None, Some(_)) => Some(RampUnit::Bars),
+        _ => None,
+    });
+    set(&mut r.every_unit, unit, &mut practice_touched);
     set(&mut r.target_bpm, args.trainer_target, &mut practice_touched);
     set(&mut r.direction, args.ramp_direction, &mut practice_touched);
     set(&mut r.start_bpm, args.ramp_from, &mut practice_touched);
@@ -928,7 +1027,15 @@ fn timer_label(t: &TimerConfig) -> String {
     format!("таймер {len}, {end}")
 }
 
-/// `темп ↗ +4 / 4 такти → 160 (з 80, стоп)`.
+/// Step interval as words: `4 такти` / `2:00`.
+fn ramp_every_label(r: &RampConfig) -> String {
+    match r.every_unit {
+        RampUnit::Bars => format!("{} {}", r.every_bars, bars_word(r.every_bars)),
+        RampUnit::Seconds => format_clock(r.every_seconds),
+    }
+}
+
+/// `тренер швидкості ↗ +4 / 4 такти → 160 (з 80, стоп)`.
 fn ramp_label(r: &RampConfig) -> String {
     let (arrow, sign) = match r.direction {
         RampDirection::Up => ("↗", '+'),
@@ -947,10 +1054,9 @@ fn ramp_label(r: &RampConfig) -> String {
         format!(" ({})", extra.join(", "))
     };
     format!(
-        "темп {arrow} {sign}{} / {} {} → {}{extra}",
+        "тренер швидкості {arrow} {sign}{} / {} → {}{extra}",
         r.step_bpm,
-        r.every_bars,
-        bars_word(r.every_bars),
+        ramp_every_label(r),
         r.target_bpm
     )
 }
@@ -1204,7 +1310,7 @@ fn metronome_keyboard(st: &MetronomeState, playing: Option<bool>) -> InlineKeybo
             ]
         },
         vec![
-            switch("🎯 Темп", st.practice.ramp.enabled, "ramp"),
+            switch("🎯 Швидкість", st.practice.ramp.enabled, "ramp"),
             switch("⏱", st.timer.enabled, "timer"),
             switch("🃏", st.rhythm.enabled, "rhythm"),
         ],
@@ -1318,6 +1424,12 @@ fn ramp_slash(r: &Map<String, Value>, parts: &mut Vec<String>) -> Result<(), Str
     }
     if let Some(v) = get_u64(r, "every_bars") {
         parts.push(format!("ramp_bars={v}"));
+    }
+    if let Some(v) = get_u64(r, "every_seconds") {
+        parts.push(format!("ramp_every={v}s"));
+    }
+    if let Some(u) = r.get("every_unit").map(|v| word("ramp.every_unit", v)).transpose()?.flatten() {
+        parts.push(format!("ramp_unit={u}"));
     }
     if let Some(v) = get_u64(r, "target_bpm") {
         parts.push(format!("ramp_target={v}"));
@@ -1553,8 +1665,8 @@ impl Tool for MetronomeControl {
          (e.g. 7/8 = 2+2+3), the per-beat bar (each beat card has a level \
          accent|normal|mute and a rhythm figure), sound, the overall master volume (master_volume) plus the \
          click-vs-accent balance (click_volume / accent_volume), a practice \
-         countdown timer, practice tools (tempo ramp up or \
-         down, gap click, random mute), the rhythm flash-card trainer, and \
+         countdown timer, practice tools (speed trainer = tempo ramp up or \
+         down every N bars or every N seconds, gap click, random mute), the rhythm flash-card trainer, and \
          saved presets (apply / save current / delete). \
          BPM UNIT: in meters grouped all in 3s (6/8, 9/8, 12/8, 6/16) \
          bpm_unit \"group\" counts the dotted group (6/8 ♩. = 120) and \
@@ -1578,7 +1690,10 @@ impl Tool for MetronomeControl {
          bars then stop\" → timer{enabled:true, mode:\"bars\", bars:16, \
          on_end:\"stop\"}; \"speed up from 80 to 120 by 4 every 2 bars\" → \
          practice.ramp{enabled:true, direction:\"up\", start_bpm:80, \
-         target_bpm:120, step_bpm:4, every_bars:2}; \"drop the click every \
+         target_bpm:120, step_bpm:4, every_bars:2}; \"speed trainer 100 to \
+         140, +5 every 2 minutes\" → practice.ramp{enabled:true, direction:\"up\", \
+         start_bpm:100, target_bpm:140, step_bpm:5, every_unit:\"seconds\", \
+         every_seconds:120}; \"drop the click every \
          other 2 bars\" → practice.gap{enabled:true, on_bars:2, off_bars:2}; \
          \"randomly mute 30% of beats\" → practice.random_mute{enabled:true, \
          percent:30}; \"random flash cards level 2\" → \
@@ -1704,12 +1819,14 @@ impl Tool for MetronomeControl {
                     "properties": {
                         "ramp": {
                             "type": "object",
-                            "description": "Tempo ramp: change BPM by step_bpm every every_bars bars until target_bpm.",
+                            "description": "Speed trainer (tempo ramp): change BPM by step_bpm every every_bars bars (every_unit bars) or every every_seconds seconds (every_unit seconds — the step still lands on the next bar line) until target_bpm.",
                             "properties": {
                                 "enabled": { "type": "boolean" },
                                 "direction": { "type": "string", "enum": ["up", "down"] },
                                 "step_bpm": { "type": "integer", "minimum": 1, "maximum": 50 },
+                                "every_unit": { "type": "string", "enum": ["bars", "seconds"], "description": "Step interval unit. Setting only every_bars or only every_seconds picks the unit implicitly." },
                                 "every_bars": { "type": "integer", "minimum": 1, "maximum": 64 },
+                                "every_seconds": { "type": "integer", "minimum": 5, "maximum": 1800, "description": "Interval in seconds (5 s – 30 min); 2 minutes = 120." },
                                 "target_bpm": { "type": "integer", "minimum": 40, "maximum": 960 },
                                 "start_bpm": { "type": ["integer", "null"], "minimum": 40, "maximum": 960, "description": "Jump to this BPM on play; null = start from the current tempo." },
                                 "at_target": { "type": "string", "enum": ["keep", "stop"], "description": "keep playing at the target, or stop after one more step there." }
@@ -2275,6 +2392,39 @@ mod tests {
         assert!(parse_metronome_args("ramp=sideways").unwrap_err().contains("ramp"));
         assert!(parse_metronome_args("ramp_from=10").unwrap_err().contains("ramp_from"));
         assert!(parse_metronome_args("ramp_end=loop").unwrap_err().contains("ramp_end"));
+    }
+
+    #[test]
+    fn parses_speed_trainer_time_interval_and_compact_form() {
+        let r = parse_metronome_args("ramp=+5/2m:100-140").unwrap();
+        assert_eq!(r.ramp_direction, Some(RampDirection::Up));
+        assert_eq!((r.trainer_step, r.ramp_seconds, r.trainer_bars), (Some(5), Some(120), None));
+        assert_eq!((r.ramp_from, r.trainer_target), (Some(Some(100)), Some(140)));
+        assert_eq!(r.trainer_enabled, Some(true));
+
+        let r = parse_metronome_args("ramp=-4/8bars:90").unwrap();
+        assert_eq!(r.ramp_direction, Some(RampDirection::Down));
+        assert_eq!((r.trainer_step, r.trainer_bars, r.trainer_target, r.ramp_from), (Some(4), Some(8), Some(90), None));
+        let r = parse_metronome_args("ramp=+2/4").unwrap();
+        assert_eq!((r.trainer_bars, r.trainer_target), (Some(4), None));
+        let r = parse_metronome_args("ramp=+3/1:30").unwrap();
+        assert_eq!(r.ramp_seconds, Some(90), "`1:30` is a duration, not a target");
+        let r = parse_metronome_args("ramp=+3/1:30:80-120").unwrap();
+        assert_eq!((r.ramp_seconds, r.ramp_from, r.trainer_target), (Some(90), Some(Some(80)), Some(120)));
+
+        assert_eq!(parse_metronome_args("ramp_every=30s").unwrap().ramp_seconds, Some(30));
+        assert_eq!(parse_metronome_args("ramp_every=1m30s").unwrap().ramp_seconds, Some(90));
+        assert_eq!(parse_metronome_args("ramp_every=2s").unwrap().ramp_seconds, Some(RAMP_SECONDS_MIN));
+        assert_eq!(parse_metronome_args("ramp_every=2h").unwrap().ramp_seconds, Some(RAMP_SECONDS_MAX));
+        assert_eq!(parse_metronome_args("ramp_every=6").unwrap().trainer_bars, Some(6), "bare number = bars");
+        assert_eq!(parse_metronome_args("ramp_every=8bars").unwrap().trainer_bars, Some(8));
+        assert_eq!(parse_metronome_args("ramp_unit=seconds").unwrap().ramp_unit, Some(RampUnit::Seconds));
+
+        assert!(parse_metronome_args("ramp=+5/soon").unwrap_err().contains("ramp"));
+        assert!(parse_metronome_args("ramp=5/2m").unwrap_err().contains("ramp"));
+        assert!(parse_metronome_args("ramp=+99/2m").unwrap_err().contains("ramp step"));
+        assert!(parse_metronome_args("ramp_every=soon").unwrap_err().contains("ramp_every"));
+        assert!(parse_metronome_args("ramp_unit=laps").unwrap_err().contains("ramp_unit"));
 
         let r = parse_metronome_args("gap=3/1 gap_downbeat=on").unwrap();
         assert_eq!((r.gap_on, r.gap_off, r.gap_enabled, r.gap_downbeat), (Some(3), Some(1), Some(true), Some(true)));
@@ -2376,6 +2526,18 @@ mod tests {
         let (_, cleared) = resolve("ramp_from=current", &next);
         assert_eq!(cleared.practice.ramp.start_bpm, None);
 
+        // Time interval: unit follows the interval you gave; bars flip it back.
+        let (_, timed) = resolve("ramp=+5/2m:100-140", &next);
+        let r = &timed.practice.ramp;
+        assert_eq!((r.every_unit, r.every_seconds, r.every_bars), (RampUnit::Seconds, 120, 2));
+        assert_eq!((r.start_bpm, r.target_bpm, r.step_bpm), (Some(100), 140, 5));
+        let (_, barred) = resolve("bars=4", &timed);
+        assert_eq!((barred.practice.ramp.every_unit, barred.practice.ramp.every_seconds), (RampUnit::Bars, 120));
+        let (_, unit_only) = resolve("ramp_unit=seconds", &barred);
+        assert_eq!(unit_only.practice.ramp.every_unit, RampUnit::Seconds);
+        let reply = format_metronome_reply(&resolve("ramp=+5/2m:100-140", &next).0, &timed);
+        assert!(reply.contains("+5 / 2:00 → 140 (з 100)"), "{reply}");
+
         let (remote, next) = resolve("deck=2 rhythm_every=4", &cur);
         let r = remote.rhythm.expect("rhythm sent whole");
         assert!(!r.enabled, "deck args alone keep the trainer off");
@@ -2426,7 +2588,7 @@ mod tests {
         }
         let card = format_metronome_card(&next, Some(false));
         assert!(card.starts_with("⏹ ♩. = 120 · 6/8"), "{card}");
-        for part in ["⏱ таймер 5:00", "🎯 темп ↗", "пауза 2/2", "🃏 картки L2"] {
+        for part in ["⏱ таймер 5:00", "🎯 тренер швидкості ↗", "пауза 2/2", "🃏 картки L2"] {
             assert!(card.contains(part), "missing `{part}` in `{card}`");
         }
         let (_, note) = resolve("unit=note", &cur);
@@ -2497,6 +2659,18 @@ mod tests {
         assert_eq!((n.rhythm.level, n.rhythm.deck.clone()), (0, vec!["quarter".to_string(), "triplet".to_string()]));
         assert!(n.practice.ramp.enabled);
         assert_eq!(n.practice.ramp.target_bpm, 180);
+        // Speed trainer on a time interval.
+        let s = metronome_slash_args(&json!({
+            "practice": { "ramp": { "enabled": true, "every_unit": "seconds", "every_seconds": 120,
+                                    "start_bpm": 100, "target_bpm": 140, "step_bpm": 5 } }
+        }))
+        .unwrap();
+        assert!(s.contains("ramp_every=120s") && s.contains("ramp_unit=seconds"), "{s}");
+        let (_, n) = resolve(&s, &cur);
+        let r = &n.practice.ramp;
+        assert_eq!((r.every_unit, r.every_seconds, r.start_bpm, r.target_bpm), (RampUnit::Seconds, 120, Some(100), 140));
+        let (_, n) = resolve(&metronome_slash_args(&json!({ "practice": { "ramp": { "every_seconds": 45 } } })).unwrap(), &cur);
+        assert_eq!((n.practice.ramp.every_unit, n.practice.ramp.every_seconds), (RampUnit::Seconds, 45), "seconds alone picks the unit");
         // Timer seconds only → enables in time mode.
         let s = metronome_slash_args(&json!({ "timer": { "seconds": 300 } })).unwrap();
         assert_eq!(s, "timer=300s");

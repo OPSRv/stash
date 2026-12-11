@@ -51,6 +51,7 @@ str_enum!(TimerMode { Time => "time", Bars => "bars" } default Time);
 str_enum!(TimerEnd { Stop => "stop", Chime => "chime" } default Stop);
 str_enum!(RampDirection { Up => "up", Down => "down" } default Up);
 str_enum!(AtTarget { Keep => "keep", Stop => "stop" } default Keep);
+str_enum!(RampUnit { Bars => "bars", Seconds => "seconds" } default Bars);
 str_enum!(RhythmClick { Full => "full", Beats => "beats", Downbeat => "downbeat" } default Full);
 
 // ---------------------------------------------------------------- timer
@@ -95,6 +96,9 @@ impl TimerConfig {
 
 pub const RAMP_STEP_MAX: u32 = 50;
 pub const RAMP_BARS_MAX: u32 = 64;
+/// Time-based speed-trainer interval: 5 s – 30 min.
+pub const RAMP_SECONDS_MIN: u32 = 5;
+pub const RAMP_SECONDS_MAX: u32 = 30 * 60;
 pub const RAMP_BPM_MIN: u32 = 40;
 pub const RAMP_BPM_MAX: u32 = 960;
 pub const GAP_BARS_MAX: u32 = 16;
@@ -105,7 +109,12 @@ pub struct RampConfig {
     pub enabled: bool,
     pub direction: RampDirection,
     pub step_bpm: u32,
+    /// Step interval unit: whole bars, or wall-clock seconds (the step then
+    /// lands on the first bar line once the interval has elapsed).
+    pub every_unit: RampUnit,
     pub every_bars: u32,
+    /// Interval in seconds (`every_unit: seconds`), 5 s – 30 min.
+    pub every_seconds: u32,
     pub target_bpm: u32,
     /// BPM to jump to on play; `None` = start from the current tempo.
     pub start_bpm: Option<u32>,
@@ -119,7 +128,9 @@ impl Default for RampConfig {
             enabled: false,
             direction: RampDirection::Up,
             step_bpm: 4,
+            every_unit: RampUnit::Bars,
             every_bars: 4,
+            every_seconds: 60,
             target_bpm: 160,
             start_bpm: None,
             at_target: AtTarget::Keep,
@@ -131,6 +142,7 @@ impl RampConfig {
     pub fn normalize(&mut self) {
         self.step_bpm = self.step_bpm.clamp(1, RAMP_STEP_MAX);
         self.every_bars = self.every_bars.clamp(1, RAMP_BARS_MAX);
+        self.every_seconds = self.every_seconds.clamp(RAMP_SECONDS_MIN, RAMP_SECONDS_MAX);
         self.target_bpm = self.target_bpm.clamp(RAMP_BPM_MIN, RAMP_BPM_MAX);
         self.start_bpm = self.start_bpm.map(|b| b.clamp(RAMP_BPM_MIN, RAMP_BPM_MAX));
     }
@@ -311,6 +323,7 @@ mod tests {
         assert_eq!((p.ramp.step_bpm, p.ramp.every_bars, p.ramp.target_bpm), (1, 64, 960));
         assert_eq!(p.ramp.start_bpm, Some(40));
         assert_eq!(p.ramp.direction, RampDirection::Down);
+        assert_eq!((p.ramp.every_unit, p.ramp.every_seconds), (RampUnit::Bars, 60), "missing → defaults");
         assert_eq!((p.gap.on_bars, p.gap.off_bars), (1, 16));
         assert_eq!(p.random_mute.percent, 100);
 
@@ -332,10 +345,36 @@ mod tests {
     }
 
     #[test]
+    fn ramp_time_interval_clamps_and_parses() {
+        let mut r: RampConfig = serde_json::from_str(r#"{"every_unit":"seconds","every_seconds":1}"#).unwrap();
+        r.normalize();
+        assert_eq!((r.every_unit, r.every_seconds), (RampUnit::Seconds, RAMP_SECONDS_MIN));
+        let mut r: RampConfig = serde_json::from_str(r#"{"every_unit":"seconds","every_seconds":99999}"#).unwrap();
+        r.normalize();
+        assert_eq!(r.every_seconds, RAMP_SECONDS_MAX);
+        let r: RampConfig = serde_json::from_str(r#"{"every_unit":"minutes"}"#).unwrap();
+        assert_eq!(r.every_unit, RampUnit::Bars, "unknown unit degrades to bars");
+    }
+
+    #[test]
+    fn legacy_ramp_without_time_fields_loads_as_bars() {
+        let mut r: RampConfig = serde_json::from_str(
+            r#"{"enabled":true,"direction":"up","step_bpm":5,"every_bars":2,"target_bpm":140,"start_bpm":100,"at_target":"stop"}"#,
+        )
+        .unwrap();
+        r.normalize();
+        assert_eq!(r.every_unit, RampUnit::Bars);
+        assert_eq!((r.step_bpm, r.every_bars, r.target_bpm, r.start_bpm), (5, 2, 140, Some(100)));
+        assert_eq!(r.at_target, AtTarget::Stop);
+    }
+
+    #[test]
     fn serialises_with_ts_field_names() {
         let v = serde_json::to_value(PracticeConfig::default()).unwrap();
         assert_eq!(v["ramp"]["at_target"], "keep");
         assert!(v["ramp"]["start_bpm"].is_null());
+        assert_eq!(v["ramp"]["every_unit"], "bars");
+        assert_eq!(v["ramp"]["every_seconds"], 60);
         assert_eq!(v["random_mute"]["allow_downbeat"], false);
         let v = serde_json::to_value(TimerConfig::default()).unwrap();
         assert_eq!(v["on_end"], "stop");

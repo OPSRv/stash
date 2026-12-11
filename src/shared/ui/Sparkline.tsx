@@ -1,4 +1,4 @@
-import { accentSolid } from '../../shared/theme/accent';
+import { accentSolid } from '../theme/accent';
 
 type Props = {
   values: number[];
@@ -20,6 +20,9 @@ type Props = {
   /// sensible minimum so a flat zero series doesn't render a sideways line
   /// at the canvas top.
   max?: number;
+  /// Lower bound for the Y axis (default 0). Raise it for series that live
+  /// far from zero — a tempo climbing 100 → 120 BPM — so the change reads.
+  min?: number;
   /// Accessible description; when omitted the chart is decorative.
   label?: string;
 };
@@ -38,6 +41,7 @@ export const Sparkline = ({
   color,
   dashed = false,
   max,
+  min = 0,
   label,
 }: Props) => {
   const c = color ?? accentSolid();
@@ -50,14 +54,14 @@ export const Sparkline = ({
   if (values.length === 0) {
     return <svg {...box} {...a11y} className={fluid ? 'block' : undefined} />;
   }
-  const top = max ?? Math.max(1, ...values);
+  const top = Math.max(min + 1, max ?? Math.max(1, ...values));
   const step = values.length > 1 ? w / (values.length - 1) : 0;
   // Keep a 2 px headroom so a full-scale value isn't clipped by the stroke.
   const usable = h - 2;
   const points = values
     .map((v, i) => {
       const x = i * step;
-      const y = h - (Math.min(top, Math.max(0, v)) / top) * usable;
+      const y = h - ((Math.min(top, Math.max(min, v)) - min) / (top - min)) * usable;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(' ');

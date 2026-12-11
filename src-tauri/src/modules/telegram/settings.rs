@@ -257,6 +257,9 @@ impl InboxLimits {
 pub const KEY_DIGEST_ENABLED: &str = "digest.enabled";
 pub const KEY_DIGEST_TIME: &str = "digest.time";
 pub const KEY_DIGEST_WEEKDAYS: &str = "digest.weekdays";
+/// Practice-journal section (daily recap + weekly summary). Opt-out: it
+/// only appears when there was practice.
+pub const KEY_DIGEST_PRACTICE: &str = "digest.practice";
 /// Local day number (days since 1970-01-01 in local time) of the last
 /// digest sent — persisted so a restart doesn't double-send.
 pub const KEY_DIGEST_LAST_SENT_DAY: &str = "digest.last_sent_day";
@@ -273,6 +276,14 @@ pub struct DigestSettings {
     pub time: String,
     /// Bit 0 = Monday … bit 6 = Sunday.
     pub weekdays: u8,
+    /// Include the practice-journal section (skipped when there was no
+    /// practice). An older client that doesn't send it keeps it on.
+    #[serde(default = "default_true")]
+    pub practice: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for DigestSettings {
@@ -281,6 +292,7 @@ impl Default for DigestSettings {
             enabled: false,
             time: DEFAULT_DIGEST_TIME.to_string(),
             weekdays: DIGEST_ALL_DAYS,
+            practice: true,
         }
     }
 }
@@ -303,6 +315,9 @@ impl DigestSettings {
                 .and_then(|s| s.parse::<u8>().ok())
                 .map(|m| m & DIGEST_ALL_DAYS)
                 .unwrap_or(d.weekdays),
+            practice: get(KEY_DIGEST_PRACTICE)
+                .map(|s| s == "1" || s.eq_ignore_ascii_case("true"))
+                .unwrap_or(d.practice),
         }
     }
 
@@ -321,6 +336,8 @@ impl DigestSettings {
             &(self.weekdays & DIGEST_ALL_DAYS).to_string(),
         )
         .map_err(|e| e.to_string())?;
+        repo.kv_set(KEY_DIGEST_PRACTICE, &bool_to_kv(self.practice))
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -534,6 +551,7 @@ mod tests {
         assert!(!d.enabled);
         assert_eq!(d.time, DEFAULT_DIGEST_TIME);
         assert_eq!(d.weekdays, DIGEST_ALL_DAYS);
+        assert!(d.practice);
     }
 
     #[test]
@@ -543,10 +561,12 @@ mod tests {
             enabled: true,
             time: "7:05".into(),
             weekdays: DIGEST_WORKDAYS,
+            practice: false,
         }
         .save(&s)
         .unwrap();
         let d = DigestSettings::load(&s);
+        assert!(!d.practice);
         assert!(d.enabled);
         assert_eq!(d.time, "07:05");
         assert_eq!(d.weekdays, DIGEST_WORKDAYS);

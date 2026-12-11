@@ -446,6 +446,7 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
           onPatch={patch}
           isPlaying={engine.isPlaying}
           getTimerProgress={engine.getTimerProgress}
+          getRampProgress={engine.getRampProgress}
           onRestartTimer={restartTimer}
           timerNonce={timerNonce}
         />

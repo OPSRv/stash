@@ -32,8 +32,12 @@ import {
   barRng,
   isResponseBar,
   nextTrainerBar,
+  type RampClock,
   rampDone,
+  rampFraction,
   rampNextBpm,
+  rampStepDue,
+  rampTarget,
   timerEndsAt,
   trainerPeriod,
 } from '../session';
@@ -87,6 +91,22 @@ export type TimerProgress = {
   done: boolean;
 };
 
+export type RampProgress = {
+  /** Tempo the run started from (start_bpm or the tempo at play). */
+  from: number;
+  /** Effective target. */
+  to: number;
+  /** Tempo in effect now. */
+  bpm: number;
+  /** 0 → 1 of the way from `from` to `to`. */
+  fraction: number;
+  unit: 'bars' | 'seconds';
+  /** Bars or seconds until the next step (seconds never negative). */
+  next: number;
+  /** The target has been reached. */
+  atTarget: boolean;
+};
+
 /** Lookahead scheduler (Chris Wilson). */
 const LOOKAHEAD_MS = 25;
 const SCHEDULE_AHEAD_S = 0.1;
@@ -111,6 +131,8 @@ type EngineHandle = {
   resetTimer: () => void;
   /** Live countdown progress, read on demand (no React state). */
   getTimerProgress: () => TimerProgress | null;
+  /** Live speed-trainer progress, read on demand (no React state). */
+  getRampProgress: () => RampProgress | null;
   /** Fires at each bar line as it reaches the speaker. */
   onBar: (cb: BarListener) => () => void;
   /** The session ended by itself (timer, ramp at target). */
@@ -182,6 +204,10 @@ export const useMetronomeEngine = (cfg: EngineConfig): EngineHandle => {
   /// A ramp step the engine already plays while React catches up: used
   /// until `cfg.bpm` moves off the value it had when the step was taken.
   const rampRef = useRef<{ bpm: number; from: number } | null>(null);
+  /// Speed trainer: where (bar index + audio time) its clock last restarted,
+  /// and the tempo this run started from.
+  const rampMarkRef = useRef<{ index: number; time: number }>({ index: 0, time: 0 });
+  const rampFromRef = useRef<number | null>(null);
 
   if (rampRef.current && cfg.bpm !== rampRef.current.from) rampRef.current = null;
   cfgRef.current = cfg;
@@ -296,20 +322,35 @@ export const useMetronomeEngine = (cfg: EngineConfig): EngineHandle => {
       }
     }
 
-    // Tempo ramp: a step lands exactly on the bar line.
+    // Speed trainer: a step lands exactly on a bar line — every N bars, or
+    // the first bar line once N seconds have passed since the last step.
     const ramp = cfg.practice.ramp;
     const max = bpmRange(cfg).max;
-    if (ramp.enabled) {
+    if (index === 0) rampFromRef.current = null;
+    if (!ramp.enabled) {
+      rampFromRef.current = null;
+    } else {
       if (index === 0 && ramp.start_bpm !== null) {
         const start = Math.max(bpmRange(cfg).min, Math.min(max, ramp.start_bpm));
         if (start !== cfg.bpm) rampRef.current = { bpm: start, from: cfg.bpm };
-      } else if (rampDone(ramp, index, liveBpm(), max)) {
-        playChime(time);
-        stopAtRef.current = { time, reason: 'ramp' };
-        return null;
+      }
+      if (rampFromRef.current === null) {
+        // A run starts here (play, or switched on mid-play): its clock too.
+        rampFromRef.current = liveBpm();
+        rampMarkRef.current = { index, time };
       } else {
-        const next = rampNextBpm(ramp, index, liveBpm(), max);
-        if (next !== null) rampRef.current = { bpm: next, from: cfg.bpm };
+        const mark = rampMarkRef.current;
+        const since: RampClock = { bars: index - mark.index, sec: time - mark.time };
+        if (rampDone(ramp, since, liveBpm(), max)) {
+          playChime(time);
+          stopAtRef.current = { time, reason: 'ramp' };
+          return null;
+        }
+        if (rampStepDue(ramp, since)) {
+          const next = rampNextBpm(ramp, since, liveBpm(), max);
+          if (next !== null) rampRef.current = { bpm: next, from: cfg.bpm };
+          rampMarkRef.current = { index, time };
+        }
       }
     }
 
@@ -504,6 +545,38 @@ export const useMetronomeEngine = (cfg: EngineConfig): EngineHandle => {
     return { mode: 'time', remaining: t.seconds - elapsed, fraction: elapsed / t.seconds, done: acc.finished };
   }, []);
 
+  const getRampProgress = useCallback((): RampProgress | null => {
+    const c = cfgRef.current;
+    const ramp = c.practice.ramp;
+    if (!ramp.enabled) return null;
+    const max = bpmRange(c).max;
+    const ctx = ctxRef.current;
+    const running = !!ctx && barIndexRef.current > 0;
+    const bpm = liveBpm();
+    const from = running ? (rampFromRef.current ?? bpm) : Math.max(bpmRange(c).min, Math.min(max, ramp.start_bpm ?? bpm));
+    const to = rampTarget(ramp, max);
+    const mark = rampMarkRef.current;
+    const next =
+      ramp.every_unit === 'seconds'
+        ? running && ctx
+          ? Math.max(0, Math.min(ramp.every_seconds, ramp.every_seconds - (ctx.currentTime - mark.time)))
+          : ramp.every_seconds
+        : running
+          ? Math.max(1, ramp.every_bars - (barIndexRef.current - 1 - mark.index))
+          : ramp.every_bars;
+    const atTarget = running ? (ramp.direction === 'up' ? bpm >= to : bpm <= to) : false;
+    return {
+      from,
+      to,
+      bpm: running ? bpm : from,
+      fraction: running ? rampFraction(ramp, from, bpm, max) : 0,
+      unit: ramp.every_unit,
+      next,
+      atTarget,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- liveBpm only touches refs
+  }, []);
+
   const toggle = useCallback(() => {
     if (isPlaying) stop();
     else start();
@@ -667,6 +740,7 @@ export const useMetronomeEngine = (cfg: EngineConfig): EngineHandle => {
     toggle,
     resetTimer,
     getTimerProgress,
+    getRampProgress,
     currentBeatRef,
     onBeat,
     onStep,
