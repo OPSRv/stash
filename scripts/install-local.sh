@@ -36,7 +36,7 @@ if [[ -z "${APPLE_SIGNING_IDENTITY:-}" ]] ||
   ! security find-identity -v -p codesigning | grep -qF "\"$APPLE_SIGNING_IDENTITY\""; then
   export APPLE_SIGNING_IDENTITY="-"
 fi
-log "Signing identity: $APPLE_SIGNING_IDENTITY"
+log "Signing identity: ${APPLE_SIGNING_IDENTITY}"
 
 # Half-installed Command Line Tools ship an empty libc++ include dir; fall
 # back to the SDK copy so C++ deps (whisper, ggml) compile.
@@ -45,7 +45,7 @@ if ! echo '#include <mutex>' | clang++ -x c++ -fsyntax-only - >/dev/null 2>&1 &&
   export CXXFLAGS="${CXXFLAGS:-} -isystem $SDK_CXX"
 fi
 
-log "Building $APP_NAME (release)…"
+log "Building ${APP_NAME} (release)…"
 npm run tauri build -- --bundles app \
   --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
@@ -59,7 +59,7 @@ for _ in $(seq 1 20); do
 done
 pkill -f "$DEST/Contents/MacOS/" 2>/dev/null || true
 
-log "Installing into $DEST…"
+log "Installing into ${DEST}…"
 STAGED="/Applications/.Stash.app.installing"
 rm -rf "$STAGED"
 ditto "$BUILT" "$STAGED"
