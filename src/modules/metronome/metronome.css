@@ -1,212 +1,129 @@
-/* Metronome — module-specific styling on top of the shared pedal chrome
- * (`shared/ui/pedal/pedal.css`). The cast-metal enclosure, corner bolts,
- * footswitches, display window and beat LEDs all come from the shared pedal
- * primitives now; what lives here is the control deck, the tempo-wheel chrome,
- * the steppers, and the slide-over setup bay (levels / trainer / presets).
- *
- * Everything is namespaced under `metro-*` and leans on the Valeton palette
- * (`--color-ve-*`). The shell renders inside `.valeton-root`, so the editor's
- * scoped controls (`.seg-group`, `.seg-btn`, `.switch`, `.btn`, `.field-label`,
- * `.field-value`) style our reused controls natively. */
+/* Metronome — bento card. One `Card` holds the hero tempo dial, the transport
+ * (Play / Tap) and subdivision pills, and a flat beat-dot surface; the less
+ * frequent controls live in a slide-over setup sheet of `--bg-elev` tiles.
+ * Flat only: surface tone + gaps separate things, never hairlines.
+ * Everything is namespaced under `metro-*`. */
 
-/* ====================== Tempo wheel (hero) ====================== */
-.metro-dial-wrap {
+/* ====================== Tempo dial (hero) ====================== */
+.metro-dial {
   position: relative;
-}
-.metro-dial-glow {
-  position: absolute;
-  inset: -18px;
+  flex: none;
   border-radius: 999px;
-  background: radial-gradient(
-    circle,
-    rgba(74, 163, 255, 0.21) 0%,
-    rgba(74, 163, 255, 0.055) 42%,
-    transparent 68%
-  );
-  filter: blur(16px);
-  opacity: 0;
-  transition: opacity 320ms var(--easing-standard);
-  pointer-events: none;
-}
-.metro-dial-wrap[data-playing='true'] .metro-dial-glow {
-  opacity: 1;
-  animation: metro-breath 2.8s ease-in-out infinite;
-}
-@keyframes metro-breath {
-  0%, 100% {
-    opacity: 0.7;
-    transform: scale(0.96);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.04);
-  }
-}
-.metro-bpm-num {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-  color: #f2f7ff;
-  text-shadow:
-    0 1px 1px rgba(0, 0, 0, 0.6),
-    0 0 12px rgba(74, 163, 255, 0.24);
-}
-.metro-tempo-label {
-  color: var(--color-ve-accent);
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  font-weight: 600;
-}
-
-/* ============= Flat setup sheet — rows + steppers ============= */
-/* The setup bay is a calm settings sheet now: a vertical stack of hair-lined
-   rows, each "CAPTION  …control" — no engraved metal, just the flat Stash
-   surface that the rest of the app uses. */
-.metro-setup-list {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-}
-.metro-row {
-  display: grid;
-  grid-template-columns: 74px minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
-  padding: 11px 2px;
-}
-.metro-row[data-align='start'] {
-  align-items: start;
-}
-.metro-row + .metro-row {
-  border-top: 1px solid var(--color-ve-stroke);
-}
-.metro-row-label {
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--color-ve-dim);
-}
-.metro-row[data-align='start'] .metro-row-label {
-  padding-top: 4px;
-}
-.metro-row-body {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-}
-
-/* Signature numerator / denominator divider. */
-.metro-sig-slash {
-  font-size: 0.95rem;
-  color: var(--color-ve-faint);
   user-select: none;
 }
-
-/* ---------- Flat ± stepper ---------- */
-.metro-stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+.metro-dial-svg {
+  position: relative;
+  display: block;
+  cursor: grab;
+  touch-action: none;
 }
-.metro-stepper-val {
-  text-align: center;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--color-ve-text);
-  font-variant-numeric: tabular-nums;
+.metro-dial-svg:active {
+  cursor: grabbing;
 }
-.metro-stepper-unit {
-  margin-left: 3px;
-  font-size: 0.6rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-ve-dim);
-}
-.metro-nudge {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: 6px;
-  color: var(--color-ve-dim);
-  background: var(--color-ve-bg-2);
-  box-shadow: inset 0 0 0 1px var(--color-ve-stroke);
-  transition:
-    color 140ms var(--easing-standard),
-    background 140ms var(--easing-standard),
-    box-shadow 140ms var(--easing-standard);
-}
-.metro-nudge:hover:not(:disabled) {
-  color: var(--color-ve-text);
-  background: var(--color-ve-bg-3);
-  box-shadow: inset 0 0 0 1px var(--color-ve-accent-700);
-}
-.metro-nudge:active:not(:disabled) {
-  background: var(--color-ve-bg-1);
-}
-.metro-nudge:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px rgba(74, 163, 255, 0.55);
-}
-.metro-nudge:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-
-/* ============ Bottom status strip (beat LEDs · readout · setup) ============ */
-/* A thin LCD ribbon pinned under the footswitches. Three columns — an empty
-   cell the width of the setup IconButton, the centred main group, then the
-   setup key itself — so the readout sits dead-centre regardless of the icon. */
-.metro-strip {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 28px;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  padding: 4px 6px;
-}
-.metro-strip-main {
+.metro-dial-readout {
+  position: absolute;
+  inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  min-width: 0;
+  gap: 2px;
+  pointer-events: none;
+}
+/* THE hero numeral of the card — larger than `text-display` (its size is set
+   inline from the dial diameter), same light weight and tight tracking. */
+.metro-bpm-hero {
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
 }
 
-/* ====================== Slide-over setup bay ====================== */
-/* Levels / trainer / presets live here so the deck never needs to scroll.
-   Slides up over the whole pedal face; only this bay scrolls internally when
-   its content is taller than the panel. */
+/* ====================== Transport ====================== */
+/* Solid accent Play and a `--bg-elev` Tap — both round `Button`s, sized up
+   past the 40 px `lg` because they are the card's primary actions. */
+.metro-play {
+  height: 60px;
+  width: 60px;
+}
+.metro-tap {
+  height: 48px;
+  width: 48px;
+}
+
+/* ====================== Beat dots ====================== */
+.metro-beats-surface {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
+}
+.metro-beats {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.metro-beat {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+}
+.metro-beat-dot {
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--bg-track);
+  transition:
+    background-color 90ms var(--easing-standard),
+    transform 90ms var(--easing-standard);
+}
+.metro-beat:hover .metro-beat-dot {
+  transform: scale(1.15);
+}
+/* Accented beat — accent-soft fill, slightly larger so it reads without colour. */
+.metro-beat[data-accent] .metro-beat-dot {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--stash-accent);
+  background: var(--accent-soft);
+}
+.metro-beat[data-active] .metro-beat-dot {
+  background: var(--stash-accent);
+}
+
+/* ====================== Slide-over setup sheet ====================== */
 .metro-setup {
   position: absolute;
   inset: 0;
   z-index: 5;
   display: flex;
   flex-direction: column;
+  gap: 16px;
+  padding: var(--sp-card);
   border-radius: inherit;
-  background: linear-gradient(180deg, rgba(13, 17, 22, 0.96), rgba(8, 10, 14, 0.98));
-  backdrop-filter: blur(6px);
-  box-shadow: inset 0 0 0 1px rgba(74, 163, 255, 0.18);
+  background: var(--bg-pane);
   transform: translateY(100%);
   opacity: 0;
   pointer-events: none;
-  transition: transform 260ms var(--easing-standard), opacity 200ms var(--easing-standard);
+  transition:
+    transform 260ms var(--easing-standard),
+    opacity 200ms var(--easing-standard);
 }
 .metro-setup[data-open] {
   transform: translateY(0);
   opacity: 1;
   pointer-events: auto;
-}
-.metro-setup-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex: none;
-  padding: 8px 8px 8px 14px;
-  border-bottom: 1px solid var(--color-ve-stroke);
 }
 .metro-setup-body {
   display: flex;
@@ -215,13 +132,51 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 12px 14px;
 }
-/* ---------- Levels (Click / Accent sliders) ---------- */
+
+/* One tile per setting: caption left, control right, on `--bg-elev`. */
+.metro-row {
+  display: grid;
+  flex: none;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 12px 8px 16px;
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
+}
+.metro-row[data-align='start'] {
+  align-items: start;
+}
+.metro-row[data-align='start'] .metro-row-label {
+  padding-top: 6px;
+}
+.metro-row-body {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- ± stepper ---------- */
+.metro-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.metro-stepper-val {
+  text-align: center;
+}
+.metro-stepper-unit {
+  margin-left: 3px;
+}
+
+/* ---------- Levels ---------- */
 .metro-levels {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
 }
 .metro-level {
@@ -229,16 +184,6 @@
   grid-template-columns: 48px minmax(0, 1fr) 40px;
   align-items: center;
   gap: 10px;
-}
-.metro-level-name {
-  font-size: 0.72rem;
-  color: var(--color-ve-dim);
-}
-.metro-level-pct {
-  font-size: 0.72rem;
-  text-align: right;
-  color: var(--color-ve-text);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Trainer ---------- */
@@ -252,10 +197,6 @@
   align-items: center;
   gap: 10px;
 }
-.metro-trainer-hint {
-  font-size: 0.72rem;
-  color: var(--color-ve-dim);
-}
 .metro-trainer-fields {
   display: flex;
   gap: 16px;
@@ -265,17 +206,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
-.metro-field-cap {
-  font-size: 0.6rem;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--color-ve-dim);
-}
-
-/* ---------- Trainer bay (collapsible reveal under the toggle) ---------- */
+/* Collapsible reveal under the toggle (grid-rows 0fr → 1fr). */
 .metro-trainer-bay {
   display: grid;
   grid-template-rows: 0fr;
@@ -310,51 +243,48 @@
   gap: 6px;
   overflow-x: auto;
 }
-.metro-presets-empty {
-  font-size: 0.72rem;
-  font-style: italic;
-  color: var(--color-ve-faint);
-}
-
-/* ---------- Preset chips ---------- */
+/* Chip on the tile: `--bg-pane` so it reads against the `--bg-elev` row. */
 .metro-preset-chip {
   display: inline-flex;
   align-items: center;
-  height: 26px;
+  height: 32px;
   flex-shrink: 0;
   border-radius: 999px;
-  background: var(--color-ve-bg-2);
-  box-shadow: inset 0 0 0 1px var(--color-ve-stroke);
+  background: var(--bg-pane);
   padding-right: 2px;
-  transition: box-shadow 160ms var(--easing-standard), transform 120ms var(--easing-standard);
-}
-.metro-preset-chip:hover {
-  box-shadow: inset 0 0 0 1px var(--color-ve-accent-700);
-  transform: translateY(-1px);
 }
 .metro-chip-apply {
-  padding: 0 4px 0 11px;
-  font-size: 12px;
+  padding: 0 4px 0 12px;
   white-space: nowrap;
-  color: var(--color-ve-text);
+  border-radius: 999px;
 }
 
-/* ---------- BPM-pulse ring (inside the dial SVG) ---------- */
+/* ---------- Beat pulse ring (inside the dial SVG) ---------- */
+.metro-pulse {
+  transform-origin: 50% 50%;
+  animation: metronome-pulse 200ms ease-out forwards;
+  --metro-pulse-from: 0.5;
+}
+.metro-pulse[data-accent] {
+  animation-duration: 260ms;
+  --metro-pulse-from: 0.9;
+}
 @keyframes metronome-pulse {
   from {
-    opacity: 0.85;
+    opacity: var(--metro-pulse-from);
     transform: scale(1);
   }
   to {
     opacity: 0;
-    transform: scale(1.1);
+    transform: scale(1.08);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .metro-dial-wrap[data-playing='true'] .metro-dial-glow {
-    animation: none;
+  .metro-pulse {
+    display: none;
   }
+  .metro-beat-dot,
   .metro-trainer-bay,
   .metro-trainer-bay-inner,
   .metro-setup {

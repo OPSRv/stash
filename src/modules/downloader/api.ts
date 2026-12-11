@@ -148,13 +148,13 @@ export const platformBadge = (p: Platform | string): { label: string; bg: string
   const known: Record<string, { label: string; bg: string; fg: string }> = {
     youtube: { label: 'YOUTUBE', bg: 'rgba(235,72,72,0.16)', fg: '#FF6B6B' },
     instagram: { label: 'INSTAGRAM', bg: 'rgba(229,68,138,0.14)', fg: '#E5448A' },
-    tiktok: { label: 'TIKTOK', bg: 'rgba(255,255,255,0.10)', fg: 'rgba(255,255,255,0.85)' },
+    tiktok: { label: 'TIKTOK', bg: 'var(--bg-row-active)', fg: 'var(--fg)' },
     twitter: { label: 'X', bg: 'rgba(29,155,240,0.14)', fg: '#4DB2FF' },
     reddit: { label: 'REDDIT', bg: 'rgba(255,69,58,0.14)', fg: '#FF6B6B' },
     vimeo: { label: 'VIMEO', bg: 'rgba(26,183,234,0.14)', fg: '#1AB7EA' },
     twitch: { label: 'TWITCH', bg: 'rgba(145,71,255,0.14)', fg: '#9147FF' },
     facebook: { label: 'FACEBOOK', bg: 'rgba(24,119,242,0.14)', fg: '#2D88FF' },
-    generic: { label: 'LINK', bg: 'rgba(255,255,255,0.06)', fg: 'rgba(255,255,255,0.7)' },
+    generic: { label: 'LINK', bg: 'var(--bg-elev)', fg: 'var(--fg-mute)' },
   };
   return known[p as string] ?? known.generic;
 };

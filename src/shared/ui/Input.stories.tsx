@@ -8,7 +8,7 @@ const meta = {
   component: Input,
   tags: ['autodocs'],
   argTypes: {
-    size: { control: 'inline-radio', options: ['sm', 'md'] },
+    size: { control: 'inline-radio', options: ['sm', 'md', 'lg'] },
     tone: { control: 'inline-radio', options: ['default', 'danger'] },
     invalid: { control: 'boolean' },
     disabled: { control: 'boolean' },
@@ -52,6 +52,7 @@ export const Sizes: Story = {
     <div className="sb-col" style={{ width: 260 }}>
       <Input {...args} size="sm" placeholder="sm" />
       <Input {...args} size="md" placeholder="md" />
+      <Input {...args} size="lg" placeholder="lg" />
     </div>
   ),
 };

@@ -26,7 +26,8 @@ export type TabBarProps = {
   ) => (e: React.PointerEvent) => void;
 };
 
-/// Tab strip above the terminal. Tabs live in a horizontally scrollable
+/// Floating pill group of terminal sessions, sitting on the page canvas
+/// above the terminal card. Tabs live in a horizontally scrollable
 /// flex row — native scrollbar hidden, edge fades hint at overflow. The
 /// "+" button stays fixed outside the scroll area so it's always
 /// reachable. Drop target via `data-drop-target` so `useDrag` routes both
@@ -99,155 +100,158 @@ export const TabBar = ({
 
   return (
     <div
-      className="relative flex items-stretch shrink-0 border-b hair"
+      className="inline-flex items-center gap-1 max-w-full min-w-0 shrink-0 rounded-full p-1 [background:var(--bg-pane)]"
       data-testid="terminal-tab-bar"
-      style={{
-        background: 'var(--color-surface-raised, rgba(255,255,255,0.03))',
-        minHeight: 28,
-      }}
+      role="tablist"
+      aria-label="Terminal sessions"
     >
-      <div
-        ref={scrollRef}
-        className="terminal-tabbar-scroll flex items-stretch flex-1 overflow-x-auto overflow-y-hidden"
-        style={{ minWidth: 0 }}
-      >
-        {tabs.map((t, idx) => {
-          const active = t.id === activeId;
-          const label = tabLabel(t, idx);
-          return (
-            <div
-              key={t.id}
-              role="tab"
-              aria-selected={active}
-              data-drop-target={`tab:${t.id}`}
-              onClick={() => onActivate(t.id)}
-              onPointerDown={onTabDragStart(t.id, label)}
-              className="group flex items-center gap-1.5 px-3 py-1 text-meta cursor-pointer select-none shrink-0"
-              style={{
-                position: 'relative',
-                maxWidth: 180,
-                color: active
-                  ? 'var(--color-text-primary, #e7e7ea)'
-                  : 'var(--color-text-tertiary, rgba(255,255,255,0.55))',
-                background:
-                  // Pane→tab drops flood the whole tab (move-into-tab);
-                  // tab→tab drops use a thin edge line instead (handled
-                  // via the overlay div below).
-                  dropOverTab === t.id && dropZone === 'center'
-                    ? 'var(--stash-accent)'
-                    : active
-                      ? 'rgba(255,255,255,0.05)'
-                      : 'transparent',
-                borderRight:
-                  '1px solid var(--color-border-hair, rgba(255,255,255,0.06))',
-                boxShadow: active
-                  ? 'inset 0 -1.5px 0 0 var(--stash-accent)'
-                  : 'none',
-                transition: 'background 120ms, color 120ms',
-              }}
-              data-testid={`terminal-tab-${t.id}`}
-            >
-              {editingId === t.id ? (
-                <input
-                  autoFocus
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onBlur={commit}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      commit();
-                    } else if (e.key === 'Escape') {
-                      e.preventDefault();
-                      cancel();
-                    }
-                  }}
-                  onClick={(e) => e.stopPropagation()}
-                  onFocus={(e) => e.currentTarget.select()}
-                  className="bg-transparent outline-none t-primary text-meta"
-                  style={{
-                    border: '1px solid var(--stash-accent)',
-                    borderRadius: 3,
-                    padding: '0 4px',
-                    width: Math.max(60, draft.length * 8 + 20),
-                  }}
-                  maxLength={32}
-                  data-testid={`terminal-tab-rename-${t.id}`}
-                />
-              ) : (
-                <Tooltip label={`${label} — double-click to rename`} side="bottom">
-                  <span
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      beginEdit(t, defaultTabLabel(t, idx));
-                    }}
-                    style={{
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      minWidth: 0,
-                    }}
-                  >
-                    {label}
-                  </span>
-                </Tooltip>
-              )}
-              {dropOverTab === t.id &&
-                (dropZone === 'left' || dropZone === 'right') && (
-                  <span
-                    aria-hidden
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      [dropZone === 'left' ? 'left' : 'right']: -1,
-                      width: 2,
-                      background: 'var(--stash-accent)',
-                      boxShadow: '0 0 6px 0 rgba(var(--stash-accent-rgb), 0.6)',
-                      pointerEvents: 'none',
-                    }}
-                  />
-                )}
-              {tabs.length > 1 && (
-                <span
-                  className={`shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity${active ? ' !opacity-100' : ''}`}
-                >
-                  <IconButton
-                    onClick={() => onClose(t.id)}
-                    title={`Close ${label}`}
-                    tooltipSide="bottom"
-                    data-testid={`terminal-tab-close-${t.id}`}
-                  >
-                    ×
-                  </IconButton>
-                </span>
-              )}
-            </div>
-          );
-        })}
-        <IconButton
-          onClick={onAdd}
-          disabled={tabs.length >= MAX_TABS}
-          title={
-            tabs.length >= MAX_TABS
-              ? `Max ${MAX_TABS} tabs`
-              : 'New shell (open another terminal session)'
-          }
-          tooltipSide="bottom"
-          data-testid="terminal-tab-new"
+      <div className="relative min-w-0 flex">
+        <div
+          ref={scrollRef}
+          className="terminal-tabbar-scroll flex items-center gap-1 min-w-0 overflow-x-auto overflow-y-hidden"
         >
-          +
-        </IconButton>
+          {tabs.map((t, idx) => {
+            const active = t.id === activeId;
+            const label = tabLabel(t, idx);
+            return (
+              <div
+                key={t.id}
+                role="tab"
+                aria-selected={active}
+                data-drop-target={`tab:${t.id}`}
+                onClick={() => onActivate(t.id)}
+                onPointerDown={onTabDragStart(t.id, label)}
+                className="group relative flex items-center gap-1 h-9 pl-4 pr-1.5 rounded-full text-body font-medium cursor-pointer select-none shrink-0"
+                style={{
+                  maxWidth: 220,
+                  color:
+                    dropOverTab === t.id && dropZone === 'center'
+                      ? 'var(--accent-fg)'
+                      : active
+                        ? 'var(--fg)'
+                        : 'var(--fg-mute)',
+                  background:
+                    // Pane→tab drops flood the whole tab (move-into-tab);
+                    // tab→tab drops use a thin edge line instead (handled
+                    // via the overlay div below).
+                    dropOverTab === t.id && dropZone === 'center'
+                      ? 'var(--stash-accent)'
+                      : active
+                        ? 'var(--bg-elev)'
+                        : 'transparent',
+                  transition: 'background 120ms, color 120ms',
+                }}
+                data-testid={`terminal-tab-${t.id}`}
+              >
+                {editingId === t.id ? (
+                  <input
+                    autoFocus
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onBlur={commit}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commit();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        cancel();
+                      }
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="bg-transparent outline-none t-primary text-body"
+                    style={{
+                      border: '1px solid var(--stash-accent)',
+                      borderRadius: 999,
+                      padding: '0 8px',
+                      width: Math.max(60, draft.length * 8 + 20),
+                    }}
+                    maxLength={32}
+                    data-testid={`terminal-tab-rename-${t.id}`}
+                  />
+                ) : (
+                  <Tooltip
+                    label={`${label} — double-click to rename`}
+                    side="bottom"
+                  >
+                    <span
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        beginEdit(t, defaultTabLabel(t, idx));
+                      }}
+                      style={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        minWidth: 0,
+                      }}
+                    >
+                      {label}
+                    </span>
+                  </Tooltip>
+                )}
+                {dropOverTab === t.id &&
+                  (dropZone === 'left' || dropZone === 'right') && (
+                    <span
+                      aria-hidden
+                      style={{
+                        position: 'absolute',
+                        top: 6,
+                        bottom: 6,
+                        [dropZone === 'left' ? 'left' : 'right']: -3,
+                        width: 2,
+                        borderRadius: 999,
+                        background: 'var(--stash-accent)',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  )}
+                {tabs.length > 1 ? (
+                  <span
+                    className={`shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity${active ? ' !opacity-100' : ''}`}
+                  >
+                    <IconButton
+                      onClick={() => onClose(t.id)}
+                      title={`Close ${label}`}
+                      tooltipSide="bottom"
+                      data-testid={`terminal-tab-close-${t.id}`}
+                      size="sm"
+                    >
+                      ×
+                    </IconButton>
+                  </span>
+                ) : (
+                  <span aria-hidden className="w-2.5 shrink-0" />
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div
+          className="terminal-tabbar-fade terminal-tabbar-fade-left"
+          data-visible={fadeLeft}
+        />
+        <div
+          className="terminal-tabbar-fade terminal-tabbar-fade-right"
+          data-visible={fadeRight}
+        />
       </div>
-      <div
-        className="terminal-tabbar-fade terminal-tabbar-fade-left"
-        data-visible={fadeLeft}
-      />
-      <div
-        className="terminal-tabbar-fade terminal-tabbar-fade-right"
-        data-visible={fadeRight}
-      />
+      <IconButton
+        onClick={onAdd}
+        disabled={tabs.length >= MAX_TABS}
+        title={
+          tabs.length >= MAX_TABS
+            ? `Max ${MAX_TABS} tabs`
+            : 'New shell (open another terminal session)'
+        }
+        tooltipSide="bottom"
+        data-testid="terminal-tab-new"
+        size="lg"
+      >
+        +
+      </IconButton>
     </div>
   );
 };

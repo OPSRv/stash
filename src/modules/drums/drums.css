@@ -1,51 +1,52 @@
-/* Drums step grid. Hosted inside the Valeton editor, so it uses the
- * editor's studio-dark `ve-` palette; the accent follows the app theme. */
+/* Drums step grid — bento flat language. Cells are flat neutral tiles on
+ * the pattern card: off = `--bg-elev` (every other beat group on
+ * `--bg-track` so the eye counts beats), hit = half-strength accent,
+ * accent = solid accent. The sounding column is marked with flat fills
+ * only — no borders, no scaling, no glow. Theme + accent aware. */
 
 .drums-root .drum-cell {
   flex: 1 1 0;
   min-width: 0;
+  width: 100%;
   height: 100%;
   min-height: 18px;
-  max-height: 40px;
-  border-radius: 5px;
-  border: 1px solid var(--color-ve-stroke);
-  background: var(--color-ve-bg-2);
+  max-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg-elev);
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast, 120ms) ease,
-    box-shadow var(--duration-fast, 120ms) ease,
-    transform var(--duration-fast, 120ms) ease;
+  transition: background-color var(--duration-fast, 120ms) ease;
   touch-action: none;
 }
 
-/* Every other beat group is a shade lighter, so the eye counts beats. */
 .drums-root .drum-cell[data-shaded] {
-  background: var(--color-ve-bg-3);
+  background: var(--bg-track);
 }
 
-.drums-root .drum-cell:hover {
-  border-color: rgba(var(--stash-accent-rgb), 0.55);
+.drums-root .drum-cell[data-step='0']:hover {
+  background: color-mix(in srgb, var(--bg-elev) 70%, rgb(var(--stash-accent-rgb)));
 }
 
+/* Hit = half-strength accent; accent = solid accent. */
 .drums-root .drum-cell[data-step='1'] {
-  background: rgba(var(--stash-accent-rgb), 0.55);
-  border-color: rgba(var(--stash-accent-rgb), 0.7);
+  background: rgba(var(--stash-accent-rgb), 0.5);
 }
 
 .drums-root .drum-cell[data-step='2'] {
   background: rgb(var(--stash-accent-rgb));
-  border-color: rgb(var(--stash-accent-rgb));
-  box-shadow: 0 0 8px rgba(var(--stash-accent-rgb), 0.45);
 }
 
-/* Playhead: the sounding column lifts and brightens. */
-.drums-root .drum-cell.is-playhead {
-  border-color: var(--color-ve-text);
+/* Playhead: the sounding column — empty cells take the accent-soft wash,
+ * hits step up to a stronger accent, accents to the foreground ink so the
+ * downbeat you hear reads at a glance. */
+.drums-root .drum-cell.is-playhead[data-step='0'] {
+  background: var(--accent-soft);
 }
-.drums-root .drum-cell.is-playhead[data-step='1'],
+.drums-root .drum-cell.is-playhead[data-step='1'] {
+  background: rgba(var(--stash-accent-rgb), 0.8);
+}
 .drums-root .drum-cell.is-playhead[data-step='2'] {
-  transform: scale(1.08);
-  filter: brightness(1.25);
+  background: var(--fg);
 }
 
 .drums-root [role='row'][data-muted] .drum-cell {
@@ -53,26 +54,24 @@
 }
 
 .drums-root .drum-voice-name {
-  flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   text-align: left;
-  color: var(--color-ve-text);
-  padding: 2px 4px;
-  border-radius: 4px;
+  color: var(--fg);
+  padding: 4px 10px;
+  border-radius: 9999px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: background-color var(--duration-fast, 120ms) ease;
 }
 .drums-root .drum-voice-name:hover {
-  color: rgb(var(--stash-accent-rgb));
+  background: var(--bg-elev);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drums-root .drum-cell {
+  .drums-root .drum-cell,
+  .drums-root .drum-voice-name {
     transition: none;
-  }
-  .drums-root .drum-cell.is-playhead[data-step='1'],
-  .drums-root .drum-cell.is-playhead[data-step='2'] {
-    transform: none;
   }
 }

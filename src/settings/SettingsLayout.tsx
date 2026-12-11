@@ -1,12 +1,29 @@
 import type { ReactNode } from 'react';
-import { SettingsSectionHeader } from './SettingsSectionHeader';
+import { CardHeader } from '../shared/ui/Card';
 
-/// Single max-width column shared by every Settings tab. Centralising it
-/// here keeps every tab visually identical when the user switches —
-/// before this, tabs hand-rolled `max-w-[560px] mx-auto space-y-6` and a
-/// few drifted (Notes was 720, About was unconstrained).
-export const SettingsTab = ({ children }: { children: ReactNode }) => (
-  <div className="max-w-[560px] mx-auto space-y-6">{children}</div>
+interface SettingsTabProps {
+  children: ReactNode;
+  /// `columns` (default): sections flow into two masonry columns so short
+  /// cards use the window width instead of a narrow centred strip.
+  /// `single`: one full-width column, for tabs whose content is a single
+  /// composed layout (About).
+  layout?: 'columns' | 'single';
+}
+
+/// Content layout shared by every Settings tab. Each direct child (normally
+/// a `SettingsSection` card) is kept whole inside a column and separated by
+/// the bento gap. The page title / padding come from the PageCanvas the
+/// Settings shell wraps around the tab.
+export const SettingsTab = ({ children, layout = 'columns' }: SettingsTabProps) => (
+  <div
+    className={
+      layout === 'columns'
+        ? 'columns-2 gap-(--sp-gap) [&>*]:break-inside-avoid [&>*]:mb-(--sp-gap)'
+        : 'flex flex-col gap-(--sp-gap)'
+    }
+  >
+    {children}
+  </div>
 );
 
 interface SettingsSectionProps {
@@ -15,24 +32,31 @@ interface SettingsSectionProps {
   /// Opt out of the row divider for sections that lay out their own
   /// content (e.g. accent swatches, embedded panels with their own list).
   divided?: boolean;
+  /// Optional caption under the card title.
+  description?: ReactNode;
+  /// Optional right-side header control (one small pill / round button).
+  action?: ReactNode;
 }
 
-/// `<section>` with the uppercase header + hairline, plus a row container
-/// whose dividers work in both themes (the bare `divide-white/5` that
-/// most tabs used was invisible on light theme).
+/// One settings group = one bento card: header row (title, optional
+/// caption + action) and the rows below. Rows are separated by a faint
+/// hairline that works in both themes.
 export const SettingsSection = ({
   label,
   children,
   divided = true,
+  description,
+  action,
 }: SettingsSectionProps) => (
-  <section>
-    <SettingsSectionHeader label={label} />
+  <section
+    aria-label={label}
+    className="rounded-[var(--r-card)] p-(--sp-card) [background:var(--bg-pane)]"
+  >
+    <CardHeader title={label} subtitle={description} action={action} className="mb-2" />
     {divided ? (
-      <div className="divide-y divide-white/5 [.light_&]:divide-black/5">
-        {children}
-      </div>
+      <div className="divide-y [&>*]:[border-color:var(--hairline)]">{children}</div>
     ) : (
-      children
+      <div className="pt-2">{children}</div>
     )}
   </section>
 );

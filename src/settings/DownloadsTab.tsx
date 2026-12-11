@@ -42,12 +42,12 @@ export const DownloadsTab = ({ settings, onChange }: DownloadsTabProps) => {
 
   return (
     <SettingsTab>
-      <SettingsSection label="BINARY">
+      <SettingsSection label="Binary">
         <YtDlpUpdateRow />
         <FfmpegInstallRow />
       </SettingsSection>
 
-      <SettingsSection label="STORAGE">
+      <SettingsSection label="Storage">
         <SettingRow
           title="Download folder"
           description={settings.downloadsFolder ?? 'Default: ~/Movies/Stash'}
@@ -124,7 +124,7 @@ export const DownloadsTab = ({ settings, onChange }: DownloadsTabProps) => {
         />
       </SettingsSection>
 
-      <SettingsSection label="NOTIFICATIONS">
+      <SettingsSection label="Notifications">
         <SettingRow
           title="Notify when a download finishes"
           description="Shows a system notification on completion and failure."
@@ -138,7 +138,7 @@ export const DownloadsTab = ({ settings, onChange }: DownloadsTabProps) => {
         />
       </SettingsSection>
 
-      <SettingsSection label="POST-PROCESSING">
+      <SettingsSection label="Post-processing">
         <SettingRow
           title="Auto-send audio downloads to Stems"
           description="When a completed download is audio (m4a, mp3, etc.), hand it to the Stems tab automatically — same as clicking the Stems button on the row. Requires Demucs to be installed in Settings → Stems."

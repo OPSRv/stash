@@ -6,12 +6,12 @@ import { TranscribeButton } from './TranscribeButton';
 describe('TranscribeButton', () => {
   it('renders with default title when no transcript yet', () => {
     render(<TranscribeButton status="idle" hasTranscript={false} onClick={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Транскрибувати' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Transcribe' })).toBeInTheDocument();
   });
 
   it('renders with re-transcribe title when transcript exists', () => {
     render(<TranscribeButton status="idle" hasTranscript onClick={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Перетранскрибувати' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-transcribe' })).toBeInTheDocument();
   });
 
   it('uses custom title when provided', () => {
@@ -24,7 +24,7 @@ describe('TranscribeButton', () => {
   it('fires onClick when idle and clicked', () => {
     const onClick = vi.fn();
     render(<TranscribeButton status="idle" hasTranscript={false} onClick={onClick} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Транскрибувати' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Transcribe' }));
     expect(onClick).toHaveBeenCalledOnce();
   });
 

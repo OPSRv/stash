@@ -1,3 +1,4 @@
+import { Button } from '../../../../shared/ui/Button';
 import { useState } from 'react';
 import { Checkbox } from '../../../../shared/ui/Checkbox';
 import { PedalSelect } from '../../../../shared/ui/PedalSelect';
@@ -42,18 +43,18 @@ export const SendBlockModal = ({
       dataId="sendBlockModal"
       footer={
         <>
-          <button type="button" className="btn btn-soft" onClick={onClose}>
+          <Button variant="soft" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="solid"
+            tone="accent"
             data-id="send_block_apply"
-            className="btn btn-primary"
             disabled={busy || target === current}
             onClick={run}
           >
             {busy ? 'Copying…' : save ? 'Copy & Save' : 'Copy'}
-          </button>
+          </Button>
         </>
       }
     >

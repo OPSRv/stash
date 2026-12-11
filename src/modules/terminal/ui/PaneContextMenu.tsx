@@ -105,8 +105,8 @@ export const PaneContextMenu = ({
         top,
         width: MENU_W,
         zIndex: 1000,
-        background: 'var(--color-bg, #141418)',
-        border: '1px solid var(--color-border-hair, rgba(255,255,255,0.08))',
+        background: 'var(--bg-elev)',
+        border: '1px solid var(--hairline)',
         borderRadius: 6,
         boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
         padding: '4px 0',
@@ -122,7 +122,7 @@ export const PaneContextMenu = ({
             style={{
               height: 1,
               margin: '4px 6px',
-              background: 'var(--color-border-hair, rgba(255,255,255,0.08))',
+              background: 'var(--hairline)',
             }}
           />
         ) : (
@@ -141,15 +141,15 @@ export const PaneContextMenu = ({
             style={{
               padding: '4px 10px',
               color: it.disabled
-                ? 'var(--color-text-tertiary, rgba(255,255,255,0.35))'
-                : 'var(--color-text-primary, #e7e7ea)',
+                ? 'var(--fg-faint)'
+                : 'var(--fg)',
               cursor: it.disabled ? 'default' : 'pointer',
               opacity: it.disabled ? 0.55 : 1,
             }}
             onMouseEnter={(e) => {
               if (!it.disabled) {
                 (e.currentTarget as HTMLDivElement).style.background =
-                  'rgba(255,255,255,0.06)';
+                  'var(--bg-hover)';
               }
             }}
             onMouseLeave={(e) => {
@@ -160,7 +160,7 @@ export const PaneContextMenu = ({
             {it.hint && (
               <span
                 style={{
-                  color: 'var(--color-text-tertiary, rgba(255,255,255,0.45))',
+                  color: 'var(--fg-faint)',
                   fontFamily: 'ui-monospace, SFMono-Regular, monospace',
                   fontSize: 11,
                 }}

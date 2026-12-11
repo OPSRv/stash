@@ -93,13 +93,8 @@ export const ComposeBox = forwardRef<HTMLTextAreaElement, ComposeBoxProps>(
       <div
         className="border-t hair flex flex-col gap-1.5 px-3 py-2 shrink-0 relative"
         style={{
-          // Semi-transparent pane colour + backdrop-blur — the strip
-          // reads as frosted-glass chrome over the tinted terminal
-          // backdrop instead of a flat grey slab, while still being
-          // opaque enough that xterm scrollback can't bleed through.
-          background: 'rgba(16, 18, 22, 0.6)',
-          backdropFilter: 'blur(18px) saturate(1.4)',
-          WebkitBackdropFilter: 'blur(18px) saturate(1.4)',
+          // Opaque pane surface so xterm scrollback can't bleed through.
+          background: 'var(--bg-pane)',
         }}
         onDragEnter={(e) => {
           if (Array.from(e.dataTransfer.types).indexOf('Files') >= 0) {
@@ -154,8 +149,8 @@ export const ComposeBox = forwardRef<HTMLTextAreaElement, ComposeBoxProps>(
               marginTop: 2,
               width: 36,
               height: 2,
-              borderRadius: 2,
-              background: 'rgba(255,255,255,0.12)',
+              borderRadius: 999,
+              background: 'var(--hairline-strong)',
             }}
           />
         </div>
@@ -170,7 +165,7 @@ export const ComposeBox = forwardRef<HTMLTextAreaElement, ComposeBoxProps>(
                 width: 8,
                 height: 8,
                 borderRadius: '50%',
-                background: 'var(--color-danger-fg, #ef4444)',
+                background: 'var(--color-danger-fg)',
               }}
             />
           )}
@@ -290,13 +285,11 @@ export const ComposeBox = forwardRef<HTMLTextAreaElement, ComposeBoxProps>(
           placeholder="Message · ⏎ send · ⇧⏎ newline · ⌥⏎ insert · Esc back"
           className="w-full resize-none rounded-md px-2 py-1.5 text-body font-mono t-primary"
           style={{
-            // Darker recess against the frosted compose strip so the
-            // textarea reads as a proper input field. Still translucent
-            // enough that the popup blur shows through subtly.
-            background: 'rgba(0, 0, 0, 0.28)',
+            // Recessed field against the pane-coloured compose strip.
+            background: 'var(--bg-window)',
             border: dragOver
               ? '1px solid var(--stash-accent)'
-              : '1px solid var(--color-border-hair, rgba(255,255,255,0.08))',
+              : '1px solid var(--hairline)',
             height: textareaHeight,
             minHeight: MIN_COMPOSE_HEIGHT,
             maxHeight: MAX_COMPOSE_HEIGHT,

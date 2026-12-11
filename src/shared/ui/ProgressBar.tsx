@@ -28,7 +28,7 @@ export const ProgressBar = ({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-label={ariaLabel}
-      style={{ background: 'rgba(255,255,255,0.08)' }}
+      style={{ background: 'var(--bg-track)' }}
     >
       <div
         className={`h-full rounded-full ${paused ? 'prog-fill-paused' : 'prog-fill'}`}

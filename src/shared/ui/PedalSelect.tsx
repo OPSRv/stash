@@ -14,6 +14,8 @@ interface Props {
   dataId?: string;
   placeholder?: string;
   className?: string;
+  /** `lg` = title-size trigger for a hero pill (the Valeton patch picker). */
+  size?: 'md' | 'lg';
 }
 
 type Coords = {
@@ -58,15 +60,15 @@ const Check = () => (
 const MARGIN = 8; // viewport gap kept above/below the popup
 const MAX_POPUP = 288; // matches the old max-h-72 cap
 
-/** Dark "device-chrome" select: trigger + dropdown list (scroll, highlight,
- * scroll-into-view, keyboard). Replaces the native <select> on the fixed dark
- * `ve-` palette shared by the Valeton editor and the pedal-style modules
- * (Tuner / Metronome) in every theme — for the theme-aware app select see
- * `shared/ui/Select`.
+/** Compact pill select: trigger + dropdown list (scroll, highlight,
+ * scroll-into-view, keyboard). Replaces the native <select> in the Valeton
+ * editor and the Tuner. Flat, theme-aware
+ * (`--bg-elev` popup, hairline border, accent-tinted selection) — for the
+ * general app select see `shared/ui/Select`.
  *
  * The popup is rendered through a portal with `position: fixed`, anchored to
  * the trigger, so it escapes any `overflow: hidden` / `isolation` ancestor
- * (e.g. the `.pedal-enclosure` casing) instead of being clipped. It flips above
+ * (e.g. a card with `overflow: hidden`) instead of being clipped. It flips above
  * the trigger when there isn't enough room below. Options are addressed by a
  * numeric `value` (index-friendly). */
 export const PedalSelect = ({
@@ -77,6 +79,7 @@ export const PedalSelect = ({
   dataId,
   placeholder = '—',
   className = '',
+  size = 'md',
 }: Props) => {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -191,7 +194,7 @@ export const PedalSelect = ({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 rounded-lg border border-transparent bg-transparent px-3 py-2 text-left text-sm text-ve-text transition hover:bg-white/[0.085] focus-visible:border-ve-accent focus-visible:ring-2 focus-visible:ring-ve-accent/40 focus-visible:outline-none disabled:opacity-40"
+        className={`flex w-full items-center justify-between gap-2 rounded-full border border-transparent bg-transparent px-3 text-left text-ve-text ${size === 'lg' ? 'py-1.5 text-title font-medium' : 'py-2 text-body'} transition-colors hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-ve-accent/40 focus-visible:outline-none disabled:opacity-40`}
         onClick={() => !disabled && setOpen((v) => !v)}
         onKeyDown={onKeyDown}
       >
@@ -206,7 +209,7 @@ export const PedalSelect = ({
             ref={listRef}
             role="listbox"
             tabIndex={-1}
-            className="scroll-area fixed min-w-max rounded-lg border border-ve-stroke bg-ve-bg-1 p-1 shadow-2xl"
+            className="scroll-area fixed min-w-max rounded-xl border border-[var(--hairline-strong)] bg-[var(--bg-elev)] p-1"
             style={{
               left: coords?.left,
               top: coords?.top,
@@ -219,7 +222,7 @@ export const PedalSelect = ({
             }}
           >
             {options.length === 0 && (
-              <div className="px-3 py-2 text-sm text-ve-dim select-none">
+              <div className="px-3 py-2 text-body text-ve-dim select-none">
                 No options
               </div>
             )}
@@ -232,12 +235,12 @@ export const PedalSelect = ({
                   role="option"
                   tabIndex={-1}
                   aria-selected={isSel}
-                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm transition ${
+                  className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-body transition-colors ${
                     isSel
-                      ? 'bg-ve-accent/15 text-ve-accent'
+                      ? 'bg-[var(--accent-soft)] text-ve-accent'
                       : isActive
-                        ? 'bg-ve-bg-3 text-white'
-                        : 'text-ve-text hover:bg-ve-bg-3'
+                        ? 'bg-[var(--bg-hover)] text-ve-text'
+                        : 'text-ve-text hover:bg-[var(--bg-hover)]'
                   }`}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => commit(i)}

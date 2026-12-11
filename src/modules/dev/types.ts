@@ -12,10 +12,8 @@ export interface DevTool {
   title: string;
   /// Short one-line description rendered under the title.
   description: string;
-  /// Gradient pair for the icon tile (same convention as `StatCard`).
-  gradient: [string, string];
   /// 18×18-ish glyph rendered inside the icon tile. Should use
-  /// `currentColor` — the tile forces white for contrast.
+  /// `currentColor` — the tile paints it in the accent colour.
   icon: ReactNode;
   /// Tool view. Lazy-loaded so a 12-tool grid doesn't drag every
   /// tool's chunk into the main popup bundle.

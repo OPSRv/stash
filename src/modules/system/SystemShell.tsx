@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ProcessesPanel } from './ProcessesPanel';
 import { Badge } from '../../shared/ui/Badge';
 import { IconButton } from '../../shared/ui/IconButton';
-import { Input } from '../../shared/ui/Input';
-import { SectionLabel } from '../../shared/ui/SectionLabel';
+import { SearchInput } from '../../shared/ui/SearchInput';
+import { SideNav, type SideNavGroup } from '../../shared/ui/SideNav';
 import { PanelLeftIcon } from '../../shared/ui/icons';
 import { SmartScanPanel } from './SmartScanPanel';
 import { DockerPanel } from './DockerPanel';
@@ -46,7 +46,6 @@ type NavItem = {
   id: Tab;
   label: string;
   hint: string;
-  gradient: [string, string];
   glyph: string;
   implemented: boolean;
   group: 'overview' | 'storage' | 'system' | 'security';
@@ -58,7 +57,6 @@ const NAV: NavItem[] = [
     id: 'dashboard',
     label: 'Overview',
     hint: 'CPU, RAM, disk, battery',
-    gradient: ['#ff8a5b', '#ff3a6f'],
     glyph: 'M3 13h4l3-8 4 14 3-6h4',
     implemented: true,
     group: 'overview',
@@ -67,7 +65,6 @@ const NAV: NavItem[] = [
     id: 'smart-scan',
     label: 'Smart clean',
     hint: 'One click — everything at once',
-    gradient: ['#ffd86b', '#ff3a6f'],
     glyph: 'M13 2 4 14h7l-1 8 9-12h-7z',
     implemented: true,
     group: 'overview',
@@ -76,7 +73,6 @@ const NAV: NavItem[] = [
     id: 'processes',
     label: 'Processes',
     hint: 'Heavy tasks, RAM, CPU',
-    gradient: ['#ff8a5b', '#ff3a6f'],
     glyph: 'M3 4h18v4H3zM3 10h18v4H3zM3 16h18v4H3z',
     implemented: true,
     group: 'overview',
@@ -85,7 +81,6 @@ const NAV: NavItem[] = [
     id: 'network',
     label: 'Network',
     hint: 'Active connections',
-    gradient: ['#5ee2c4', '#2aa3ff'],
     glyph: 'M5 12a14 14 0 0 1 14 0M3 8a20 20 0 0 1 18 0M7 16a8 8 0 0 1 10 0',
     implemented: true,
     group: 'overview',
@@ -94,7 +89,6 @@ const NAV: NavItem[] = [
     id: 'displays',
     label: 'Displays',
     hint: 'Brightness, sleep monitors',
-    gradient: ['#8ec5ff', '#5561ff'],
     glyph: 'M3 4h18v12H3zM8 20h8M12 16v4',
     implemented: true,
     group: 'overview',
@@ -103,7 +97,6 @@ const NAV: NavItem[] = [
     id: 'battery',
     label: 'Battery',
     hint: 'Cycles, condition, capacity',
-    gradient: ['#7ef7a5', '#17b26a'],
     glyph: 'M3 8h14v8H3zM17 10h2v4h-2zM6 11h6',
     implemented: true,
     group: 'overview',
@@ -112,7 +105,6 @@ const NAV: NavItem[] = [
     id: 'quick-actions',
     label: 'Quick actions',
     hint: 'Sleep, Lock, DNS, Spotlight',
-    gradient: ['#ffd86b', '#ff914d'],
     glyph: 'M13 2 4 14h7l-1 8 9-12h-7z',
     implemented: true,
     group: 'overview',
@@ -123,7 +115,6 @@ const NAV: NavItem[] = [
     id: 'large-files',
     label: 'Large files',
     hint: 'Find and remove heavy files',
-    gradient: ['#ffd86b', '#ff914d'],
     glyph: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6',
     implemented: true,
     group: 'storage',
@@ -132,7 +123,6 @@ const NAV: NavItem[] = [
     id: 'node-modules',
     label: 'node_modules',
     hint: 'Recursive in chosen folder',
-    gradient: ['#5ee2c4', '#17b26a'],
     glyph: 'M3 7l9-4 9 4v10l-9 4-9-4z',
     implemented: true,
     group: 'storage',
@@ -141,7 +131,6 @@ const NAV: NavItem[] = [
     id: 'caches',
     label: 'Caches',
     hint: 'Browsers, npm, Xcode',
-    gradient: ['#5ee2c4', '#2aa3ff'],
     glyph: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18',
     implemented: true,
     group: 'storage',
@@ -150,7 +139,6 @@ const NAV: NavItem[] = [
     id: 'docker',
     label: 'Docker',
     hint: 'Images, volumes, cache',
-    gradient: ['#0ea5e9', '#5ee2c4'],
     glyph: 'M3 7h4v4H3zM8 7h4v4H8zM13 7h4v4h-4zM8 3h4v4H8zM2 14h20c0 3-3 6-10 6-6 0-10-3-10-6z',
     implemented: true,
     group: 'storage',
@@ -159,7 +147,6 @@ const NAV: NavItem[] = [
     id: 'trash-bins',
     label: 'Trash bins',
     hint: 'All volumes · Empty all',
-    gradient: ['#ff8a5b', '#ff3a6f'],
     glyph: 'M3 6h18M8 6l1-3h6l1 3M6 6l1 14h10l1-14',
     implemented: true,
     group: 'storage',
@@ -168,7 +155,6 @@ const NAV: NavItem[] = [
     id: 'disk-hogs',
     label: 'Disk hogs',
     hint: 'iOS, Mail, Xcode, TM',
-    gradient: ['#ffd86b', '#ff3a6f'],
     glyph: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2',
     implemented: true,
     group: 'storage',
@@ -177,7 +163,6 @@ const NAV: NavItem[] = [
     id: 'duplicates',
     label: 'Duplicates',
     hint: 'SHA-256 + size',
-    gradient: ['#d08cff', '#5561ff'],
     glyph: 'M4 4h12v12H4zM8 8h12v12H8z',
     implemented: true,
     group: 'storage',
@@ -188,7 +173,6 @@ const NAV: NavItem[] = [
     id: 'uninstaller',
     label: 'Uninstaller',
     hint: 'Apps + leftovers',
-    gradient: ['#d08cff', '#7a4bff'],
     glyph: 'M9 7V4h6v3M5 7h14l-1 13H6z',
     implemented: true,
     group: 'system',
@@ -197,7 +181,6 @@ const NAV: NavItem[] = [
     id: 'launch-agents',
     label: 'Login items',
     hint: 'LaunchAgents',
-    gradient: ['#7ef7a5', '#17b26a'],
     glyph: 'M12 2v6M12 22v-4M4 12H2M22 12h-2M5 5l1.5 1.5M19 19l-1.5-1.5M5 19l1.5-1.5M19 5l-1.5 1.5',
     implemented: true,
     group: 'system',
@@ -208,7 +191,6 @@ const NAV: NavItem[] = [
     id: 'privacy',
     label: 'Privacy',
     hint: 'History, recents, QuickLook',
-    gradient: ['#d08cff', '#ff3a6f'],
     glyph: 'M12 2 4 5v6c0 5 3.5 9 8 11 4.5-2 8-6 8-11V5z',
     implemented: true,
     group: 'security',
@@ -222,50 +204,16 @@ const GROUP_LABEL: Record<NavItem['group'], string> = {
   security: 'Security',
 };
 
-const NavTile = ({
-  item,
-  active,
-  onClick,
-}: {
-  item: NavItem;
-  active: boolean;
-  onClick: () => void;
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    aria-current={active ? 'page' : undefined}
-    className={`group relative w-full text-left rounded-xl px-2 py-1.5 flex items-center gap-2 transition-all duration-150 ring-focus ${
-      active
-        ? '[background:var(--bg-row-active)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]'
-        : 'hover:[background:var(--bg-hover)]'
-    }`}
-  >
-    <span
-      aria-hidden
-      className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-lg relative"
-      style={{
-        background: `linear-gradient(135deg, ${item.gradient[0]}, ${item.gradient[1]})`,
-        boxShadow: active
-          ? `0 6px 18px -6px ${item.gradient[1]}, inset 0 0 0 1px rgba(255,255,255,0.2)`
-          : `0 4px 12px -6px ${item.gradient[1]}80, inset 0 0 0 1px rgba(255,255,255,0.14)`,
-      }}
-    >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d={item.glyph} />
-      </svg>
-    </span>
-    <span className="min-w-0 flex-1">
-      <span className="flex items-center gap-1.5">
-        <span className="t-primary text-body font-medium truncate">{item.label}</span>
-        {!item.implemented && (
-          <Badge tone="neutral" className="uppercase tracking-wider">soon</Badge>
-        )}
-      </span>
-      <span className="block t-tertiary text-meta truncate">{item.hint}</span>
-    </span>
-  </button>
+const navGlyph = (d: string) => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
 );
+
+/// Panels that compose their own bento canvas (several cards on a
+/// PageCanvas). Every other panel is list-shaped and is framed by the shell
+/// in a single full-height card.
+const CANVAS_PANELS: ReadonlySet<Tab> = new Set(['dashboard', 'quick-actions', 'battery', 'displays']);
 
 const SIDEBAR_COLLAPSED_KEY = 'stash:system:sidebar-collapsed';
 
@@ -359,98 +307,79 @@ export const SystemShell = () => {
 
   const groups: NavItem['group'][] = ['overview', 'storage', 'system', 'security'];
 
+  const navGroups: SideNavGroup<Tab>[] = groups.map((g) => ({
+    id: g,
+    label: GROUP_LABEL[g],
+    items: NAV.filter((n) => n.group === g)
+      .filter((n) => sidebarCollapsed || !filteredIds || filteredIds.has(n.id))
+      .map((n) => ({
+        id: n.id,
+        label: n.label,
+        hint: n.hint,
+        icon: navGlyph(n.glyph),
+        badge: n.implemented ? undefined : (
+          <Badge tone="neutral" className="uppercase tracking-wider">soon</Badge>
+        ),
+      })),
+  }));
+
   return (
     <div className="flex h-full min-h-0">
-      <aside
-        className="relative shrink-0 border-r hair flex flex-col overflow-hidden transition-[width] duration-200 ease-out"
-        style={{ width: sidebarCollapsed ? 44 : 176 }}
-        aria-label="System module sections"
-      >
-        {/* Collapsed rail — expand button only */}
-        <div
-          className={`absolute inset-y-0 left-0 w-11 flex flex-col items-center py-2 gap-1 transition-opacity duration-150 ${
-            sidebarCollapsed ? 'opacity-100' : 'opacity-0 pointer-events-none'
-          }`}
-          aria-hidden={!sidebarCollapsed}
-        >
-          <IconButton
-            onClick={() => setSidebarCollapsed(false)}
-            title="Expand sidebar"
-            tooltipSide="right"
-          >
-            <PanelLeftIcon size={14} />
-          </IconButton>
-          {NAV.filter((n) => n.implemented).slice(0, 6).map((item) => (
-            <IconButton
-              key={item.id}
-              onClick={() => { setSidebarCollapsed(false); setTab(item.id); }}
-              title={item.label}
-              tooltipSide="right"
-              active={item.id === tab}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d={item.glyph} />
-              </svg>
-            </IconButton>
-          ))}
-        </div>
-
-        {/* Expanded panel */}
-        <div
-          className={`absolute inset-y-0 left-0 flex flex-col transition-opacity duration-150 ${
-            sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
-          }`}
-          style={{ width: 176 }}
-          aria-hidden={sidebarCollapsed}
-        >
-          <div className="px-1.5 pt-2 pb-1 flex items-center gap-1">
-            <Input
-              ref={searchRef}
-              type="search"
-              role="searchbox"
-              size="sm"
-              placeholder="⌘F search…"
-              value={query}
-              onChange={(e) => setQuery(e.currentTarget.value)}
-              className="flex-1"
-            />
-            <IconButton onClick={() => setSidebarCollapsed(true)} title="Collapse sidebar">
-              <PanelLeftIcon size={13} />
-            </IconButton>
-          </div>
-          <div className="flex-1 min-h-0 overflow-y-auto px-1.5 pb-2">
-            {groups.map((g) => {
-              const items = NAV.filter((n) => n.group === g).filter(
-                (n) => !filteredIds || filteredIds.has(n.id),
-              );
-              if (items.length === 0) return null;
-              return (
-                <div key={g} className="mb-2">
-                  <div className="px-2 py-1">
-                    <SectionLabel>{GROUP_LABEL[g]}</SectionLabel>
-                  </div>
-                  <div className="flex flex-col gap-0.5">
-                    {items.map((item) => (
-                      <NavTile
-                        key={item.id}
-                        item={item}
-                        active={item.id === tab}
-                        onClick={() => setTab(item.id)}
-                      />
-                    ))}
-                  </div>
+      <div className="shrink-0 h-full min-h-0 py-(--sp-canvas) pl-(--sp-canvas)">
+        <SideNav
+          ariaLabel="System module sections"
+          groups={navGroups}
+          value={tab}
+          onChange={(id) => {
+            if (sidebarCollapsed) setSidebarCollapsed(false);
+            setTab(id);
+          }}
+          collapsed={sidebarCollapsed}
+          header={
+            sidebarCollapsed ? (
+              <IconButton
+                onClick={() => setSidebarCollapsed(false)}
+                title="Expand sidebar"
+                tooltipSide="right"
+                size="lg"
+              >
+                <PanelLeftIcon size={16} />
+              </IconButton>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <div className="flex-1 min-w-0">
+                  <SearchInput
+                    variant="surface"
+                    value={query}
+                    onChange={setQuery}
+                    placeholder="Search  ⌘F"
+                    inputRef={searchRef}
+                  />
                 </div>
-              );
-            })}
-            {filteredIds && filteredIds.size === 0 && (
-              <div className="px-2 py-3 t-tertiary text-meta">
-                Nothing found
+                <IconButton onClick={() => setSidebarCollapsed(true)} title="Collapse sidebar">
+                  <PanelLeftIcon size={16} />
+                </IconButton>
               </div>
-            )}
+            )
+          }
+          footer={
+            !sidebarCollapsed && filteredIds && filteredIds.size === 0 ? (
+              <div className="px-3 py-2 t-tertiary text-meta">Nothing found</div>
+            ) : undefined
+          }
+        />
+      </div>
+      <section className="flex-1 min-w-0 min-h-0 flex flex-col">
+        {CANVAS_PANELS.has(tab) ? (
+          body
+        ) : (
+          <div className="flex-1 min-h-0 flex flex-col p-(--sp-canvas)">
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)]">
+              {body}
+            </div>
           </div>
-        </div>
-      </aside>
-      <section className="flex-1 min-w-0 flex flex-col">{body}</section>
+        )}
+      </section>
     </div>
   );
 };

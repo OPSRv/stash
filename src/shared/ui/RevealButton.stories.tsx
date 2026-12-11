@@ -7,7 +7,7 @@ const meta = {
   tags: ['autodocs'],
   args: {
     path: '/Users/demo/Downloads/stash-demo.mp4',
-    label: 'Показати',
+    label: 'Reveal',
     size: 'sm',
     variant: 'ghost',
   },

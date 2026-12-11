@@ -52,7 +52,7 @@ export const MarkdownVideoEmbed = ({ src, alt }: Props) => {
     return (
       <span
         className="inline-block text-meta my-2 px-2 py-1 rounded"
-        style={{ color: 'rgba(239, 68, 68, 0.95)', background: 'rgba(239, 68, 68, 0.08)' }}
+        style={{ color: 'var(--color-danger-fg)', background: 'var(--color-danger-bg)' }}
         title={`${error}\n\nsrc: ${src}`}
         data-testid="md-video-embed-error"
       >

@@ -1,7 +1,10 @@
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { Button } from '../../shared/ui/Button';
+import { Card } from '../../shared/ui/Card';
 import { CenterSpinner } from '../../shared/ui/CenterSpinner';
 import { EmptyState } from '../../shared/ui/EmptyState';
+import { IconButton } from '../../shared/ui/IconButton';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
+import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import {
   DEV_OPEN_TOOL_EVENT,
   peekPendingDevTool,
@@ -11,12 +14,12 @@ import { TileGrid } from './TileGrid';
 
 const ChevronLeft = () => (
   <svg
-    width="14"
-    height="14"
+    width="16"
+    height="16"
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    strokeWidth="1.6"
+    strokeWidth="1.8"
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden
@@ -45,7 +48,8 @@ const WrenchGlyph = () => (
 ///
 /// Drill-down navigation: the grid view and the active tool view are
 /// mutually exclusive. Clicking a tile flips the shell into the tool
-/// view; the "Back" button at the top returns to the grid. Tool
+/// view; the back button in the floating pill above the tool's cards
+/// returns to the grid. Tool
 /// components are React.lazy so opening a tile only pays for that
 /// chunk on first visit.
 export function DevShell() {
@@ -81,45 +85,73 @@ export function DevShell() {
   if (activeTool) {
     const ToolView = activeTool.View;
     return (
-      <div className="flex h-full flex-col min-h-0">
-        <header className="flex items-center gap-2 px-4 pt-3 pb-2 border-b hair shrink-0">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={back}
-            leadingIcon={<ChevronLeft />}
-          >
-            Back
-          </Button>
-          <span className="text-meta t-tertiary">·</span>
-          <span className="t-primary text-body font-semibold truncate">
-            {activeTool.title}
-          </span>
-        </header>
-        <div className="flex-1 min-h-0 overflow-auto nice-scroll">
+      <PageCanvas scroll={false} ariaLabel={`${activeTool.title} tool`}>
+        {/* Floating nav pill row on the canvas — back + tool identity on
+            the left, a quick switcher between tools on the right. No
+            edge-glued header strip. */}
+        <div className="shrink-0 flex items-center justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-3 rounded-full p-1 pr-5 [background:var(--bg-pane)]">
+            <IconButton onClick={back} title="Back to all tools" size="lg">
+              <ChevronLeft />
+            </IconButton>
+            <span
+              aria-hidden
+              className="shrink-0 w-9 h-9 rounded-full inline-flex items-center justify-center accent-fg [background:var(--accent-soft)]"
+            >
+              {activeTool.icon}
+            </span>
+            <span className="min-w-0">
+              <span className="block t-primary text-title font-semibold truncate">
+                {activeTool.title}
+              </span>
+              <span className="block t-tertiary text-meta truncate">
+                {activeTool.description}
+              </span>
+            </span>
+          </div>
+          {DEV_TOOLS.length > 1 && (
+            <div className="shrink-0 rounded-full p-1 [background:var(--bg-pane)]">
+              <SegmentedControl
+                size="sm"
+                ariaLabel="Switch dev tool"
+                value={activeTool.id}
+                onChange={openTool}
+                options={DEV_TOOLS.map((t) => ({ value: t.id, label: t.title }))}
+              />
+            </div>
+          )}
+        </div>
+        <div className="flex-1 min-h-0 flex flex-col">
           <Suspense fallback={<CenterSpinner />}>
             <ToolView />
           </Suspense>
         </div>
-      </div>
+      </PageCanvas>
     );
   }
 
   if (DEV_TOOLS.length === 0) {
     return (
-      <EmptyState
-        glyph
-        icon={<WrenchGlyph />}
-        title="No dev tools yet"
-        description="This tab will fill up as new utilities land. Drop a new tool into src/modules/dev/tools and it will appear here automatically."
-      />
+      <PageCanvas scroll={false}>
+        <Card rounded="card" padding="lg" className="flex-1 min-h-0 flex items-center justify-center">
+          <EmptyState
+            glyph
+            icon={<WrenchGlyph />}
+            title="No dev tools yet"
+            description="This tab will fill up as new utilities land. Drop a new tool into src/modules/dev/tools and it will appear here automatically."
+          />
+        </Card>
+      </PageCanvas>
     );
   }
 
   return (
-    <div className="h-full overflow-auto nice-scroll p-4">
+    <PageCanvas
+      title="Developer tools"
+      subtitle={`${DEV_TOOLS.length} local utilities · nothing leaves your Mac · drag a card to reorder`}
+    >
       <TileGrid tools={DEV_TOOLS} onOpenTool={openTool} />
-    </div>
+    </PageCanvas>
   );
 }
 

@@ -1,81 +1,68 @@
 import type { ReactNode } from 'react';
-import { accent } from '../../shared/theme/accent';
 
 type Props = {
   /// 0..1 filled arc ratio.
   value: number;
   size?: number;
   thickness?: number;
-  /// Gradient stops (inner → outer of the arc). Falls back to the app accent.
-  gradient?: [string, string];
-  /// Glow behind the arc for the CleanMyMac-esque sheen.
-  glow?: string;
   label: ReactNode;
   sublabel?: ReactNode;
 };
 
-export const RadialGauge = ({
-  value,
-  size = 96,
-  thickness = 8,
-  gradient,
-  glow,
-  label,
-  sublabel,
-}: Props) => {
+/// Fraction of the full circle the gauge sweeps: a 270° arc with the gap
+/// centred at the bottom.
+const SWEEP = 0.75;
+/// SVG circles start at 3 o'clock; rotating by 135° puts the arc start at
+/// the bottom-left so the 90° gap sits symmetric around 6 o'clock.
+const START_DEG = 135;
+
+/// Monochrome + accent gauge: neutral `--bg-track` arc with a solid accent
+/// value arc on top, round caps, no glow and no per-metric colour.
+export const RadialGauge = ({ value, size = 96, thickness = 9, label, sublabel }: Props) => {
   const clamped = Math.max(0, Math.min(1, value));
   const radius = (size - thickness) / 2;
   const circumference = 2 * Math.PI * radius;
-  const dash = circumference * clamped;
-  const id = `rg-${Math.random().toString(36).slice(2, 8)}`;
-  const [c0, c1] = gradient ?? [accent(1), accent(0.35)];
-  const glowColor = glow ?? accent(0.35);
+  const arc = circumference * SWEEP;
+  const dash = arc * clamped;
+  const center = size / 2;
+  const transform = `rotate(${START_DEG} ${center} ${center})`;
   return (
     <div
       className="relative inline-flex items-center justify-center"
       style={{ width: size, height: size }}
     >
-      <div
-        aria-hidden
-        className="absolute inset-2 rounded-full"
-        style={{
-          background: `radial-gradient(closest-side, ${glowColor}, transparent 70%)`,
-          filter: 'blur(6px)',
-          opacity: 0.85,
-        }}
-      />
       <svg width={size} height={size} className="relative" aria-hidden>
-        <defs>
-          <linearGradient id={id} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor={c0} />
-            <stop offset="100%" stopColor={c1} />
-          </linearGradient>
-        </defs>
         <circle
-          cx={size / 2}
-          cy={size / 2}
+          cx={center}
+          cy={center}
           r={radius}
           fill="none"
-          stroke="rgba(255,255,255,0.08)"
-          strokeWidth={thickness}
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={`url(#${id})`}
+          stroke="var(--bg-track)"
           strokeWidth={thickness}
           strokeLinecap="round"
-          strokeDasharray={`${dash} ${circumference - dash}`}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          strokeDasharray={`${arc} ${circumference}`}
+          transform={transform}
+        />
+        {/* A zero-length dash with round caps would still paint a dot, so
+            the value arc is hidden entirely at 0. */}
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          fill="none"
+          stroke="var(--stash-accent)"
+          strokeWidth={thickness}
+          strokeLinecap="round"
+          strokeDasharray={`${dash} ${circumference}`}
+          transform={transform}
+          opacity={dash > 0 ? 1 : 0}
           style={{ transition: 'stroke-dasharray 400ms ease' }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <div className="t-primary font-semibold text-title leading-tight">{label}</div>
         {sublabel && (
-          <div className="t-tertiary text-[10px] leading-tight mt-0.5">{sublabel}</div>
+          <div className="t-tertiary text-meta leading-tight mt-0.5">{sublabel}</div>
         )}
       </div>
     </div>

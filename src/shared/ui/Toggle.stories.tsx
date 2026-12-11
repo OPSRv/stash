@@ -42,3 +42,7 @@ export const Both: Story = {
     </div>
   ),
 };
+
+export const Disabled: Story = {
+  args: { checked: true, onChange: () => {}, label: 'Locked', disabled: true },
+};

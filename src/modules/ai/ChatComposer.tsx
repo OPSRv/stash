@@ -81,11 +81,15 @@ export const ChatComposer = ({
   const voiceDisabled = !voiceEnabled || voiceBusy || disabled || isStreaming;
 
   return (
+    // Bento composer: a large rounded pill area pinned to the bottom of the
+    // thread card (never a window-wide strip). Focus lights the whole pill.
     <div
-      className="flex items-end gap-2 px-3 py-2 border-t hair"
-      style={{ background: 'var(--color-surface)' }}
+      className={`shrink-0 flex items-end gap-2 pl-5 pr-2 py-2 rounded-[26px] [background:var(--bg-elev)] focus-within:[box-shadow:0_0_0_1px_rgb(var(--stash-accent-rgb)),0_0_0_4px_var(--accent-soft)] transition-[box-shadow] duration-150 ${
+        disabled ? 'opacity-60' : ''
+      }`}
     >
       <Textarea
+        bare
         ref={textareaRef}
         value={value}
         disabled={disabled}
@@ -94,7 +98,7 @@ export const ChatComposer = ({
         onKeyDown={handleKey}
         rows={MIN_ROWS}
         maxLength={16000}
-        className="flex-1 resize-none nice-scroll"
+        className="flex-1 min-w-0 resize-none self-center py-2 t-primary text-body placeholder:t-tertiary"
         style={{
           lineHeight: `${LINE_HEIGHT}px`,
           minHeight: `${LINE_HEIGHT * MIN_ROWS + V_PADDING}px`,
@@ -120,7 +124,7 @@ export const ChatComposer = ({
           variant="soft"
           tone={voiceRecording ? 'danger' : voiceError ? 'danger' : 'accent'}
           shape="square"
-          size="sm"
+          size="lg"
         >
           {voiceBusy ? (
             // Three-dot transcribing indicator — the stop glyph would
@@ -166,7 +170,7 @@ export const ChatComposer = ({
           variant="soft"
           tone="danger"
           shape="square"
-          size="sm"
+          size="lg"
         >
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
             <rect x="3" y="3" width="8" height="8" rx="1" fill="currentColor" />
@@ -178,10 +182,10 @@ export const ChatComposer = ({
           title="Send (Enter)"
           onClick={onSend}
           disabled={!canSend}
-          variant="soft"
+          variant="solid"
           tone="accent"
           shape="square"
-          size="sm"
+          size="lg"
         >
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
             <path

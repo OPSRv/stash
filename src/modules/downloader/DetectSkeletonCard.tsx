@@ -23,21 +23,21 @@ const stageFor = (sec: number): string => {
 /// happening and here's what" signal instead of a bare spinner in the URL bar.
 export const DetectSkeletonCard = ({ elapsedSec, onDismiss }: Props) => (
   <Card
-    padding="md"
-    rounded="xl"
-    className="mx-4 mt-3 flex items-center gap-3 stash-fade-in"
+    padding="lg"
+    rounded="card"
+    className="shrink-0 flex items-center gap-5 stash-fade-in"
   >
     <div
-      className="w-27.5 h-15.5 rounded-md shrink-0 [background:var(--bg-hover)]"
+      className="w-40 h-[90px] rounded-[var(--r-card-inner)] shrink-0 [background:var(--bg-elev)]"
       aria-hidden
     />
     <div className="flex-1 min-w-0">
       <div
-        className="h-3 rounded mb-2 [background:var(--bg-row-active)] w-2/5"
+        className="h-3 rounded-full mb-2 [background:var(--bg-row-active)] w-2/5"
         aria-hidden
       />
       <div
-        className="h-3 rounded [background:var(--bg-row-active)] w-3/4"
+        className="h-3 rounded-full [background:var(--bg-row-active)] w-3/4"
         aria-hidden
       />
       <div className="t-tertiary text-meta mt-2 flex items-center gap-1.5">

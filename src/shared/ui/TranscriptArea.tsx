@@ -17,10 +17,10 @@ export interface TranscriptAreaLabels {
 }
 
 const DEFAULT_LABELS: TranscriptAreaLabels = {
-  transcribing: 'Транскрибую…',
-  failed: '⚠ Не вдалося транскрибувати',
-  retry: 'Спробувати ще раз',
-  transcribe: 'Транскрибувати',
+  transcribing: 'Transcribing…',
+  failed: '⚠ Transcription failed',
+  retry: 'Try again',
+  transcribe: 'Transcribe',
   edit: 'Edit transcript',
   save: 'Save',
   cancel: 'Cancel',
@@ -76,7 +76,7 @@ export const TranscriptArea = ({
       {/* ── Transcribing spinner ───────────────────────────────────── */}
       {transcribing && (
         <div
-          className="text-meta text-white/60 flex items-center gap-2"
+          className="text-meta t-secondary flex items-center gap-2"
           role="status"
           aria-live="polite"
         >
@@ -113,7 +113,7 @@ export const TranscriptArea = ({
               `nice-scroll` skin keeps the bar from looking macOS-12
               chunky. */}
           <p
-            className="w-full max-h-[260px] overflow-y-auto nice-scroll text-body text-white/90 whitespace-pre-wrap [background:var(--bg-hover)] rounded-md px-3 py-2 border [border-color:var(--hairline)]"
+            className="w-full max-h-[260px] overflow-y-auto nice-scroll text-body t-primary whitespace-pre-wrap [background:var(--bg-hover)] rounded-md px-3 py-2 border [border-color:var(--hairline)]"
             onDoubleClick={() => onEdit && setEditing(true)}
             title={onEdit ? 'Double-click to edit' : undefined}
           >

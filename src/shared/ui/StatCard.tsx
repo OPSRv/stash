@@ -1,31 +1,29 @@
 import type { ReactNode } from 'react';
 
 type StatCardProps = {
-  /// Two-stop gradient that sets the card's background wash and icon tile
-  /// tint. Same pair is re-used for shadow and decorative blob so one card
-  /// only picks two colours.
-  gradient: [string, string];
-  /// 24×24-ish SVG rendered inside a 40×40 rounded tile. Stroke should be
-  /// `currentColor` — the tile forces `text-white` for contrast.
+  /// ~18 px SVG rendered in a 36 px accent-soft circle at the top-right of
+  /// the card. Stroke should be `currentColor` — the circle sets the
+  /// accent foreground.
   icon?: ReactNode;
-  /// Small uppercase tag above the primary value (e.g. `WI-FI`, `Wi-Fi`).
+  /// Card label at the top-left (e.g. `Free disk`, `Wi-Fi`). Rendered as
+  /// the card title — `text-title`, sentence case.
   eyebrow?: ReactNode;
-  /// The big number. `tabular-nums` is applied for you.
+  /// The key value. Rendered at `text-display` (big, light, tabular).
   value: ReactNode;
-  /// Secondary text under the value (unit, trend).
+  /// Muted caption under the value (unit, "of 1 TB", trend).
   hint?: ReactNode;
-  /// Optional top-right slot for a sparkline / mini-chart / badge.
+  /// Optional top-right slot next to the icon (badge, small pill control).
   trailing?: ReactNode;
-  /// Optional footer slot for richer data (two rates side-by-side, etc).
+  /// Optional footer slot under the value (sparkline, two rates, a meter).
   footer?: ReactNode;
   className?: string;
 };
 
-/// Generic dashboard card. Before this component each panel in
-/// `DashboardPanel` / `BatteryPanel` / `NetworkPanel` re-implemented the
-/// same gradient-washed layout with a glyph tile + big number + hint.
+/// Bento stat card: title row (label left, icon circle right), one big
+/// light numeral, a muted caption, optional footer. Flat `--bg-pane`
+/// surface with the `--r-card` radius; the only colour comes from the
+/// accent icon circle, so every card follows the user's accent.
 export const StatCard = ({
-  gradient,
   icon,
   eyebrow,
   value,
@@ -33,53 +31,26 @@ export const StatCard = ({
   trailing,
   footer,
   className = '',
-}: StatCardProps) => {
-  const [from, to] = gradient;
-  return (
-    <div
-      className={`rounded-2xl p-3 relative overflow-hidden ${className}`}
-      style={{
-        background: `linear-gradient(135deg, ${from}1c, ${to}2e)`,
-        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
-      }}
-    >
-      <div
-        aria-hidden
-        className="absolute -top-6 -right-6 w-24 h-24 rounded-full"
-        style={{
-          background: `radial-gradient(closest-side, ${to}55, transparent)`,
-          filter: 'blur(6px)',
-        }}
-      />
-      <div className="relative flex items-start gap-3">
+}: StatCardProps) => (
+  <div
+    className={`rounded-[var(--r-card)] p-(--sp-card) relative overflow-hidden flex flex-col [background:var(--bg-pane)] ${className}`}
+  >
+    {(eyebrow != null || icon != null || trailing != null) && (
+      <div className="flex items-center gap-3 min-h-9">
+        <div className="min-w-0 flex-1 t-primary text-title font-medium truncate">{eyebrow}</div>
+        {trailing != null && <div className="shrink-0">{trailing}</div>}
         {icon && (
           <div
             aria-hidden
-            className="shrink-0 w-10 h-10 rounded-xl inline-flex items-center justify-center text-white"
-            style={{
-              background: `linear-gradient(135deg, ${from}, ${to})`,
-              boxShadow: `0 6px 18px -6px ${to}, inset 0 0 0 1px rgba(255,255,255,0.2)`,
-            }}
+            className="shrink-0 w-9 h-9 rounded-full inline-flex items-center justify-center accent-fg [background:var(--accent-soft)]"
           >
             {icon}
           </div>
         )}
-        <div className="min-w-0 flex-1">
-          {eyebrow != null && (
-            <div className="t-tertiary text-meta uppercase tracking-wider">
-              {eyebrow}
-            </div>
-          )}
-          <div className="t-primary text-title font-semibold tabular-nums">
-            {value}
-          </div>
-          {hint != null && (
-            <div className="t-tertiary text-meta truncate">{hint}</div>
-          )}
-        </div>
-        {trailing != null && <div className="shrink-0">{trailing}</div>}
       </div>
-      {footer != null && <div className="relative mt-2">{footer}</div>}
-    </div>
-  );
-};
+    )}
+    <div className="mt-3 t-primary text-display tabular-nums truncate">{value}</div>
+    {hint != null && <div className="mt-1 t-tertiary text-body truncate">{hint}</div>}
+    {footer != null && <div className="mt-4">{footer}</div>}
+  </div>
+);

@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { EmptyState } from '../../shared/ui/EmptyState';
 import { SectionLabel } from '../../shared/ui/SectionLabel';
+import { CopyIcon, SearchIcon } from '../../shared/ui/icons';
 import { ClipboardVirtualListBody, type VirtualEntry } from './ClipboardVirtualListBody';
 import type { ClipboardItem } from './api';
 import type { ContentType, TextSubtype } from './contentType';
@@ -39,7 +40,7 @@ const renderEntry = (
   renderRow: ClipboardVirtualListProps['renderRow'],
 ): ReactNode =>
   entry.kind === 'label' ? (
-    <div className="px-3 pt-3 pb-1">
+    <div className="px-5 pt-3 pb-1.5">
       <SectionLabel>{entry.label}</SectionLabel>
     </div>
   ) : (
@@ -62,6 +63,8 @@ export const ClipboardVirtualList = ({
     return (
       <div className="flex-1 overflow-hidden flex items-center justify-center">
         <EmptyState
+          glyph
+          icon={<CopyIcon size={24} />}
           title="Nothing copied yet"
           description="Copy anything — text, a link, an image — and it shows up here. Press Enter to paste at the cursor."
         />
@@ -71,14 +74,19 @@ export const ClipboardVirtualList = ({
   if (empty && query) {
     return (
       <div className="flex-1 overflow-hidden flex items-center justify-center">
-        <EmptyState variant="compact" title="No matches" description="Try a different search." />
+        <EmptyState
+          glyph
+          icon={<SearchIcon size={24} />}
+          title="No matches"
+          description="Try a different search or filter."
+        />
       </div>
     );
   }
 
   if (entries.length < VIRTUALIZE_THRESHOLD) {
     return (
-      <div className="flex-1 overflow-y-auto nice-scroll" role="listbox">
+      <div className="flex-1 min-h-0 overflow-y-auto nice-scroll pb-2" role="listbox">
         {entries.map((entry) => (
           <div key={entry.key}>{renderEntry(entry, renderRow)}</div>
         ))}

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Badge } from '../../shared/ui/Badge';
 import { Button } from '../../shared/ui/Button';
 import { RangeSlider } from '../../shared/ui/RangeSlider';
 import { Spinner } from '../../shared/ui/Spinner';
+import { Card } from '../../shared/ui/Card';
+import { EmptyState } from '../../shared/ui/EmptyState';
+import { CardGrid, PageCanvas } from '../../shared/ui/PageCanvas';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { useToast } from '../../shared/ui/Toast';
 import {
@@ -67,7 +71,7 @@ const BrightnessSlider = ({ value, onChange, onCommit, disabled, note }: Brightn
             className="w-full"
           />
         </div>
-        <span className="t-primary text-body tabular-nums font-medium w-[38px] text-right">
+        <span className="t-primary text-heading font-light tabular-nums w-[72px] text-right">
           {pct}%
         </span>
       </div>
@@ -111,61 +115,27 @@ const DisplayCard = ({
   // dedicated child that only wraps the decorative glow, so visual effects
   // stay bounded while popovers escape freely.
   return (
-    <div
-      className="relative rounded-2xl p-3"
-      style={{
-        background: off
-          ? 'linear-gradient(135deg, rgba(120,120,120,0.10), rgba(70,70,70,0.14))'
-          : 'linear-gradient(135deg, rgba(94,226,196,0.10), rgba(85,97,255,0.18))',
-        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.08)',
-      }}
-    >
-      <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none">
+    <div className="relative rounded-[var(--r-card)] p-(--sp-card) [background:var(--bg-pane)]">
+      <div className="relative flex items-center gap-4 mb-6">
         <div
           aria-hidden
-          className="absolute -top-10 -right-6 w-36 h-36 rounded-full"
-          style={{
-            background: off
-              ? 'radial-gradient(closest-side, rgba(120,120,120,0.35), transparent)'
-              : 'radial-gradient(closest-side, rgba(142,197,255,0.45), transparent)',
-            filter: 'blur(8px)',
-          }}
-        />
-      </div>
-      <div className="relative flex items-center gap-3 mb-2">
-        <div
-          aria-hidden
-          className="shrink-0 w-14 h-10 rounded-md relative"
-          style={{
-            background: off
-              ? 'linear-gradient(135deg,#1a1a1a,#0c0c0c)'
-              : 'linear-gradient(135deg,#2a3050,#1a2038)',
-            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.12), 0 2px 6px rgba(0,0,0,0.25)',
-            opacity: off ? 0.35 : 1,
-          }}
+          className={`shrink-0 w-14 h-10 rounded-md relative [box-shadow:inset_0_0_0_1.5px_currentColor] ${
+            off ? 't-ghost' : 'accent-fg [background:var(--accent-fog)]'
+          }`}
         >
-          <div className="absolute left-1/2 -translate-x-1/2 -bottom-1 w-5 h-1 rounded-b bg-black/40" />
+          <div className="absolute left-1/2 -translate-x-1/2 -bottom-1 w-5 h-1 rounded-b [background:currentColor] opacity-60" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <div className="t-primary text-body font-semibold truncate">{d.name}</div>
+            <div className="t-primary text-title font-medium truncate">{d.name}</div>
             {d.is_main && (
-              <span className="text-[10px] px-1 py-px rounded [background:var(--color-surface-raised)] t-secondary">
-                main
-              </span>
+              <Badge tone="neutral">main</Badge>
             )}
             {d.is_builtin && (
-              <span className="text-[10px] px-1 py-px rounded [background:var(--color-surface-raised)] t-secondary">
-                built-in
-              </span>
+              <Badge tone="neutral">built-in</Badge>
             )}
             {off && (
-              <span
-                className="text-[10px] px-1 py-px rounded t-secondary"
-                style={{ background: 'rgba(255,58,111,0.18)', color: '#ff8080' }}
-              >
-                off
-              </span>
+              <Badge tone="danger">off</Badge>
             )}
           </div>
           <div className="t-tertiary text-meta">
@@ -317,40 +287,34 @@ export const DisplaysPanel = () => {
   }, [toast]);
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto p-4 space-y-4">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <div className="t-primary text-title font-semibold">Displays</div>
-          <div className="t-tertiary text-meta">
-            Brightness via DisplayServices or DDC/CI · Turn off / Turn on
-            any display (turning off the main one makes another the main automatically).
-          </div>
-        </div>
+    <PageCanvas
+      title="Displays"
+      subtitle="Brightness via DisplayServices or DDC/CI · turning off the main display makes another one main automatically."
+      actions={
         <Button
           variant="solid"
           tone="neutral"
-          size="sm"
+          size="md"
           leadingIcon={<MoonIcon />}
           onClick={handleSleepAll}
         >
           Sleep all
         </Button>
-      </header>
-
-      {error && <div className="t-danger text-body">Error: {error}</div>}
-      {!error && !displays && (
-        <div className="flex items-center justify-center py-6">
-          <Spinner />
-        </div>
-      )}
-      {!error && displays && displays.length === 0 && (
-        <div className="t-tertiary text-body">No displays found.</div>
+      }
+    >
+      {(error || !displays || displays.length === 0) && (
+        <Card rounded="card" padding="lg" className="min-h-[280px] flex items-center justify-center">
+          {error ? (
+            <EmptyState title="Displays unavailable" description={error} />
+          ) : !displays ? (
+            <Spinner />
+          ) : (
+            <EmptyState title="No displays found" />
+          )}
+        </Card>
       )}
       {!error && displays && displays.length > 0 && (
-        <div
-          className="grid gap-3"
-          style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))' }}
-        >
+        <CardGrid minItem={380}>
           {displays.map((d) => (
             <DisplayCard
               key={d.id}
@@ -363,7 +327,7 @@ export const DisplaysPanel = () => {
               onPowerOn={handlePowerOn}
             />
           ))}
-        </div>
+        </CardGrid>
       )}
 
       <ConfirmDialog
@@ -379,6 +343,6 @@ export const DisplaysPanel = () => {
         onConfirm={confirmPowerOff}
         onCancel={() => setPendingOff(null)}
       />
-    </div>
+    </PageCanvas>
   );
 };

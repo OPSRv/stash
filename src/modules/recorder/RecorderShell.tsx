@@ -1,7 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { emit, listen } from '@tauri-apps/api/event';
+import { Card } from '../../shared/ui/Card';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
+import { EmptyState } from '../../shared/ui/EmptyState';
+import { Tooltip } from '../../shared/ui/Tooltip';
 import { RangeSlider } from '../../shared/ui/RangeSlider';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Select } from '../../shared/ui/Select';
@@ -364,256 +367,275 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
     />
   );
 
+  // Header caption: what the next take will be (idle) or what is happening.
+  const status = countingIn
+    ? `Count-in${
+        engine.countInBeat && engine.countInBeat.bars > 1
+          ? ` · bar ${engine.countInBeat.bar}/${engine.countInBeat.bars}`
+          : ''
+      } · Esc cancels`
+    : recording
+      ? `Recording${video ? ' · video' : ''}${fx.active ? ' · plugin FX' : ''}`
+      : engine.phase === 'saving'
+        ? 'Saving…'
+        : `${video ? 'Video' : 'Audio'} take${fx.active ? ' · plugin FX' : ''}${
+            engine.countIn > 0 ? ` · ${engine.countIn}-bar count-in` : ''
+          }`;
+
+  const recordLabel = countingIn
+    ? 'Cancel count-in'
+    : recording
+      ? 'Stop and save'
+      : video
+        ? 'Record video'
+        : engine.countIn > 0
+          ? `Record (count-in ${engine.countIn} bar${engine.countIn > 1 ? 's' : ''})`
+          : 'Record';
+
+  const alert =
+    !recording && engine.phase === 'denied'
+      ? `${video ? 'Camera or microphone' : 'Microphone'} blocked. Allow Stash in macOS System Settings → Privacy & Security → ${
+          video ? 'Camera and Microphone' : 'Microphone'
+        }, then try again.`
+      : !recording && engine.phase === 'error' && engine.error
+        ? engine.error
+        : saveError
+          ? `Couldn't save: ${saveError}`
+          : null;
+
+  // Source pickers + plugin FX — the card header's actions. Hidden while a
+  // take is armed / rolling (the source can't change mid-take).
+  const headerActions = busy ? null : (
+    <div className="recorder-head flex items-center gap-2">
+      {!fx.active && engine.devices.length > 0 && (
+        // Pointer-down unlocks real device labels on first explicit intent
+        // (see `ensureLabels`) — so the source can be chosen before
+        // recording, not only mid-take.
+        <span onPointerDownCapture={() => void engine.ensureLabels('audio')}>
+          <Select
+            label="Audio input"
+            icon={<MicIcon size={18} />}
+            value={engine.deviceId ?? engine.devices[0]?.value ?? ''}
+            onChange={engine.setDevice}
+            options={engine.devices}
+            placement="auto"
+            footer={
+              // Input-level settings (WebAudio path only — hidden with
+              // Plugin FX, whose host owns the input).
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="t-tertiary text-meta shrink-0 w-12">Gain</span>
+                  <RangeSlider
+                    label="Input gain"
+                    min={GAIN_MIN}
+                    max={GAIN_MAX}
+                    step={0.05}
+                    value={engine.gain}
+                    onChange={engine.setGain}
+                    className="flex-1"
+                    data-testid="recorder-gain"
+                  />
+                  <span className="t-secondary text-meta tabular-nums shrink-0 text-right w-9">
+                    {Math.round(engine.gain * 100)}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="t-tertiary text-meta shrink-0 w-12">Input</span>
+                  <SegmentedControl
+                    size="sm"
+                    ariaLabel="Input channel"
+                    className="[&_button]:whitespace-nowrap"
+                    options={CHANNEL_OPTIONS}
+                    value={engine.channel}
+                    onChange={engine.setChannel}
+                  />
+                </div>
+              </div>
+            }
+          />
+        </span>
+      )}
+      <span
+        data-active={video || undefined}
+        onPointerDownCapture={() => void engine.ensureLabels('video')}
+      >
+        <Select
+          label="Camera"
+          icon={<VideoIcon size={18} />}
+          value={video ? (engine.cameraId ?? engine.cameras[0]?.value ?? AUDIO_ONLY) : AUDIO_ONLY}
+          onChange={pickCamera}
+          options={cameraOptions}
+          placement="auto"
+          footer={
+            // Take options live here (not under the audio input) so they stay
+            // reachable with Plugin FX on, when the input picker is hidden —
+            // they apply to every kind of take.
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <span className="t-tertiary text-meta shrink-0 w-12">Count-in</span>
+                <SegmentedControl
+                  size="sm"
+                  ariaLabel="Count-in"
+                  className="[&_button]:whitespace-nowrap"
+                  options={countInOptions}
+                  value={String(engine.countIn)}
+                  onChange={(v) => engine.setCountIn(Number(v))}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="t-secondary text-meta">Trim silence at start &amp; end</span>
+                <Toggle
+                  checked={engine.autoTrim}
+                  onChange={engine.setAutoTrim}
+                  label="Trim silence at the start and end of each take"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="t-secondary text-meta">Mix metronome &amp; drums</span>
+                <Toggle
+                  checked={engine.backing}
+                  onChange={engine.setBacking}
+                  label="Mix metronome and drums into the take"
+                />
+              </div>
+            </div>
+          }
+        />
+      </span>
+      <IconButton
+        size="lg"
+        title={fx.active ? `Plugin FX on · ${fxInput ?? 'interface'}` : 'Plugin FX (VST3 / AU)'}
+        active={fx.active}
+        onClick={() => setFxOpen(true)}
+      >
+        <SlidersIcon size={18} />
+      </IconButton>
+    </div>
+  );
+
+  const meterPct = recording ? Math.round(Math.min(1, level) * 100) : 0;
+
   return (
     <div
       ref={rootRef}
-      className="recorder-face flex h-full w-full flex-col p-3"
+      className="recorder-face flex h-full w-full min-h-0 min-w-0 flex-1"
       data-embedded={embedded}
     >
-      {preview &&
-        (previewHost ? (
-          createPortal(<div className="recorder-cam-float">{preview}</div>, previewHost)
-        ) : (
-          <div className="mb-2 aspect-video shrink-0">{preview}</div>
-        ))}
-      {/* List zone — sits on top so the transport controls anchor the bottom */}
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto">
-        {recordings.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1.5 text-center">
-            {video ? (
-              <VideoIcon size={20} className="t-tertiary" />
-            ) : (
-              <MicIcon size={20} className="t-tertiary" />
-            )}
-            <p className="t-tertiary text-meta">
-              No takes yet — hit Record to capture {video ? 'a video' : 'one'}.
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-0.5">
-            {recordings.map((rec) => (
-              <RecordingRow
-                key={rec.id}
-                rec={rec}
-                justAdded={rec.id === justAddedId}
-                onRename={(name) => rename(rec.id, name)}
-                onToggleFavorite={() => toggleFavorite(rec)}
-                onReveal={() => void revealFile(rec.file_path)}
-                onPlayVideo={() => setPlayingId(rec.id)}
-                revision={revisions[rec.id] ?? 0}
-                onDelete={() => requestDelete(rec)}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Divider doubles as the live level meter — while recording its accent
-          fill tracks the input level, so the transport strip stays slim with no
-          dedicated meter row. */}
-      <div
-        className="recorder-divider my-2 shrink-0"
-        data-recording={recording || undefined}
-        aria-hidden
+      <Card
+        rounded="card"
+        padding="lg"
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        ariaLabel="Recorder"
+        heading="Recorder"
+        subheading={
+          busy ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="recorder-rec-dot" aria-hidden />
+              {status}
+            </span>
+          ) : (
+            status
+          )
+        }
+        headerAction={headerActions}
       >
-        <span
-          className="recorder-meter-fill"
-          style={{ width: recording ? `${Math.round(Math.min(1, level) * 100)}%` : '0%' }}
-        />
-      </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-4">
+          {preview && !previewHost && <div className="aspect-video shrink-0">{preview}</div>}
 
-      {/* Transport zone — a slim 25px strip anchored at the bottom */}
-      <div className="recorder-transport shrink-0">
-        {!recording && engine.phase === 'denied' && (
-          <p className="t-secondary text-meta leading-relaxed mb-2">
-            {video ? 'Camera or microphone' : 'Microphone'} blocked. Allow Stash in macOS System
-            Settings → Privacy &amp; Security → {video ? 'Camera and Microphone' : 'Microphone'},
-            then try again.
-          </p>
-        )}
-        {!recording && engine.phase === 'error' && engine.error && (
-          <p className="t-secondary text-meta leading-relaxed mb-2">{engine.error}</p>
-        )}
-        {saveError && (
-          <p className="t-secondary text-meta leading-relaxed mb-2">Couldn't save: {saveError}</p>
-        )}
-        {saveNote && (
-          <p
-            key={saveNote.key}
-            className={`t-secondary text-meta leading-relaxed mb-2 ${
-              saveNote.transient ? 'recorder-note-transient' : ''
-            }`}
-            role="status"
-          >
-            {saveNote.text}
-          </p>
-        )}
-
-        <div className="grid grid-cols-3 items-center h-[25px]">
-          {/* Left: input + camera pickers (idle) / recording badge */}
-          <div className="justify-self-start flex items-center">
-            {busy ? (
-              <div className="flex items-center gap-2 t-secondary text-meta uppercase tracking-wider">
-                <span className="recorder-rec-dot" aria-hidden />
-                {countingIn
-                  ? `Count-in${
-                      engine.countInBeat && engine.countInBeat.bars > 1
-                        ? ` · ${engine.countInBeat.bar}/${engine.countInBeat.bars}`
-                        : ''
-                    }`
-                  : recording
-                    ? `Rec${video ? ' · Video' : ''}${fx.active ? ' · FX' : ''}`
-                    : 'Saving'}
-              </div>
-            ) : (
-              <>
-                {!fx.active && engine.devices.length > 0 && (
-                  // Pointer-down unlocks real device labels on first explicit
-                  // intent (see `ensureLabels`) — so the source can be chosen
-                  // before recording, not only mid-take.
-                  <span onPointerDownCapture={() => void engine.ensureLabels('audio')}>
-                    <Select
-                      label="Audio input"
-                      icon={<MicIcon size={16} />}
-                      value={engine.deviceId ?? engine.devices[0]?.value ?? ''}
-                      onChange={engine.setDevice}
-                      options={engine.devices}
-                      placement="auto"
-                      footer={
-                        // Input-level settings (WebAudio path only — hidden
-                        // with Plugin FX, whose host owns the input).
-                        <div className="flex flex-col gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="t-tertiary text-meta shrink-0 w-12">Gain</span>
-                            <RangeSlider
-                              label="Input gain"
-                              min={GAIN_MIN}
-                              max={GAIN_MAX}
-                              step={0.05}
-                              value={engine.gain}
-                              onChange={engine.setGain}
-                              className="flex-1"
-                              data-testid="recorder-gain"
-                            />
-                            <span className="t-secondary text-meta tabular-nums shrink-0 text-right w-9">
-                              {Math.round(engine.gain * 100)}%
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="t-tertiary text-meta shrink-0 w-12">Input</span>
-                            <SegmentedControl
-                              size="sm"
-                              ariaLabel="Input channel"
-                              className="[&_button]:whitespace-nowrap"
-                              options={CHANNEL_OPTIONS}
-                              value={engine.channel}
-                              onChange={engine.setChannel}
-                            />
-                          </div>
-                        </div>
-                      }
-                    />
+          {/* Hero: big record / stop button beside the take clock and a flat
+              input-level bar (accent fill on the neutral track). */}
+          <div className="flex shrink-0 items-center gap-4">
+            <Tooltip label={recordLabel}>
+              <button
+                type="button"
+                onClick={() =>
+                  recording || countingIn ? void stopAndSave() : void engine.start()
+                }
+                disabled={engine.phase === 'saving'}
+                className={`recorder-record-btn ring-focus shrink-0 ${
+                  recording ? 'is-recording' : countingIn ? 'is-countin' : ''
+                }`}
+                aria-label={recordLabel}
+                data-testid={
+                  countingIn
+                    ? 'recorder-cancel-countin'
+                    : recording
+                      ? 'recorder-stop'
+                      : 'recorder-record'
+                }
+              >
+                <span className="recorder-record-glyph" aria-hidden />
+              </button>
+            </Tooltip>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="flex h-12 items-center">
+                {countingIn ? (
+                  <CountInDisplay beat={engine.countInBeat} variant="transport" />
+                ) : (
+                  <span
+                    className={`text-display tabular-nums ${
+                      recording ? 't-primary' : 't-tertiary'
+                    }`}
+                  >
+                    {formatClock(recording ? engine.elapsedMs : 0)}
                   </span>
                 )}
-                <span onPointerDownCapture={() => void engine.ensureLabels('video')}>
-                  <Select
-                    label="Camera"
-                    icon={
-                      <VideoIcon
-                        size={16}
-                        className={video ? 'text-[var(--stash-accent)]' : undefined}
-                      />
-                    }
-                    value={video ? (engine.cameraId ?? engine.cameras[0]?.value ?? AUDIO_ONLY) : AUDIO_ONLY}
-                    onChange={pickCamera}
-                    options={cameraOptions}
-                    placement="auto"
-                    footer={
-                      // Take options live here (not under the audio input) so
-                      // they stay reachable with Plugin FX on, when the input
-                      // picker is hidden — they apply to every kind of take.
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="t-tertiary text-meta shrink-0 w-12">Count-in</span>
-                          <SegmentedControl
-                            size="sm"
-                            ariaLabel="Count-in"
-                            className="[&_button]:whitespace-nowrap"
-                            options={countInOptions}
-                            value={String(engine.countIn)}
-                            onChange={(v) => engine.setCountIn(Number(v))}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="t-secondary text-meta">Trim silence at start &amp; end</span>
-                          <Toggle
-                            checked={engine.autoTrim}
-                            onChange={engine.setAutoTrim}
-                            label="Trim silence at the start and end of each take"
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="t-secondary text-meta">Mix metronome &amp; drums</span>
-                          <Toggle
-                            checked={engine.backing}
-                            onChange={engine.setBacking}
-                            label="Mix metronome and drums into the take"
-                          />
-                        </div>
-                      </div>
-                    }
-                  />
-                </span>
-                <IconButton
-                  title={fx.active ? `Plugin FX on · ${fxInput ?? 'interface'}` : 'Plugin FX (VST3 / AU)'}
-                  active={fx.active}
-                  onClick={() => setFxOpen(true)}
-                >
-                  <SlidersIcon size={16} className={fx.active ? 'text-[var(--stash-accent)]' : undefined} />
-                </IconButton>
-              </>
-            )}
+              </div>
+              <div className="recorder-meter" aria-hidden>
+                <span className="recorder-meter-fill" style={{ width: `${meterPct}%` }} />
+              </div>
+            </div>
           </div>
 
-          {/* Center: round record / stop button */}
-          <button
-            type="button"
-            onClick={() =>
-              recording || countingIn ? void stopAndSave() : void engine.start()
-            }
-            disabled={engine.phase === 'saving'}
-            className={`recorder-record-btn ring-focus justify-self-center ${
-              recording ? 'is-recording' : countingIn ? 'is-countin' : ''
-            }`}
-            aria-label={
-              countingIn
-                ? 'Cancel count-in'
-                : recording
-                  ? 'Stop and save'
-                  : video
-                    ? 'Record video'
-                    : engine.countIn > 0
-                      ? `Record (count-in ${engine.countIn} bar${engine.countIn > 1 ? 's' : ''})`
-                      : 'Record'
-            }
-            data-testid={
-              countingIn ? 'recorder-cancel-countin' : recording ? 'recorder-stop' : 'recorder-record'
-            }
-          >
-            <span className="recorder-record-glyph" aria-hidden />
-          </button>
+          {alert && (
+            <p className="recorder-alert shrink-0 text-meta leading-relaxed" role="alert">
+              {alert}
+            </p>
+          )}
+          {saveNote && (
+            <p
+              key={saveNote.key}
+              className={`recorder-note shrink-0 t-secondary text-meta leading-relaxed ${
+                saveNote.transient ? 'recorder-note-transient' : ''
+              }`}
+              role="status"
+            >
+              {saveNote.text}
+            </p>
+          )}
 
-          {/* Right: count-in beat / elapsed clock while recording */}
-          <div className="justify-self-end">
-            {countingIn && <CountInDisplay beat={engine.countInBeat} variant="transport" />}
-            {recording && (
-              <span className="t-primary tabular-nums text-body">
-                {formatClock(engine.elapsedMs)}
-              </span>
+          {/* Takes — inner tiles scrolling inside the card. */}
+          <div ref={listRef} className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+            {recordings.length === 0 ? (
+              <EmptyState
+                variant="compact"
+                className="h-full"
+                icon={video ? <VideoIcon size={22} /> : <MicIcon size={22} />}
+                title="No takes yet"
+                description={`Hit Record to capture ${video ? 'a video' : 'one'}.`}
+              />
+            ) : (
+              <div className="flex flex-col gap-2">
+                {recordings.map((rec) => (
+                  <RecordingRow
+                    key={rec.id}
+                    rec={rec}
+                    justAdded={rec.id === justAddedId}
+                    onRename={(name) => rename(rec.id, name)}
+                    onToggleFavorite={() => toggleFavorite(rec)}
+                    onReveal={() => void revealFile(rec.file_path)}
+                    onPlayVideo={() => setPlayingId(rec.id)}
+                    revision={revisions[rec.id] ?? 0}
+                    onDelete={() => requestDelete(rec)}
+                  />
+                ))}
+              </div>
             )}
           </div>
         </div>
-      </div>
+      </Card>
+
+      {preview && previewHost && createPortal(<div className="recorder-cam-float">{preview}</div>, previewHost)}
 
       {createPortal(
         <FxPanel open={fxOpen} onClose={() => setFxOpen(false)} fx={fx} recording={busy} />,

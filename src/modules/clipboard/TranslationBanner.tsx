@@ -1,4 +1,3 @@
-import { accent } from '../../shared/theme/accent';
 import { Button } from '../../shared/ui/Button';
 import { IconButton } from '../../shared/ui/IconButton';
 import { CloseIcon } from '../../shared/ui/icons';
@@ -12,15 +11,6 @@ interface TranslationBannerProps {
   onPin: () => void;
   onDismiss: () => void;
 }
-
-const bannerStyle = {
-  background: accent(0.08),
-  border: `1px solid ${accent(0.25)}`,
-} as const;
-
-const pillStyle = {
-  background: accent(0.22),
-} as const;
 
 export const TranslationBanner = ({
   original,
@@ -36,14 +26,13 @@ export const TranslationBanner = ({
 
   return (
     <div
-      className="p-2.5 rounded-lg flex items-start gap-2 cursor-default"
-      style={bannerStyle}
+      className="p-2.5 rounded-[var(--r-card)] flex items-start gap-2 cursor-default [background:var(--bg-pane)]"
       onClick={pinned ? undefined : onPin}
       title={pinned ? undefined : 'Click to keep this translation open'}
     >
       <span
-        className="px-1.5 py-0.5 rounded tracking-wider t-primary shrink-0 uppercase"
-        style={{ ...pillStyle, font: 'var(--t-label)' }}
+        className="px-2 py-0.5 rounded-full tracking-wider accent-fg [background:var(--accent-soft)] shrink-0 uppercase"
+        style={{ font: 'var(--t-label)' }}
       >
         → {to}
       </span>

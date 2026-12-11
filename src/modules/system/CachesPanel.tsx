@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Badge } from '../../shared/ui/Badge';
 import { Button } from '../../shared/ui/Button';
 import { CenterSpinner } from '../../shared/ui/CenterSpinner';
 import { Checkbox } from '../../shared/ui/Checkbox';
@@ -11,15 +12,12 @@ import { useToast } from '../../shared/ui/Toast';
 import { useSetSelection } from '../../shared/hooks/useSetSelection';
 import { listCaches, trashPath, type CacheEntry, type CacheKind } from './api';
 import { formatBytes } from './format';
+import { PanelError } from './PanelError';
 
-const KIND_TINT: Record<CacheKind, { pill: string; dot: string; label: string }> = {
-  safe: { pill: 'rgba(94,226,196,0.18)', dot: '#5ee2c4', label: 'Safe' },
-  regeneratable: {
-    pill: 'rgba(255,216,107,0.18)',
-    dot: '#ffd86b',
-    label: 'Regeneratable',
-  },
-  browser: { pill: 'rgba(142,197,255,0.18)', dot: '#8ec5ff', label: 'Browser' },
+const KIND_LABEL: Record<CacheKind, string> = {
+  safe: 'Safe',
+  regeneratable: 'Regeneratable',
+  browser: 'Browser',
 };
 
 export const CachesPanel = () => {
@@ -103,7 +101,6 @@ export const CachesPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#5ee2c4', '#2aa3ff']}
         icon={
           <svg
             width="26"
@@ -163,7 +160,7 @@ export const CachesPanel = () => {
       )}
 
       <div className="flex-1 min-h-0 overflow-auto">
-        {error && <div className="p-4 t-danger text-body">Error: {error}</div>}
+        {error && <PanelError error={error} />}
         {!error && !caches && loading && <CenterSpinner />}
         {!error && caches && caches.length === 0 && (
           <EmptyState
@@ -172,9 +169,8 @@ export const CachesPanel = () => {
           />
         )}
         {!error && caches && caches.length > 0 && (
-          <ul className="divide-y hair">
+          <ul className="flex flex-col gap-0.5 py-1">
             {caches.map((c) => {
-              const tint = KIND_TINT[c.kind];
               const checked = selected.has(c.path);
               return (
                 <ListItemRow
@@ -194,17 +190,9 @@ export const CachesPanel = () => {
                   title={
                     <span className="flex items-center gap-2">
                       <span className="truncate">{c.label}</span>
-                      <span
-                        className="shrink-0 inline-flex items-center gap-1 px-1.5 py-px rounded text-[10px] t-secondary font-normal"
-                        style={{ background: tint.pill }}
-                      >
-                        <span
-                          aria-hidden
-                          className="w-1.5 h-1.5 rounded-full"
-                          style={{ background: tint.dot }}
-                        />
-                        {tint.label}
-                      </span>
+                      <Badge tone="neutral" className="shrink-0 font-normal">
+                        {KIND_LABEL[c.kind]}
+                      </Badge>
                     </span>
                   }
                   meta={<span title={c.path}>{c.path}</span>}

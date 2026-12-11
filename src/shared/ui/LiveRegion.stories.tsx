@@ -7,14 +7,14 @@ const Demo = () => {
   return (
     <div className="pane rounded-xl p-5 flex flex-col gap-3" style={{ width: 420 }}>
       <p className="t-secondary text-[13px]">
-        Клацни кнопку — скрінрідер озвучить повідомлення. Сам регіон візуально прихований
-        (1×1 px, clip-rect). Використовуй DevTools → Accessibility, щоб побачити вузол.
+        Click the button — a screen reader will announce the message. The region itself is visually hidden
+        (1×1 px, clip-rect). Use DevTools → Accessibility to inspect the node.
       </p>
       <div className="flex gap-2">
-        <Button tone="accent" onClick={() => announce('Нотатку збережено')}>
+        <Button tone="accent" onClick={() => announce('Note saved')}>
           announce(polite)
         </Button>
-        <Button tone="danger" onClick={() => announce('Помилка збереження', 'assertive')}>
+        <Button tone="danger" onClick={() => announce('Save failed', 'assertive')}>
           announce(assertive)
         </Button>
       </div>

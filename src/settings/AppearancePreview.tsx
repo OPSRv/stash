@@ -1,18 +1,14 @@
 import { Button } from '../shared/ui/Button';
 import { Surface } from '../shared/ui/Surface';
 import { TrafficLights } from '../shared/ui/TrafficLights';
-import { ACCENTS } from './theme';
-import type { Settings } from './store';
-
-interface AppearancePreviewProps {
-  settings: Settings;
-}
+import { accent, accentSolid } from '../shared/theme/accent';
 
 /// Live preview card shown at the top of the Appearance tab. Mirrors the
 /// popup chrome so users see what their accent/blur/translucency look
-/// like before committing.
-export const AppearancePreview = ({ settings }: AppearancePreviewProps) => {
-  const accent = ACCENTS[settings.themeAccent];
+/// like before committing. Reads the live theme CSS vars (applyTheme runs
+/// on every Appearance change), so the light-theme accent swatch is used
+/// automatically.
+export const AppearancePreview = () => {
   return (
     <Surface rounded="2xl" className="overflow-hidden w-full">
       <div className="flex items-center px-3 py-2 border-b hair relative">
@@ -30,8 +26,8 @@ export const AppearancePreview = ({ settings }: AppearancePreviewProps) => {
       </div>
       <div className="mx-2 mb-1 rounded-lg flex items-center gap-2.5 px-2.5 py-2">
         <span
-          className="w-5 h-5 rounded-md inline-flex items-center justify-center shrink-0"
-          style={{ background: `rgba(${accent.rgb}, 0.16)`, color: accent.hex }}
+          className="w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0"
+          style={{ background: accent(0.16), color: accentSolid() }}
           aria-hidden
         >
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">

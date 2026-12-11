@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useRef } from 'react';
 import { displayParam } from '../../lib/actions';
 import { roundToStep } from '../../lib/utils';
 
@@ -57,15 +57,11 @@ export const Knob = ({
   step,
   disabled,
   dataId,
-  size = 64,
+  size = 84,
   display,
   onChange,
 }: Props) => {
   const drag = useRef<{ y: number; value: number } | null>(null);
-  const uid = useId();
-  const gArc = `${uid}-arc`;
-  const gBody = `${uid}-body`;
-  const fGlow = `${uid}-glow`;
   const shown = displayParam(value, step);
   const span = max - min || 1;
   const frac = clamp((shown - min) / span, 0, 1);
@@ -104,118 +100,58 @@ export const Knob = ({
     }
   };
 
+  const text = display ?? String(shown);
+
   return (
-    <div className="flex flex-col items-center gap-1 select-none">
+    <div className="flex flex-col items-center gap-2 select-none">
       <div
         role="slider"
         aria-label={label}
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={shown}
+        aria-valuetext={display}
         aria-disabled={disabled}
         tabIndex={disabled ? -1 : 0}
         data-id={dataId}
         style={{ width: size, height: size }}
-        className={`touch-none rounded-full outline-none ${disabled ? 'opacity-40' : 'cursor-ns-resize focus-visible:ring-2 focus-visible:ring-ve-accent'}`}
+        className={`relative touch-none rounded-full outline-none ${disabled ? 'opacity-40' : 'cursor-ns-resize ring-focus'}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onKeyDown={onKeyDown}
         onWheel={(e) => !disabled && set(shown + (e.deltaY < 0 ? step : -step))}
       >
-        <svg viewBox="0 0 72 72" className="h-full w-full" aria-hidden="true">
-          <defs>
-            {/* неоновий градієнт дуги */}
-            <linearGradient id={gArc} x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0%" stopColor="var(--color-ve-accent-700)" />
-              <stop offset="100%" stopColor="var(--color-ve-accent)" />
-            </linearGradient>
-            {/* металевий корпус, підсвічений згори */}
-            <radialGradient id={gBody} cx="50%" cy="34%" r="68%">
-              <stop offset="0%" stopColor="#363d48" />
-              <stop offset="55%" stopColor="#1b2027" />
-              <stop offset="100%" stopColor="#0b0d11" />
-            </radialGradient>
-            {/* м'яке свічення */}
-            <filter id={fGlow} x="-50%" y="-50%" width="200%" height="200%">
-              <feGaussianBlur stdDeviation="2.1" result="b" />
-              <feMerge>
-                <feMergeNode in="b" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
-
-          {/* заглиблена доріжка */}
+        {/* Flat dial: neutral 270° track, solid accent fill, accent end dot.
+            No hub, no bevel — the value itself sits in the middle. */}
+        <svg viewBox="0 0 72 72" className="absolute inset-0 h-full w-full" aria-hidden="true">
           <path
-            d={arcPath(36, 36, 29, A_MIN, A_MAX)}
+            d={arcPath(36, 36, 31, A_MIN, A_MAX)}
             fill="none"
-            stroke="#070a0e"
+            stroke="var(--bg-track)"
             strokeWidth={6}
             strokeLinecap="round"
           />
-          <path
-            d={arcPath(36, 36, 29, A_MIN, A_MAX)}
-            fill="none"
-            stroke="#262c34"
-            strokeWidth={3}
-            strokeLinecap="round"
-          />
-          {/* заповнення зі свіченням */}
           {angle > A_MIN + 0.5 && (
             <path
-              d={arcPath(36, 36, 29, A_MIN, angle)}
+              d={arcPath(36, 36, 31, A_MIN, angle)}
               fill="none"
-              stroke={`url(#${gArc})`}
-              strokeWidth={4}
+              stroke="var(--stash-accent)"
+              strokeWidth={6}
               strokeLinecap="round"
-              filter={`url(#${fGlow})`}
             />
           )}
-          {/* тіло ручки + фаска */}
-          <circle
-            cx={36}
-            cy={36}
-            r={21}
-            fill={`url(#${gBody})`}
-            stroke="#05070a"
-            strokeWidth={1}
-          />
-          <circle
-            cx={36}
-            cy={36}
-            r={20.5}
-            fill="none"
-            stroke="#ffffff1c"
-            strokeWidth={1}
-          />
-          {/* блик зверху */}
-          <ellipse cx={36} cy={27} rx={12} ry={6} fill="#ffffff0d" />
-          {/* покажчик */}
-          <line
-            x1={pt(36, 36, 11, angle)[0]}
-            y1={pt(36, 36, 11, angle)[1]}
-            x2={pt(36, 36, 19, angle)[0]}
-            y2={pt(36, 36, 19, angle)[1]}
-            stroke="#d4e8ff"
-            strokeWidth={2.5}
-            strokeLinecap="round"
-            filter={`url(#${fGlow})`}
-          />
-          {/* числове значення (або текст переліку) */}
-          <text
-            x={36}
-            y={40}
-            textAnchor="middle"
-            className={`fill-ve-text font-mono font-bold ${
-              display && display.length > 4 ? 'text-[11px]' : 'text-[14px]'
-            }`}
-          >
-            {display ?? shown}
-          </text>
+          <circle cx={pt(36, 36, 31, angle)[0]} cy={pt(36, 36, 31, angle)[1]} r={5} fill="var(--fg)" />
         </svg>
+        <span
+          className={`absolute inset-0 flex items-center justify-center px-3 text-center font-medium tabular-nums t-primary ${
+            text.length > 5 ? 'text-meta' : 'text-title'
+          }`}
+        >
+          {text}
+        </span>
       </div>
-      <span className="field-label text-center leading-tight">{label}</span>
+      <span className="max-w-[96px] truncate text-center text-meta t-tertiary">{label}</span>
     </div>
   );
 };

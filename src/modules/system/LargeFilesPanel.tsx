@@ -17,6 +17,7 @@ import {
 } from './api';
 import { pickFolder } from './pickFolder';
 import { formatBytes } from './format';
+import { PanelError } from './PanelError';
 
 type Threshold = '100' | '500' | '1000';
 const THRESHOLDS: Record<Threshold, number> = {
@@ -117,7 +118,6 @@ export const LargeFilesPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#ffd86b', '#ff914d']}
         icon={
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
@@ -173,7 +173,7 @@ export const LargeFilesPanel = () => {
       )}
 
       <div className="flex-1 min-h-0 overflow-auto">
-        {error && <div className="p-4 t-danger text-body">Error: {error}</div>}
+        {error && <PanelError error={error} />}
         {!error && scanning && !result && (
           <div className="flex flex-col items-center justify-center h-full gap-2">
             <Spinner />
@@ -193,7 +193,7 @@ export const LargeFilesPanel = () => {
           />
         )}
         {!error && result && result.files.length > 0 && (
-          <ul className="divide-y hair">
+          <ul className="flex flex-col gap-0.5 py-1">
             {result.files.map((f) => (
               <ListItemRow
                 key={f.path}
@@ -201,13 +201,9 @@ export const LargeFilesPanel = () => {
                 leading={
                   <div
                     aria-hidden
-                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center"
-                    style={{
-                      background: 'linear-gradient(135deg, rgba(255,216,107,0.25), rgba(255,145,77,0.35))',
-                      boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.1)',
-                    }}
+                    className="w-8 h-8 rounded-full inline-flex items-center justify-center accent-fg [background:var(--accent-soft)]"
                   >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffb067" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
                       <path d="M14 3v6h6" />
                     </svg>

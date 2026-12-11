@@ -35,15 +35,15 @@ describe('<NoteAudioStrip />', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('shows idle TranscriptArea (Транскрибувати button) when audio_transcription is null', async () => {
+  it('shows idle TranscriptArea (Transcribe button) when audio_transcription is null', async () => {
     render(<NoteAudioStrip note={mkNote({ audio_transcription: null })} />);
-    expect(await screen.findByRole('button', { name: /транскрибувати/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /transcribe/i })).toBeInTheDocument();
   });
 
-  it('clicking Транскрибувати invokes notes_transcribe_note_audio with note id', async () => {
+  it('clicking Transcribe invokes notes_transcribe_note_audio with note id', async () => {
     const user = userEvent.setup();
     render(<NoteAudioStrip note={mkNote({ id: 7, audio_transcription: null })} />);
-    const btn = await screen.findByRole('button', { name: /транскрибувати/i });
+    const btn = await screen.findByRole('button', { name: /transcribe/i });
     await user.click(btn);
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('notes_transcribe_note_audio', { noteId: 7 }),
@@ -64,7 +64,7 @@ describe('<NoteAudioStrip />', () => {
     render(
       <NoteAudioStrip note={mkNote({ id: 3, audio_transcription: null })} onNoteUpdated={onNoteUpdated} />,
     );
-    await screen.findByRole('button', { name: /транскрибувати/i });
+    await screen.findByRole('button', { name: /transcribe/i });
 
     __emit('notes:note_updated', { note_id: 3 });
 

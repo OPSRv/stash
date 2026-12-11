@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { invoke } from '@tauri-apps/api/core';
 // `__emit` is a test-only helper installed by `src/test/setup.ts` —
@@ -197,7 +197,7 @@ describe('<InboxPanel />', () => {
     expect(screen.getByText(/Акт виконаних робіт/)).toBeInTheDocument();
   });
 
-  it('renders a video_note (кружечок) with kind badge and inline player', async () => {
+  it('renders a video_note (round video) with kind badge and inline player', async () => {
     vi.mocked(invoke).mockImplementation(async (cmd) => {
       if (cmd === 'telegram_list_inbox')
         return [
@@ -214,7 +214,7 @@ describe('<InboxPanel />', () => {
     });
     const { container } = render(<InboxPanel />);
     await screen.findByTestId('inbox-item-11');
-    expect(screen.getByText(/Video note/i)).toBeInTheDocument();
+    expect(within(screen.getByTestId('inbox-item-11')).getByText(/Video note/i)).toBeInTheDocument();
     const video = container.querySelector('video');
     expect(video).not.toBeNull();
     expect(video?.className).toMatch(/rounded-full/);
@@ -300,7 +300,7 @@ describe('<InboxPanel />', () => {
     await act(async () => {
       __emit('telegram:transcribe_failed', 21);
     });
-    const retry = await screen.findByRole('button', { name: /спробувати/i });
+    const retry = await screen.findByRole('button', { name: /try again/i });
     await user.click(retry);
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('telegram_retry_transcribe', {
@@ -351,7 +351,7 @@ describe('<InboxPanel />', () => {
     expect(download).toBeInTheDocument();
   });
 
-  it('surfaces a "транскрибую" banner when transcribing event fires', async () => {
+  it('surfaces a "transcribing" banner when transcribing event fires', async () => {
     vi.mocked(invoke).mockImplementation(async (cmd) => {
       if (cmd === 'telegram_list_inbox')
         return [
@@ -371,6 +371,6 @@ describe('<InboxPanel />', () => {
     await act(async () => {
       __emit('telegram:transcribing', 11);
     });
-    expect(await screen.findByText(/транскрибую/i)).toBeInTheDocument();
+    expect(await screen.findByText(/transcribing/i)).toBeInTheDocument();
   });
 });

@@ -30,25 +30,25 @@ export const DetectedPreviewCard = ({
   muted = false,
 }: DetectedPreviewCardProps) => (
   <Card
-    padding="md"
-    rounded="xl"
-    className={`mx-4 mt-3 flex flex-wrap gap-3 items-center${muted ? ' opacity-85' : ''}`}
+    padding="lg"
+    rounded="card"
+    className={`shrink-0 flex flex-wrap gap-5 items-center stash-fade-in${muted ? ' opacity-85' : ''}`}
   >
-    <div className="w-27.5 h-15.5 rounded-md overflow-hidden relative shrink-0 bg-black/60">
+    <div className="w-40 h-[90px] rounded-[var(--r-card-inner)] overflow-hidden relative shrink-0 [background:var(--bg-elev)]">
       {thumbnail && (
         <img src={thumbnail} alt="" className="w-full h-full object-cover" />
       )}
       {overlayBadge}
     </div>
     <div className="flex-1 min-w-0 basis-[200px]">
-      <div className="flex items-center gap-2 mb-0.5">
+      <div className="flex items-center gap-2 mb-1">
         <PlatformBadge platform={platform} />
         {uploader && (
           <span className="t-tertiary text-meta truncate">{uploader}</span>
         )}
       </div>
-      <div className="t-primary text-body font-medium truncate">{title}</div>
-      {footerText && <div className="t-tertiary text-meta truncate">{footerText}</div>}
+      <div className="t-primary text-title font-medium truncate">{title}</div>
+      {footerText && <div className="mt-0.5 t-tertiary text-meta truncate">{footerText}</div>}
     </div>
     {trailing && (
       <div className="flex items-center gap-2 flex-wrap basis-full md:basis-auto justify-end">

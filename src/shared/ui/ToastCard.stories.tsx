@@ -14,7 +14,7 @@ type Story = StoryObj<typeof meta>;
 
 const base = (overrides: Partial<ToastItem> = {}): ToastItem => ({
   id: 1,
-  title: 'Нотатку збережено',
+  title: 'Note saved',
   ...overrides,
 });
 
@@ -36,8 +36,8 @@ export const Success: Story = {
       <ToastCard
         toast={base({
           variant: 'success',
-          title: 'Завантаження завершено',
-          description: 'Файл збережено у ~/Downloads/stash.',
+          title: 'Download complete',
+          description: 'File saved to ~/Downloads/stash.',
         })}
         onDismiss={() => {}}
       />
@@ -51,8 +51,8 @@ export const Error: Story = {
       <ToastCard
         toast={base({
           variant: 'error',
-          title: 'Не вдалося зʼєднатись',
-          description: 'Перевір інтернет і спробуй ще раз.',
+          title: 'Connection failed',
+          description: 'Check your internet connection and try again.',
         })}
         onDismiss={() => {}}
       />
@@ -66,8 +66,8 @@ export const WithAction: Story = {
       <ToastCard
         toast={base({
           variant: 'success',
-          title: 'Нотатку переміщено в архів',
-          action: { label: 'Повернути', onClick: () => {} },
+          title: 'Note moved to archive',
+          action: { label: 'Undo', onClick: () => {} },
         })}
         onDismiss={() => {}}
       />
@@ -80,9 +80,9 @@ export const LongDescription: Story = {
     <Stage>
       <ToastCard
         toast={base({
-          title: 'Довга розповідь на кілька рядків',
+          title: 'A long message spanning several lines',
           description:
-            'Опис може бути достатньо довгим, щоб перевірити, що line-clamp-3 обрізає текст і решта не розсовує картку. Останній рядок обривається трикрапкою.',
+            'The description can be long enough to verify that line-clamp-3 truncates the text and the rest does not stretch the card. The last line ends with an ellipsis.',
         })}
         onDismiss={() => {}}
       />

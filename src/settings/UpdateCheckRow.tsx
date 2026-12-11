@@ -192,7 +192,7 @@ export const UpdateCheckRow = () => {
       {state.kind === 'available' && (
         <div className="flex items-center gap-2 text-meta">
           <span
-            className="rounded px-1.5 py-0.5"
+            className="rounded-full px-2 py-0.5"
             style={{
               background: accent(0.16),
               color: 'rgb(var(--stash-accent-rgb))',
@@ -221,7 +221,7 @@ export const UpdateCheckRow = () => {
       {state.kind === 'manual' && (
         <div className="flex items-center gap-2 text-meta">
           <span
-            className="rounded px-1.5 py-0.5"
+            className="rounded-full px-2 py-0.5"
             style={{
               background: accent(0.16),
               color: 'rgb(var(--stash-accent-rgb))',
@@ -241,7 +241,7 @@ export const UpdateCheckRow = () => {
         </div>
       )}
       {state.kind === 'error' && (
-        <span className="text-meta" style={{ color: '#f87171' }}>
+        <span className="text-meta" style={{ color: 'var(--color-danger-fg)' }}>
           Update failed: {state.message}
         </span>
       )}

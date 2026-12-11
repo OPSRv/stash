@@ -14,7 +14,7 @@ interface ClipboardTabProps {
 
 export const ClipboardTab = ({ settings, onChange }: ClipboardTabProps) => (
   <SettingsTab>
-    <SettingsSection label="HISTORY">
+    <SettingsSection label="History">
       <SettingRow
         title="Max history items"
         description="Older unpinned items are trimmed automatically."
@@ -34,7 +34,7 @@ export const ClipboardTab = ({ settings, onChange }: ClipboardTabProps) => (
       />
     </SettingsSection>
 
-    <SettingsSection label="AUTO-TRANSLATE">
+    <SettingsSection label="Auto-translate">
       <SettingRow
         title="Auto-translate foreign clips"
         description="When you copy text in another script (e.g. English), translate it and show a popup with the result."

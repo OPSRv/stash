@@ -1,30 +1,14 @@
-/* Stems mixer transport — a thin pill bar at the top of the mixer
- * card. Holds the play button, time readout, master scrubber, master
- * volume and the Mix down action. */
+/* Stems mixer transport — a floating pill row above the timeline well
+ * inside the "Split details" card. Holds the play button, time readout,
+ * master scrubber, master volume and the Mix down action. */
 
 .stash-stem-transport {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--hairline);
-  background:
-    linear-gradient(
-      180deg,
-      rgba(var(--stash-accent-rgb), 0.05) 0%,
-      transparent 100%
-    ),
-    rgba(255, 255, 255, 0.015);
-}
-
-.light .stash-stem-transport {
-  background:
-    linear-gradient(
-      180deg,
-      rgba(var(--stash-accent-rgb), 0.06) 0%,
-      transparent 100%
-    ),
-    rgba(20, 22, 28, 0.02);
+  padding: 6px 8px 6px 6px;
+  border-radius: 9999px;
+  background: var(--bg-elev);
 }
 
 /* The seek slider sits in the centre and absorbs the leftover width.

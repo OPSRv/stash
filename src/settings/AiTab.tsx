@@ -58,25 +58,25 @@ const MODEL_CATALOG: Record<Exclude<AiProvider, 'custom'>, ModelOption[]> = {
     {
       id: 'claude-opus-4-7',
       label: 'Claude Opus 4.7',
-      hint: 'Найрозумніша, найдорожча',
+      hint: 'Smartest, most expensive',
     },
     {
       id: 'claude-sonnet-4-6',
       label: 'Claude Sonnet 4.6',
-      hint: 'Баланс ціна/якість',
+      hint: 'Balanced price / quality',
     },
     {
       id: 'claude-haiku-4-5-20251001',
       label: 'Claude Haiku 4.5',
-      hint: 'Швидка і дешева',
+      hint: 'Fast and cheap',
     },
   ],
   openai: [
-    { id: 'gpt-4o', label: 'GPT-4o', hint: 'Універсальна, мультимодальна' },
-    { id: 'gpt-4o-mini', label: 'GPT-4o mini', hint: 'Дешева 4o' },
-    { id: 'o3-mini', label: 'o3-mini', hint: 'Reasoning, швидка' },
-    { id: 'o1', label: 'o1', hint: 'Reasoning, складні задачі' },
-    { id: 'o1-mini', label: 'o1-mini', hint: 'Reasoning, дешева' },
+    { id: 'gpt-4o', label: 'GPT-4o', hint: 'General purpose, multimodal' },
+    { id: 'gpt-4o-mini', label: 'GPT-4o mini', hint: 'Cheap 4o' },
+    { id: 'o3-mini', label: 'o3-mini', hint: 'Reasoning, fast' },
+    { id: 'o1', label: 'o1', hint: 'Reasoning, hard tasks' },
+    { id: 'o1-mini', label: 'o1-mini', hint: 'Reasoning, cheap' },
   ],
   'claude-code': [
     { id: 'sonnet', label: 'Sonnet', hint: 'Balanced (Claude Code alias)' },
@@ -84,16 +84,16 @@ const MODEL_CATALOG: Record<Exclude<AiProvider, 'custom'>, ModelOption[]> = {
     { id: 'haiku', label: 'Haiku', hint: 'Fastest (Claude Code alias)' },
   ],
   google: [
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', hint: 'Топ-моделька' },
+    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', hint: 'Top model' },
     {
       id: 'gemini-2.5-flash',
       label: 'Gemini 2.5 Flash',
-      hint: 'Швидка і дешева',
+      hint: 'Fast and cheap',
     },
     {
       id: 'gemini-2.5-flash-lite',
       label: 'Gemini 2.5 Flash Lite',
-      hint: 'Найдешевша',
+      hint: 'Cheapest',
     },
   ],
 };
@@ -221,7 +221,7 @@ export const AiTab = ({ settings, onChange }: AiTabProps) => {
         />
         <SettingRow
           title="Model"
-          description="Обери з курованого списку або введи власний id (напр. з OpenRouter). Список не валідується — нові моделі провайдера працюють одразу."
+          description="Pick from the curated list or enter your own id (e.g. from OpenRouter). The list is not validated, so new provider models work immediately."
           control={
             <ModelPicker
               provider={settings.aiProvider}
@@ -240,7 +240,7 @@ export const AiTab = ({ settings, onChange }: AiTabProps) => {
         {providerNeedsKey(settings.aiProvider) && (
           <SettingRow
             title="API key"
-            description="Спочатку пробує OS Keychain; на unsigned-білдах падає у зашифрований файл поряд із SQLite."
+            description="Tries the OS Keychain first; on unsigned builds it falls back to an encrypted file next to the SQLite database."
             control={
               <div className="flex flex-col items-end gap-2">
                 <div className="flex items-center gap-2">

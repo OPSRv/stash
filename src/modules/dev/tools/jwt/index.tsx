@@ -8,7 +8,6 @@ export const jwtTool: DevTool = {
   id: 'jwt',
   title: 'JWT Decoder',
   description: 'Decode a JSON Web Token; copy header, payload, signature.',
-  gradient: ['#f59e0b', '#ef4444'],
   icon: (
     <svg
       width="18"

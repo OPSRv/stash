@@ -2,12 +2,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { emit, listen } from '@tauri-apps/api/event';
 import { CloseIcon, PauseIcon, PlayIcon } from '../../shared/ui/icons';
 import { IconButton } from '../../shared/ui/IconButton';
-import { Footswitch } from '../../shared/ui/pedal/Footswitch';
-import { PedalEnclosure } from '../../shared/ui/pedal/PedalEnclosure';
-import '../../shared/ui/pedal/pedal.css';
+import { Button } from '../../shared/ui/Button';
+import { Card, CardHeader } from '../../shared/ui/Card';
 import './metronome.css';
 import { metronomeGetState, metronomeSaveState } from './api';
-import { BPM_MAX, BPM_MIN, DEFAULT_STATE, SOUND_PRESETS, TIME_SIGNATURES, tempoName, type MetronomeState, type Preset, type SoundId, type TrainerConfig } from './metronome.constants';
+import { BPM_MAX, BPM_MIN, DEFAULT_STATE, SOUND_PRESETS, TIME_SIGNATURES, type MetronomeState, type Preset, type SoundId, type TrainerConfig } from './metronome.constants';
 
 /** Mirrors `MetronomeRemote` in `module_cmds.rs`. Fields are pre-resolved on
  *  the Rust side (relative BPM, presets, trainer merge) and already persisted
@@ -32,7 +31,7 @@ const clampUnit = (v: number) => Math.max(0, Math.min(1, v));
 import { RangeSlider } from '../../shared/ui/RangeSlider';
 import { BpmDial } from './components/BpmDial';
 import { BeatStrip } from './components/BeatStrip';
-import { Controls } from './components/Controls';
+import { Controls, SubdivisionPicker } from './components/Controls';
 import { ExtrasRow } from './components/ExtrasRow';
 import { SetupRow } from './components/SetupRow';
 import { useMetronomeEngine } from './hooks/useMetronomeEngine';
@@ -49,7 +48,7 @@ const reshapeAccents = (current: boolean[], n: number): boolean[] => {
 
 type MetronomeShellProps = {
   /** When true the shell is hosted inside another tab (Valeton editor).
-   *  The pedal fills its slot and manages its own overflow (the setup bay
+   *  The card fills its slot and manages its own overflow (the setup bay
    *  slides over the face), so the host needs no scroll wrapper; the global
    *  keyboard shortcuts are skipped — the host owns the keyboard. */
   embedded?: boolean;
@@ -65,24 +64,20 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
   const loadedRef = useRef(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const heroRef = useRef<HTMLDivElement | null>(null);
-  const [dialSize, setDialSize] = useState(160);
+  const [dialSize, setDialSize] = useState(180);
 
   const engine = useMetronomeEngine(state);
 
-  // The tempo wheel is the hero — size it to the largest circle that fits the
-  // hero box so it fills the panel width (capped by the height the footswitch
-  // row + status strip leave). Measured up front so the fit applies before the
-  // browser paints (no resize flash). The 14px gutter keeps the breathing glow
-  // and pulse ring from clipping at the box edge.
+  // The tempo dial is the hero — size it to the largest circle that fits its
+  // cell (measured before paint, so no resize flash), capped so it never
+  // crowds the transport column and floored so it stays legible.
   useLayoutEffect(() => {
     const el = heroRef.current;
     if (!el) return;
     const ro = new ResizeObserver((entries) => {
       const r = entries[0].contentRect;
-      const fit = Math.min(r.width, r.height) - 14;
-      // Cap the hero so the tempo wheel stops out-competing the signal chain
-      // for attention when the tools-bay slot is wide; floor keeps it legible.
-      setDialSize(Math.min(168, Math.max(120, Math.round(fit))));
+      const fit = Math.min(r.width, r.height);
+      setDialSize(Math.min(232, Math.max(120, Math.round(fit))));
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -303,110 +298,113 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
     return () => window.removeEventListener('keydown', onKey);
   }, [embedded, engine, state.bpm, state.numerator, state.denominator, setBpm, tap, patch]);
 
+  const soundLabel = SOUND_PRESETS.find((p) => p.id === state.sound)?.label ?? state.sound;
+
   return (
-    <PedalEnclosure
-      className="flex flex-col"
-      radius={12}
-      playing={engine.isPlaying}
-      showBolts={false}
-      data-testid="metronome-shell"
-    >
-      <div ref={rootRef} className="flex flex-1 flex-col gap-2 px-3.5 pb-2 pt-3">
-        {/* Hero — the tempo wheel, sized to the largest circle that fits this
-            box so it dominates the face (see `dialSize` above). */}
-        <div ref={heroRef} className="flex min-h-0 flex-1 items-center justify-center">
-          <BpmDial
-            bpm={state.bpm}
-            onChange={setBpm}
-            pulseSeq={pulseSeq}
-            pulseAccent={pulseAccent}
-            isPlaying={engine.isPlaying}
-            size={dialSize}
+    <div ref={rootRef} className="flex h-full min-h-0 w-full min-w-0" data-testid="metronome-shell">
+      <Card
+        rounded="card"
+        padding="lg"
+        className="metro-card relative flex min-h-0 flex-1 flex-col overflow-hidden"
+      >
+        <CardHeader
+          title="Metronome"
+          subtitle={`${state.numerator}/${state.denominator} · ${soundLabel}${state.trainer.enabled ? ' · Trainer on' : ''}`}
+          action={
+            <IconButton
+              size="lg"
+              onClick={() => setSetupOpen(true)}
+              title="Setup: signature, sound, levels, trainer, presets"
+              active={setupOpen}
+              tooltipSide="left"
+              data-testid="metro-setup-open"
+            >
+              <SetupGlyph />
+            </IconButton>
+          }
+        />
+
+        {/* Hero row — the tempo dial on the left, live controls on the right. */}
+        <div className="mt-4 flex min-h-0 flex-1 items-center gap-(--sp-gap)">
+          <div ref={heroRef} className="flex h-full min-h-0 min-w-0 flex-1 items-center justify-center">
+            <BpmDial
+              bpm={state.bpm}
+              onChange={setBpm}
+              pulseSeq={pulseSeq}
+              pulseAccent={pulseAccent}
+              isPlaying={engine.isPlaying}
+              size={dialSize}
+            />
+          </div>
+
+          <div className="flex shrink-0 flex-col items-center gap-(--sp-gap)">
+            <div className="flex items-center gap-3">
+              <Button
+                variant="solid"
+                tone="accent"
+                shape="square"
+                size="lg"
+                className="metro-play"
+                onClick={engine.toggle}
+                aria-label={engine.isPlaying ? 'Pause metronome' : 'Play metronome'}
+                aria-pressed={engine.isPlaying}
+                title={engine.isPlaying ? 'Pause' : 'Play'}
+              >
+                {engine.isPlaying ? <PauseIcon size={22} /> : <PlayIcon size={22} />}
+              </Button>
+              <Button
+                variant="solid"
+                tone="neutral"
+                shape="square"
+                size="lg"
+                className="metro-tap"
+                onClick={tap}
+                aria-label="Tap tempo"
+                title="Tap tempo"
+                data-testid="tap-tempo"
+              >
+                Tap
+              </Button>
+            </div>
+            <SubdivisionPicker state={state} onPatch={patch} />
+          </div>
+        </div>
+
+        {/* Beats — flat dots on an inner surface; click a dot to accent it. */}
+        <div className="metro-beats-surface mt-4">
+          <span className="text-meta t-tertiary">Beats</span>
+          <BeatStrip
+            numerator={state.numerator}
+            accents={state.beat_accents}
+            activeBeat={activeBeat}
+            onToggleAccent={toggleAccent}
           />
         </div>
 
-        {/* Footswitches — the tactile transport row. */}
-        <div className="flex shrink-0 items-end justify-center gap-3">
-          <Footswitch
-            onClick={engine.toggle}
-            ariaLabel={engine.isPlaying ? 'Pause metronome' : 'Play metronome'}
-            caption={engine.isPlaying ? 'STOP' : 'PLAY'}
-            lit={engine.isPlaying}
-            active={engine.isPlaying}
-          >
-            {engine.isPlaying ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
-          </Footswitch>
-          <Footswitch onClick={tap} ariaLabel="Tap tempo" caption="TAP" testId="tap-tempo">
-            <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
-              <circle cx="8" cy="8" r="2" fill="currentColor" />
-            </svg>
-          </Footswitch>
-        </div>
-
-        {/* Thin status strip pinned to the very bottom — beat LEDs + the etched
-            LCD readout centred as one ribbon, with the setup key (icon-only)
-            tucked at the right edge. The empty left cell balances the icon so
-            the readout sits dead-centre. */}
-        <div className="pedal-window metro-strip" data-playing={engine.isPlaying}>
-          <span aria-hidden="true" />
-          <div className="metro-strip-main">
-            <BeatStrip
-              numerator={state.numerator}
-              accents={state.beat_accents}
-              activeBeat={activeBeat}
-              onToggleAccent={toggleAccent}
-            />
-            <div className="pedal-readout text-meta flex items-center gap-2">
-              <span>
-                {state.numerator}/{state.denominator}
-              </span>
-              <span className="pedal-readout-dim">·</span>
-              <span>{tempoName(state.bpm)}</span>
-              <span className="pedal-readout-dim">·</span>
-              <span className="tabular-nums">{state.bpm} BPM</span>
-            </div>
-          </div>
-          {/* Setup key — slides the controls / levels / trainer / presets bay
-              over the face so the deck itself never needs to scroll. */}
-          <IconButton
-            onClick={() => setSetupOpen(true)}
-            title="Controls · Levels · Trainer"
-            active={setupOpen}
-            tooltipSide="top"
-            data-testid="metro-setup-open"
-          >
-            <svg width="13" height="13" viewBox="0 0 11 11" fill="none" aria-hidden="true">
-              <line x1="0.5" y1="3" x2="10.5" y2="3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              <circle cx="3.5" cy="3" r="2" fill="currentColor" />
-              <line x1="0.5" y1="8" x2="10.5" y2="8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              <circle cx="7.5" cy="8" r="2" fill="currentColor" />
-            </svg>
-          </IconButton>
-        </div>
-      </div>
-
-      {/* Slide-over setup bay — the optional, less-frequent controls. Mounted
-          always for the transition; `inert` + pointer-events drop it from the
-          a11y / tab order while closed. */}
-      <div className="metro-setup" data-open={setupOpen || undefined} inert={!setupOpen}>
-        <div className="metro-setup-head">
-          <span className="field-label">Setup</span>
-          <IconButton onClick={() => setSetupOpen(false)} title="Close setup" tooltipSide="left" data-testid="metro-setup-close">
-            <CloseIcon size={15} />
-          </IconButton>
-        </div>
-        <div className="metro-setup-body scroll-area">
-          {/* One flat sheet of hair-lined rows — Signature · Division · Sound ·
-              Levels · Trainer · Presets — each a caption-left / control-right
-              row. The dividers come from `.metro-row + .metro-row`, so rows
-              from the three components still line up under this one parent. */}
-          <div className="metro-setup-list">
+        {/* Slide-over setup sheet — the less-frequent controls. Mounted always
+            for the transition; `inert` drops it from the a11y / tab order
+            while closed. */}
+        <div className="metro-setup" data-open={setupOpen || undefined} inert={!setupOpen}>
+          <CardHeader
+            title="Setup"
+            action={
+              <IconButton
+                size="lg"
+                onClick={() => setSetupOpen(false)}
+                title="Close setup"
+                tooltipSide="left"
+                data-testid="metro-setup-close"
+              >
+                <CloseIcon size={15} />
+              </IconButton>
+            }
+          />
+          <div className="metro-setup-body scroll-area">
             <Controls state={state} onPatch={patch} />
             <SetupRow label="Levels">
               <div className="metro-levels">
                 <div className="metro-level">
-                  <span className="metro-level-name">Click</span>
+                  <span className="text-meta t-secondary">Click</span>
                   <RangeSlider
                     value={state.click_volume}
                     onChange={(v) => patch({ click_volume: v })}
@@ -416,10 +414,12 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
                     label="Click"
                     data-testid="vol-click"
                   />
-                  <span className="metro-level-pct">{Math.round(state.click_volume * 100)}%</span>
+                  <span className="text-meta t-primary tabular-nums text-right">
+                    {Math.round(state.click_volume * 100)}%
+                  </span>
                 </div>
                 <div className="metro-level">
-                  <span className="metro-level-name">Accent</span>
+                  <span className="text-meta t-secondary">Accent</span>
                   <RangeSlider
                     value={state.accent_volume}
                     onChange={(v) => patch({ accent_volume: v })}
@@ -429,14 +429,25 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
                     label="Accent"
                     data-testid="vol-accent"
                   />
-                  <span className="metro-level-pct">{Math.round(state.accent_volume * 100)}%</span>
+                  <span className="text-meta t-primary tabular-nums text-right">
+                    {Math.round(state.accent_volume * 100)}%
+                  </span>
                 </div>
               </div>
             </SetupRow>
             <ExtrasRow state={state} onPatch={patch} />
           </div>
         </div>
-      </div>
-    </PedalEnclosure>
+      </Card>
+    </div>
   );
 };
+
+const SetupGlyph = () => (
+  <svg width="15" height="15" viewBox="0 0 11 11" fill="none" aria-hidden="true">
+    <line x1="0.5" y1="3" x2="10.5" y2="3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    <circle cx="3.5" cy="3" r="1.8" fill="currentColor" />
+    <line x1="0.5" y1="8" x2="10.5" y2="8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    <circle cx="7.5" cy="8" r="1.8" fill="currentColor" />
+  </svg>
+);

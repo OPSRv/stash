@@ -1,38 +1,30 @@
 import { useState } from 'react';
 import { AudioPlayer } from '../../shared/ui/AudioPlayer';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
+import { CardHeader } from '../../shared/ui/Card';
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { IconButton } from '../../shared/ui/IconButton';
-import { CloseIcon, ExternalIcon } from '../../shared/ui/icons';
+import { CloseIcon, FolderIcon, TrashIcon, WaveformIcon } from '../../shared/ui/icons';
 import { useToast } from '../../shared/ui/Toast';
-import { accent } from '../../shared/theme/accent';
 import { revealFile } from '../../shared/util/revealFile';
 import { formatDuration } from '../../shared/format/duration';
 import { buildAudioEmbed } from '../notes/audioEmbed';
-import { STEM_LABELS, deleteStem, extractChords, extractMidi, stemColor, type ChordSegment, type SeparatorJob } from './api';
+import { STEM_LABELS, deleteStem, extractChords, extractMidi, type ChordSegment, type SeparatorJob } from './api';
 import { StemMixer } from './StemMixer';
 
 type CompletedRowProps = {
   job: SeparatorJob;
+  /** Asks the parent to remove the job — the shell owns the confirm
+   *  dialog so the Library row and this header share one flow. */
   onRemove: (jobId: string) => void;
-  /** When `true`, the row mounts in expanded state — the master player
-   *  + stem grid + per-stem `<audio>` are rendered immediately. When
-   *  `false` (default), only the header is mounted; clicking it
-   *  expands the row and lazy-mounts the players. The shell passes
-   *  `defaultExpanded={index === 0}` so the most-recent job is open. */
-  defaultExpanded?: boolean;
-  /** Subtle accent-tinted gradient on the header — used by the shell
-   *  for the most-recent job to draw the eye. */
-  isFirst?: boolean;
 };
 
-export function CompletedRow({
-  job,
-  onRemove,
-  defaultExpanded = true,
-  isFirst = false,
-}: CompletedRowProps) {
+/// Detail view of one finished split, rendered as the body of the
+/// "Split details" card: header (file + actions), a tempo tile next to
+/// the source player, then the stem mixer. Only the selected job is
+/// mounted, so the per-stem audio graph stays off-heap for the rest.
+export function CompletedRow({ job, onRemove }: CompletedRowProps) {
   const { toast } = useToast();
-  const [removeOpen, setRemoveOpen] = useState(false);
   const [midiBusy, setMidiBusy] = useState<string | null>(null);
   // Pending per-stem delete — when set, a confirm dialog is shown.
   // Cleared on confirm (after the backend drops the file) or cancel.
@@ -105,15 +97,16 @@ export function CompletedRow({
       setMidiBusy(null);
     }
   };
-  const [expanded, setExpanded] = useState(defaultExpanded);
   const stems = job.result?.stems ?? {};
   const stemEntries = Object.entries(stems);
 
   const failed = job.status === 'failed';
   const cancelled = job.status === 'cancelled';
-  // Failed jobs have nothing to expand — collapse permanently.
-  const expandable = !failed && (stemEntries.length > 0 || job.input_path.startsWith('/'));
-  const isOpen = expandable && expanded;
+  // Legacy jobs reconstructed from disk don't preserve the original
+  // input path — `input_path` then holds just the folder name and the
+  // `<audio>` element would 404. Skip the source player in that case;
+  // the stem players still work because their paths are absolute.
+  const hasSource = !failed && job.input_path.startsWith('/');
 
   const copyPath = async (path: string) => {
     try {
@@ -155,175 +148,132 @@ export function CompletedRow({
     }
   };
 
-  const toggle = () => {
-    if (!expandable) return;
-    setExpanded((v) => !v);
-  };
-
-  const onHeaderKey = (e: React.KeyboardEvent) => {
-    if (!expandable) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      toggle();
-    }
-  };
-
-  // Compact summary chips for the collapsed header — gives users a
-  // quick scan of "what's in this job" without expanding.
-  const summary: string[] = [];
-  if (job.result?.bpm != null) summary.push(`BPM ${job.result.bpm.toFixed(1)}`);
-  if (job.result?.duration_sec != null) {
-    const d = formatDuration(job.result.duration_sec, { empty: '' });
-    if (d) summary.push(d);
-  }
-  if (stemEntries.length > 0) summary.push(`${stemEntries.length} stems`);
+  const duration =
+    job.result?.duration_sec != null
+      ? formatDuration(job.result.duration_sec, { empty: '' })
+      : '';
+  const subtitle = [
+    failed ? 'Failed' : cancelled ? 'Cancelled' : null,
+    duration || null,
+    stemEntries.length > 0 ? `${stemEntries.length} stems` : null,
+    job.result?.model ?? null,
+    job.result?.device ?? null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const bpm = job.result?.bpm;
 
   return (
-    <div
-      data-testid={`done-${job.id}`}
-      className={`group/row relative rounded-lg border [border-color:var(--hairline)] overflow-hidden transition-shadow hover:shadow-md hover:shadow-black/20 ${
-        failed ? 'opacity-80' : ''
-      }`}
-      style={
-        isFirst
-          ? {
-              background: `linear-gradient(135deg, ${accent(0.06)} 0%, transparent 60%)`,
-            }
-          : undefined
-      }
-    >
-      <div
-        className={`flex items-center gap-3 px-3 py-2.5 ${
-          expandable ? 'cursor-pointer' : 'cursor-default'
-        }`}
-        role={expandable ? 'button' : undefined}
-        tabIndex={expandable ? 0 : -1}
-        aria-expanded={expandable ? isOpen : undefined}
-        onClick={toggle}
-        onKeyDown={onHeaderKey}
-      >
-        {expandable && (
-          <Chevron
-            open={isOpen}
-            className="shrink-0 t-tertiary"
-            aria-hidden
-          />
-        )}
-        <div className="flex-1 min-w-0">
-          <div className="t-primary text-body truncate">{filename(job.input_path)}</div>
-          <div className="text-meta opacity-60 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5">
-            {summary.map((s) => (
-              <span key={s}>{s}</span>
-            ))}
-            {job.result?.model && (
-              <span className="opacity-70">{job.result.model}</span>
-            )}
-            {job.result?.device && (
-              <span className="opacity-50">{job.result.device}</span>
-            )}
-            {failed && (
-              <span className="text-red-300/80" data-testid="job-error">
-                Failed
-              </span>
-            )}
-            {cancelled && <span>Cancelled</span>}
-          </div>
-        </div>
-        {/* Stem color dots — instant visual scan of which stems exist. */}
-        {!isOpen && stemEntries.length > 0 && (
-          <div
-            className="hidden sm:flex items-center gap-1 shrink-0"
-            aria-hidden
-          >
-            {stemEntries.map(([name]) => (
-              <span
-                key={name}
-                title={STEM_LABELS[name] ?? name}
-                className="w-2 h-2 rounded-full"
-                style={{ background: `rgb(${stemColor(name)})` }}
-              />
-            ))}
-          </div>
-        )}
-        <div
-          className="flex items-center gap-1 shrink-0 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100 transition-opacity"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {job.result?.stems_dir && (
-            <IconButton
-              title="Open folder"
-              onClick={() => revealFile(job.result!.stems_dir!)}
-            >
-              <ExternalIcon size={13} />
-            </IconButton>
-          )}
-          <IconButton
-            title="Remove from history"
-            onClick={() => setRemoveOpen(true)}
-          >
-            <CloseIcon size={12} />
-          </IconButton>
-        </div>
+    <div data-testid={`stems-detail-${job.id}`} className="flex-1 min-h-0 flex flex-col">
+      <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-4">
+        <CardHeader
+          title={filename(job.input_path)}
+          subtitle={subtitle || undefined}
+          icon={<WaveformIcon size={16} />}
+          action={
+            <>
+              {job.result?.stems_dir && (
+                <IconButton
+                  size="lg"
+                  title="Open folder"
+                  onClick={() => revealFile(job.result!.stems_dir!)}
+                >
+                  <FolderIcon size={15} />
+                </IconButton>
+              )}
+              <IconButton
+                size="lg"
+                tone="danger"
+                title="Delete extraction"
+                tooltipSide="left"
+                onClick={() => onRemove(job.id)}
+              >
+                <TrashIcon size={15} />
+              </IconButton>
+            </>
+          }
+        />
       </div>
 
-      {failed && job.error && (
-        <div
-          className="text-meta text-red-300/80 px-3 pb-2.5 -mt-1 truncate"
-          title={job.error}
-        >
-          {job.error.split('\n')[0]}
-        </div>
-      )}
+      <div className="flex-1 min-h-0 overflow-y-auto px-(--sp-card) pb-(--sp-card) flex flex-col gap-3">
+        {failed && (
+          <div className="flex-1 flex items-center justify-center" data-testid="job-error">
+            <EmptyState
+              glyph
+              icon={<CloseIcon size={24} />}
+              title="Separation failed"
+              description={
+                <>
+                  The separator stopped before writing any stems. Delete the entry and drop
+                  the file again to retry.
+                  <span className="block mt-2 text-meta break-words [color:var(--color-danger-fg)]">
+                    {job.error ? job.error.split('\n')[0] : 'No error message was reported.'}
+                  </span>
+                </>
+              }
+            />
+          </div>
+        )}
 
-      {isOpen && (
-        <div className="px-3 pb-3 pt-1 flex flex-col gap-3">
-          {job.input_path.startsWith('/') && (
-            // Legacy jobs reconstructed from disk don't preserve the
-            // original input path — `input_path` then holds just the
-            // folder name and the `<audio>` element would 404. Skip the
-            // source player in that case; the stem players still work
-            // because their paths are absolute.
-            <div>
-              <div className="text-meta opacity-50 mb-1.5 uppercase tracking-wide">
-                Master
+        {(hasSource || bpm != null) && (
+          <div
+            className="grid gap-3"
+            style={{ gridTemplateColumns: bpm != null && hasSource ? '180px minmax(0, 1fr)' : '1fr' }}
+          >
+            {bpm != null && (
+              <div className="rounded-[var(--r-card-inner)] [background:var(--bg-elev)] px-4 py-3 flex flex-col justify-center">
+                <span className="t-tertiary text-meta">Tempo</span>
+                <span className="flex items-baseline gap-1.5">
+                  <span className="t-primary text-display tabular-nums">{bpm.toFixed(1)}</span>
+                  <span className="t-tertiary text-meta">BPM</span>
+                </span>
               </div>
-              <AudioPlayer
-                src={job.input_path}
-                loader="stream"
-                display="waveform"
-                durationHint={job.result?.duration_sec ?? undefined}
-              />
-            </div>
-          )}
-          {stemEntries.length > 0 && (
-            <div className="mb-3">
-              <div className="text-meta opacity-50 mb-1.5 uppercase tracking-wide flex items-center gap-2">
-                <span>Mixer</span>
-                <span
-                  className="flex-1 h-px"
-                  style={{ background: 'var(--hairline)' }}
+            )}
+            {hasSource && (
+              <div className="min-w-0 flex flex-col justify-center gap-1.5">
+                <span className="t-tertiary text-meta px-1">Source</span>
+                <AudioPlayer
+                  src={job.input_path}
+                  loader="stream"
+                  display="waveform"
+                  durationHint={job.result?.duration_sec ?? undefined}
                 />
               </div>
-              <StemMixer
-                jobId={job.id}
-                stems={stemEntries.map(([name, path]) => ({ name, path }))}
-                durationHint={job.result?.duration_sec ?? undefined}
-                onReveal={(p) => revealFile(p)}
-                onCopyPath={copyPath}
-                onCopyEmbed={copyEmbed}
-                onExtractMidi={extractStemMidi}
-                midiBusy={midiBusy}
-                onDelete={(path, name) => setStemDelete({ name, path })}
-                beats={job.result?.beats}
-                bpm={job.result?.bpm}
-                chords={chords ?? undefined}
-                onDetectChords={runChordDetection}
-                chordsBusy={chordsBusy}
-              />
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        )}
+
+        {stemEntries.length > 0 && (
+          <StemMixer
+            jobId={job.id}
+            stems={stemEntries.map(([name, path]) => ({ name, path }))}
+            durationHint={job.result?.duration_sec ?? undefined}
+            onReveal={(p) => revealFile(p)}
+            onCopyPath={copyPath}
+            onCopyEmbed={copyEmbed}
+            onExtractMidi={extractStemMidi}
+            midiBusy={midiBusy}
+            onDelete={(path, name) => setStemDelete({ name, path })}
+            beats={job.result?.beats}
+            bpm={job.result?.bpm}
+            chords={chords ?? undefined}
+            onDetectChords={runChordDetection}
+            chordsBusy={chordsBusy}
+          />
+        )}
+
+        {!failed && stemEntries.length === 0 && (
+          <EmptyState
+            variant="compact"
+            title={cancelled ? 'Split was cancelled' : 'No stems on disk'}
+            description={
+              cancelled
+                ? 'Drop the file again to run a fresh split.'
+                : 'The stems folder is empty or was moved.'
+            }
+          />
+        )}
+      </div>
 
       <ConfirmDialog
         open={stemDelete !== null}
@@ -355,48 +305,7 @@ export function CompletedRow({
         }}
         onCancel={() => setStemDelete(null)}
       />
-      <ConfirmDialog
-        open={removeOpen}
-        title="Delete this extraction?"
-        description={
-          job.result?.stems_dir
-            ? `Removes the entry and deletes the stems folder from disk:\n${job.result.stems_dir}`
-            : 'Removes the entry from history.'
-        }
-        confirmLabel="Delete"
-        tone="danger"
-        onConfirm={() => {
-          setRemoveOpen(false);
-          onRemove(job.id);
-        }}
-        onCancel={() => setRemoveOpen(false)}
-      />
     </div>
-  );
-}
-
-function Chevron({
-  open,
-  className,
-}: {
-  open: boolean;
-  className?: string;
-  'aria-hidden'?: boolean;
-}) {
-  return (
-    <svg
-      width={12}
-      height={12}
-      viewBox="0 0 24 24"
-      className={`transition-transform duration-150 ${open ? 'rotate-90' : ''} ${className ?? ''}`}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="m9 6 6 6-6 6" />
-    </svg>
   );
 }
 

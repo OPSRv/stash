@@ -63,10 +63,8 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
         className={`inline-flex items-center justify-center rounded-[5px] shrink-0 transition-colors duration-120 ${boxSize[size]}`}
         style={{
           background: checked || indeterminate ? 'var(--stash-accent)' : 'var(--color-surface-muted)',
-          boxShadow: checked || indeterminate
-            ? 'inset 0 0 0 0.5px rgba(0,0,0,0.25), 0 1px 0 rgba(255,255,255,0.08) inset'
-            : 'inset 0 0 0 1px rgba(255,255,255,0.10)',
-          color: '#fff',
+          boxShadow: checked || indeterminate ? 'none' : 'inset 0 0 0 1px var(--hairline-strong)',
+          color: 'var(--accent-fg)',
         }}
       >
         {indeterminate ? (
@@ -74,7 +72,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
             style={{
               width: size === 'sm' ? 7 : 8,
               height: 1.5,
-              background: '#fff',
+              background: 'var(--accent-fg)',
               borderRadius: 1,
               display: 'block',
             }}

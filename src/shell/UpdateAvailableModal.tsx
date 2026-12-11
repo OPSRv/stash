@@ -183,7 +183,7 @@ export const UpdateAvailableModal = () => {
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <span
-            className="rounded px-1.5 py-0.5 text-meta"
+            className="rounded-full px-2 py-0.5 text-meta"
             style={{
               background: accent(0.16),
               color: 'rgb(var(--stash-accent-rgb))',
@@ -226,11 +226,11 @@ export const UpdateAvailableModal = () => {
                 : 'Downloading…'}
             </div>
             <div
-              className="h-1.5 w-full overflow-hidden rounded"
-              style={{ background: 'rgba(127,127,127,0.18)' }}
+              className="h-1.5 w-full overflow-hidden rounded-full"
+              style={{ background: 'var(--bg-track)' }}
             >
               <div
-                className="h-full rounded transition-[width] duration-150"
+                className="h-full rounded-full transition-[width] duration-150"
                 style={{
                   width:
                     state.progress !== null
@@ -253,7 +253,7 @@ export const UpdateAvailableModal = () => {
         )}
 
         {errored && (
-          <p className="text-body" style={{ color: '#f87171' }}>
+          <p className="text-body" style={{ color: 'var(--color-danger-fg)' }}>
             Update failed: {state.message}
           </p>
         )}

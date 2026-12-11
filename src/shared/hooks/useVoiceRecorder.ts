@@ -97,7 +97,7 @@ export const useVoiceRecorder = ({ onTranscript, onEmpty }: Options): UseVoiceRe
     setError('');
     const nav = globalThis.navigator;
     if (!nav?.mediaDevices?.getUserMedia) {
-      setError('Мікрофон недоступний у цьому середовищі.');
+      setError('Microphone is unavailable in this environment.');
       setPhase('error');
       return;
     }
@@ -105,7 +105,7 @@ export const useVoiceRecorder = ({ onTranscript, onEmpty }: Options): UseVoiceRe
     try {
       stream = await nav.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
-      setError(`мікрофон: ${String(e)}`);
+      setError(`microphone: ${String(e)}`);
       setPhase('error');
       return;
     }
@@ -132,7 +132,7 @@ export const useVoiceRecorder = ({ onTranscript, onEmpty }: Options): UseVoiceRe
       });
       cleanupStream();
       if (blob.size === 0) {
-        setError('Порожній запис — нічого не записалось.');
+        setError('Empty recording — nothing was captured.');
         setPhase('error');
         return;
       }
@@ -154,7 +154,7 @@ export const useVoiceRecorder = ({ onTranscript, onEmpty }: Options): UseVoiceRe
         onTranscriptRef.current(trimmed);
         setPhase('idle');
       } catch (e) {
-        setError(`транскрипція: ${String(e)}`);
+        setError(`transcription: ${String(e)}`);
         setPhase('error');
       }
     };

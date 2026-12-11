@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
-import { Button } from '../shared/ui/Button';
-import { accent } from '../shared/theme/accent';
+import { PageCanvas } from '../shared/ui/PageCanvas';
+import { SideNav } from '../shared/ui/SideNav';
 import {
   setCookiesBrowser,
   setDownloadsDir,
@@ -60,9 +60,10 @@ const Stroke = ({ d }: { d: string }) => (
   </svg>
 );
 
-const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
+const tabs: { id: Tab; label: string; subtitle: string; icon: React.ReactNode }[] = [
   {
     id: 'general',
+    subtitle: 'Window behaviour, browser, integrations and devices.',
     label: 'General',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -73,6 +74,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'modules',
+    subtitle: 'Choose which tabs appear and in what order.',
     label: 'Modules',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -85,6 +87,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'appearance',
+    subtitle: 'Theme, accent colour and window surface.',
     label: 'Appearance',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -98,6 +101,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'clipboard',
+    subtitle: 'History size and auto-translate.',
     label: 'Clipboard',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -108,11 +112,13 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'downloads',
+    subtitle: 'yt-dlp, download folder, limits and notifications.',
     label: 'Downloads',
     icon: <Stroke d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" />,
   },
   {
     id: 'terminal',
+    subtitle: 'Claude Code launcher and command snippets.',
     label: 'Terminal',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -123,11 +129,13 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'canvas',
+    subtitle: 'Global capture shortcuts and in-canvas keys.',
     label: 'Canvas',
     icon: <Stroke d="M3 3h13v13H3zM3 12l3-3 3 3M13 21l1-4 5-5 3 3-5 5z" />,
   },
   {
     id: 'notes',
+    subtitle: 'Voice-note transcription and Whisper model.',
     label: 'Notes',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -139,6 +147,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'ai',
+    subtitle: 'Provider, model and API keys.',
     label: 'AI',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -148,6 +157,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'web',
+    subtitle: 'Saved web tabs.',
     label: 'Web',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -158,6 +168,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'telegram',
+    subtitle: 'Bot connection, notifications, memory and prompt.',
     label: 'Telegram',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -167,6 +178,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'separator',
+    subtitle: 'Stem separation, BPM detection and MIDI.',
     label: 'Separator',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -180,6 +192,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'data',
+    subtitle: 'Backup, restore and diagnostics.',
     label: 'Data',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -191,6 +204,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
   },
   {
     id: 'about',
+    subtitle: 'Version, modules and updates.',
     label: 'About',
     icon: (
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -207,6 +221,7 @@ const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
 /// per file.
 export const SettingsShell = () => {
   const [tab, setTab] = useState<Tab>('general');
+  const activeTab = tabs.find((t) => t.id === tab) ?? tabs[0];
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [autostartOn, setAutostartOn] = useState(false);
 
@@ -314,44 +329,19 @@ export const SettingsShell = () => {
   };
 
   return (
-    <div className="h-full flex">
-      <nav
-        className="w-[140px] shrink-0 px-2 py-3 flex flex-col gap-0.5 border-r hair"
-        role="tablist"
-        aria-orientation="vertical"
-      >
-        {tabs.map((t) => {
-          const isActive = tab === t.id;
-          return (
-            <Button
-              key={t.id}
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setTab(t.id)}
-              size="sm"
-              variant="ghost"
-              fullWidth
-              className={`relative !justify-start gap-2 text-meta font-medium cursor-pointer ${
-                isActive
-                  ? 'pl-3 before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-[var(--stash-accent)]'
-                  : 't-secondary'
-              }`}
-              style={
-                isActive
-                  ? { background: accent(0.14), color: 'var(--stash-accent)' }
-                  : undefined
-              }
-              leadingIcon={t.icon}
-            >
-              {t.label}
-            </Button>
-          );
-        })}
-      </nav>
-      <main
-        className="flex-1 min-w-0 overflow-y-auto nice-scroll px-6 py-5"
-        style={{ scrollbarGutter: 'stable' }}
-      >
+    <div className="h-full min-h-0 flex">
+      <div className="shrink-0 h-full min-h-0 py-(--sp-canvas) pl-(--sp-canvas)">
+        <SideNav
+          semantics="tabs"
+          ariaLabel="Settings sections"
+          width={220}
+          groups={[{ id: 'settings', items: tabs.map((t) => ({ id: t.id, label: t.label, icon: t.icon })) }]}
+          value={tab}
+          onChange={setTab}
+        />
+      </div>
+      <main className="flex-1 min-w-0 min-h-0">
+        <PageCanvas title={activeTab.label} subtitle={activeTab.subtitle}>
         {tab === 'general' && (
           <GeneralTab
             settings={settings}
@@ -380,6 +370,7 @@ export const SettingsShell = () => {
         {tab === 'separator' && <SeparatorTab />}
         {tab === 'data' && <DataTab />}
         {tab === 'about' && <AboutTab />}
+        </PageCanvas>
       </main>
     </div>
   );

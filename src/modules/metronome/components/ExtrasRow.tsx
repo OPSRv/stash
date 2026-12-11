@@ -44,13 +44,12 @@ const TrainerField = ({
 }) => (
   <div className="metro-trainer-field">
     <Stepper {...stepper} />
-    <span className="metro-field-cap">{caption}</span>
+    <span className="text-meta t-tertiary">{caption}</span>
   </div>
 );
 
-/** Trainer + Presets rows of the setup sheet. Returned as a fragment so the
- *  rows sit beside the Signature / Division / Sound / Levels rows under one
- *  parent and share the same hairline dividers. */
+/** Trainer + Presets tiles of the setup sheet. Returned as a fragment so the
+ *  tiles stack beside the Signature / Sound / Levels tiles under one parent. */
 export const ExtrasRow = ({ state, onPatch }: Props) => {
   const { trainer, presets } = state;
 
@@ -91,7 +90,7 @@ export const ExtrasRow = ({ state, onPatch }: Props) => {
         <div className="metro-trainer-body" data-testid="trainer-row">
           <div className="metro-trainer-head">
             <Toggle checked={trainer.enabled} onChange={(v) => patchTrainer({ enabled: v })} label="Trainer mode" />
-            <span className="metro-trainer-hint">
+            <span className="text-meta t-tertiary">
               {trainer.enabled ? 'Ramping BPM as you play' : 'Build speed over time'}
             </span>
           </div>
@@ -150,7 +149,7 @@ export const ExtrasRow = ({ state, onPatch }: Props) => {
               <div key={p.id} className="metro-preset-chip group">
                 <button
                   type="button"
-                  className="metro-chip-apply"
+                  className="metro-chip-apply text-meta t-primary ring-focus"
                   onClick={() => applyPreset(p)}
                   data-testid={`preset-chip-${p.id}`}
                 >
@@ -160,6 +159,7 @@ export const ExtrasRow = ({ state, onPatch }: Props) => {
                   onClick={() => deletePreset(p.id)}
                   title={`Delete preset ${p.name}`}
                   tone="danger"
+                  size="sm"
                   tooltipSide="top"
                   data-testid={`preset-delete-${p.id}`}
                 >
@@ -167,7 +167,7 @@ export const ExtrasRow = ({ state, onPatch }: Props) => {
                 </IconButton>
               </div>
             ))}
-            {!presets.length && <span className="metro-presets-empty">No presets yet</span>}
+            {!presets.length && <span className="text-meta t-tertiary">No presets yet</span>}
           </div>
         </div>
       </SetupRow>

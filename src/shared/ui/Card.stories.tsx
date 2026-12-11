@@ -2,6 +2,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn } from 'storybook/test';
 import { Card } from './Card';
 import { Badge } from './Badge';
+import { Button } from './Button';
+import { IconButton } from './IconButton';
+import { MoreHorizontalIcon } from './icons';
 
 const meta = {
   title: 'Surfaces/Card',
@@ -11,7 +14,7 @@ const meta = {
     tone: { control: 'inline-radio', options: ['neutral', 'accent', 'success', 'warning', 'danger'] },
     padding: { control: 'inline-radio', options: ['none', 'sm', 'md', 'lg'] },
     elevation: { control: 'inline-radio', options: ['flat', 'raised'] },
-    rounded: { control: 'inline-radio', options: ['md', 'lg', 'xl'] },
+    rounded: { control: 'inline-radio', options: ['md', 'lg', 'xl', 'card'] },
   },
   args: { tone: 'neutral', padding: 'md', elevation: 'flat', rounded: 'lg' },
 } satisfies Meta<typeof Card>;
@@ -40,6 +43,20 @@ export const Interactive: Story = {
   ),
 };
 
+// Soft data card: flat `--bg-pane` sheet with the 22 px `--r-card` radius
+// (System · Overview gauges, StatCard).
+export const DataCard: Story = {
+  args: { rounded: 'card' },
+  render: (a) => (
+    <div style={{ width: 240 }}>
+      <Card {...a}>
+        <div className="t-tertiary text-meta">Load avg 1m</div>
+        <div className="t-primary text-title font-semibold tabular-nums">1.84</div>
+      </Card>
+    </div>
+  ),
+};
+
 export const Tones: Story = {
   render: () => (
     <div className="sb-col" style={{ width: 300 }}>
@@ -49,4 +66,48 @@ export const Tones: Story = {
       <Card tone="danger">Danger card</Card>
     </div>
   ),
+};
+
+// Bento card with the first-class header slot: title + caption on the left,
+// one round action on the right.
+export const WithHeader: Story = {
+  args: {
+    rounded: 'card',
+    padding: 'lg',
+    heading: 'Network',
+    subheading: 'Wi-Fi · en0',
+    headerAction: (
+      <IconButton size="lg" title="More" onClick={fn()}>
+        <MoreHorizontalIcon size={16} />
+      </IconButton>
+    ),
+  },
+  render: (a) => (
+    <div style={{ width: 360 }}>
+      <Card {...a}>
+        <div className="t-primary text-display tabular-nums">1.2 MB/s</div>
+        <div className="t-tertiary text-meta">Download</div>
+      </Card>
+    </div>
+  ),
+};
+
+export const WithHeaderPillAction: Story = {
+  args: {
+    rounded: 'card',
+    padding: 'lg',
+    heading: 'Window',
+    headerAction: <Button size="sm" variant="solid">Reset</Button>,
+  },
+  render: (a) => (
+    <div style={{ width: 360 }}>
+      <Card {...a}>
+        <div className="t-secondary text-body">Card body content.</div>
+      </Card>
+    </div>
+  ),
+};
+
+export const HeaderOnly: Story = {
+  args: { rounded: 'card', padding: 'lg', heading: 'Empty card', subheading: 'No body' },
 };

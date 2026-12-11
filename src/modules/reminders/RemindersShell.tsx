@@ -2,13 +2,16 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { Button } from '../../shared/ui/Button';
+import { Card } from '../../shared/ui/Card';
 import { IconButton } from '../../shared/ui/IconButton';
 import { EmptyState } from '../../shared/ui/EmptyState';
 import { CenterSpinner } from '../../shared/ui/CenterSpinner';
+import { CardGrid, PageCanvas } from '../../shared/ui/PageCanvas';
 import { Spinner } from '../../shared/ui/Spinner';
 import { useToast } from '../../shared/ui/Toast';
 import { PrevIcon, NextIcon, TrashIcon, PlusIcon } from '../../shared/ui/icons';
@@ -20,7 +23,7 @@ import {
   remindersListRange,
   type Reminder,
 } from './api';
-import { CreateReminderModal } from './CreateReminderModal';
+import { ReminderComposer } from './ReminderComposer';
 import './reminders.css';
 
 /// Top-level Reminders module. One screen, two panes: a month grid on
@@ -54,21 +57,22 @@ export const RemindersShell = () => {
   });
   // Selected calendar cell, or null = show upcoming list.
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
   const [cancelling, setCancelling] = useState<number | null>(null);
+  // Load failure of the active list (backend unreachable). Rendered as a
+  // card-level empty state instead of a toast over a blank screen.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const composerRef = useRef<HTMLInputElement | null>(null);
+  const focusComposer = () => composerRef.current?.focus();
 
   const refreshActive = useCallback(async () => {
     try {
       const rows = await remindersList();
       setActive(rows);
+      setLoadError(null);
     } catch (e) {
-      toast({
-        title: 'Failed to load reminders',
-        description: String(e),
-        variant: 'error',
-      });
+      setLoadError(String(e));
     }
-  }, [toast]);
+  }, []);
 
   const refreshMonth = useCallback(async () => {
     const gridStart = startOfCalendarGrid(visibleMonth);
@@ -79,14 +83,12 @@ export const RemindersShell = () => {
         Math.floor(gridEnd.getTime() / 1000),
       );
       setMonthRows(rows);
-    } catch (e) {
-      toast({
-        title: 'Failed to load month',
-        description: String(e),
-        variant: 'error',
-      });
+    } catch {
+      // Backend failures are surfaced once, by the list card's error
+      // state; the grid just renders without dots.
+      setMonthRows([]);
     }
-  }, [visibleMonth, toast]);
+  }, [visibleMonth]);
 
   // Initial load — fire both calls in parallel and clear `loading`
   // once both are settled so the spinner doesn't flash twice.
@@ -145,14 +147,13 @@ export const RemindersShell = () => {
           description: text,
           variant: 'success',
         });
-        setCreateOpen(false);
       } catch (e) {
         toast({
           title: 'Could not schedule reminder',
           description: String(e),
           variant: 'error',
         });
-        throw e; // re-raise so the modal keeps focus and shows the error
+        throw e; // re-raise so the composer keeps its input
       }
     },
     [toast],
@@ -198,7 +199,7 @@ export const RemindersShell = () => {
   const days = useMemo(() => buildCalendarDays(visibleMonth), [visibleMonth]);
   const monthLabel = useMemo(
     () =>
-      visibleMonth.toLocaleString(undefined, {
+      visibleMonth.toLocaleString('en-US', {
         month: 'long',
         year: 'numeric',
       }),
@@ -216,71 +217,117 @@ export const RemindersShell = () => {
     return active.slice(0, 12);
   }, [selectedDay, active]);
 
+  const activeCount = active.length;
+  const nextDue = active[0];
+
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex items-center gap-2 px-3 py-2 border-b [border-color:var(--hairline)]">
-        <div className="flex items-center gap-1">
-          <IconButton title="Previous month" onClick={onPrevMonth}>
-            <PrevIcon size={14} />
-          </IconButton>
-          <IconButton title="Next month" onClick={onNextMonth}>
-            <NextIcon size={14} />
-          </IconButton>
-        </div>
-        <div className="text-title font-semibold t-primary capitalize tabular-nums">
-          {monthLabel}
-        </div>
-        <button
-          type="button"
-          onClick={onToday}
-          className="text-meta rounded px-2 py-0.5 border [border-color:var(--hairline)] hover:[background:rgba(255,255,255,0.04)] transition-colors t-secondary"
+    <PageCanvas scroll={false}>
+      <CardGrid fill style={{ gridTemplateColumns: '1.45fr 1fr' }}>
+        <Card
+          rounded="card"
+          padding="lg"
+          className="min-h-0 flex flex-col"
+          headerIcon={<Glyph d={CALENDAR_GLYPH} />}
+          heading={<span className="capitalize tabular-nums">{monthLabel}</span>}
+          subheading={
+            loadError
+              ? 'Calendar unavailable'
+              : activeCount === 0
+                ? 'Nothing scheduled'
+                : `${activeCount} active${nextDue ? ` · next ${formatNext(nextDue)}` : ''}`
+          }
+          headerAction={
+            <>
+              <Button size="sm" variant="soft" onClick={onToday}>
+                Today
+              </Button>
+              <IconButton size="lg" title="Previous month" onClick={onPrevMonth}>
+                <PrevIcon size={14} />
+              </IconButton>
+              <IconButton size="lg" title="Next month" onClick={onNextMonth}>
+                <NextIcon size={14} />
+              </IconButton>
+            </>
+          }
         >
-          Today
-        </button>
-        <div className="flex-1" />
-        <Button
-          size="xs"
-          variant="soft"
-          tone="accent"
-          onClick={() => setCreateOpen(true)}
-          leadingIcon={<PlusIcon size={12} />}
-        >
-          New reminder
-        </Button>
-      </header>
-      {loading ? (
-        <CenterSpinner />
-      ) : (
-        <div className="flex flex-1 min-h-0 overflow-hidden">
-          <CalendarPane
-            days={days}
-            visibleMonth={visibleMonth}
-            cellMap={cellMap}
-            selectedDay={selectedDay}
-            onSelectDay={(d) =>
-              setSelectedDay((prev) =>
-                prev && sameDay(prev, d) ? null : d,
-              )
+          {loading ? (
+            <CenterSpinner />
+          ) : (
+            <CalendarPane
+              days={days}
+              visibleMonth={visibleMonth}
+              cellMap={cellMap}
+              selectedDay={selectedDay}
+              onSelectDay={(d) =>
+                setSelectedDay((prev) =>
+                  prev && sameDay(prev, d) ? null : d,
+                )
+              }
+            />
+          )}
+        </Card>
+
+        <div className="min-h-0 min-w-0 flex flex-col gap-(--sp-gap)">
+          <Card
+            rounded="card"
+            padding="lg"
+            className="shrink-0"
+            headerIcon={<PlusIcon size={16} />}
+            heading="New reminder"
+            subheading={
+              selectedDay
+                ? `For ${selectedDay.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}`
+                : 'Relative (10m) or absolute (14:30, tomorrow 9:00)'
             }
-          />
+          >
+            <ReminderComposer
+              onSubmit={onCreate}
+              defaultDay={selectedDay}
+              textRef={composerRef}
+            />
+          </Card>
           <ListPane
+            loading={loading}
+            loadError={loadError}
             rows={listRows}
             selectedDay={selectedDay}
             cancellingId={cancelling}
             onCancel={onCancel}
             onClearSelection={() => setSelectedDay(null)}
-            onAdd={() => setCreateOpen(true)}
+            onAdd={focusComposer}
           />
         </div>
-      )}
-      <CreateReminderModal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        onSubmit={onCreate}
-        defaultDay={selectedDay}
-      />
-    </div>
+      </CardGrid>
+    </PageCanvas>
   );
+};
+
+const CALENDAR_GLYPH = 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4';
+const BELL_GLYPH = 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0';
+const ALERT_GLYPH = 'M12 8v5M12 16.5v.5M12 3 2 20h20z';
+
+const Glyph = ({ d, size = 18 }: { d: string; size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <path d={d} />
+  </svg>
+);
+
+/// "today 14:30" / "May 25, 14:30" for the calendar card caption.
+const formatNext = (r: Reminder): string => {
+  const due = new Date(r.due_at * 1000);
+  const time = due.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+  if (sameDay(due, new Date())) return `today ${time}`;
+  return `${due.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`;
 };
 
 // ─── Calendar pane ────────────────────────────────────────────────
@@ -304,15 +351,15 @@ const CalendarPane = ({
 }: CalendarPaneProps) => {
   const today = startOfDay(new Date());
   return (
-    <div className="flex flex-col flex-1 min-w-0 border-r [border-color:var(--hairline)]">
-      <div className="grid grid-cols-7 px-3 pt-2 pb-1 text-meta t-tertiary uppercase tracking-wider">
+    <div className="flex flex-col flex-1 min-h-0 min-w-0">
+      <div className="grid grid-cols-7 gap-1.5 pb-2 text-meta t-tertiary uppercase tracking-wider">
         {WEEKDAY_LABELS.map((w) => (
           <div key={w} className="text-center select-none">
             {w}
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7 grid-rows-6 flex-1 min-h-0 px-3 pb-3 gap-1">
+      <div className="grid grid-cols-7 grid-rows-6 flex-1 min-h-0 gap-1.5">
         {days.map((d) => {
           const inMonth = d.getMonth() === visibleMonth.getMonth();
           const isToday = sameDay(d, today);
@@ -330,7 +377,6 @@ const CalendarPane = ({
               data-today={isToday ? 'true' : 'false'}
               data-selected={isSelected ? 'true' : 'false'}
               data-has-reminders={activeCount > 0 ? 'true' : 'false'}
-              style={isSelected ? { background: accent(0.18), borderColor: accent(0.4) } : undefined}
             >
               <span className="stash-rem-cell-day tabular-nums">{d.getDate()}</span>
               {hasAny && (
@@ -359,6 +405,8 @@ const CalendarPane = ({
 // ─── List pane ────────────────────────────────────────────────────
 
 interface ListPaneProps {
+  loading: boolean;
+  loadError: string | null;
   rows: Reminder[];
   selectedDay: Date | null;
   cancellingId: number | null;
@@ -368,6 +416,8 @@ interface ListPaneProps {
 }
 
 const ListPane = ({
+  loading,
+  loadError,
   rows,
   selectedDay,
   cancellingId,
@@ -376,46 +426,64 @@ const ListPane = ({
   onAdd,
 }: ListPaneProps) => {
   const heading = selectedDay
-    ? selectedDay.toLocaleDateString(undefined, {
+    ? selectedDay.toLocaleDateString('en-US', {
         weekday: 'long',
         month: 'short',
         day: 'numeric',
       })
     : 'Upcoming';
   return (
-    <div className="flex flex-col w-[300px] shrink-0 min-h-0">
-      <div className="flex items-center gap-2 px-3 py-2 border-b [border-color:var(--hairline)]">
-        <div className="text-body t-primary font-medium capitalize truncate" title={heading}>
-          {heading}
-        </div>
-        {selectedDay && (
-          <button
-            type="button"
-            onClick={onClearSelection}
-            className="text-meta t-tertiary hover:t-primary transition-colors"
-            title="Show upcoming instead"
-          >
-            clear
-          </button>
-        )}
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        {rows.length === 0 ? (
+    <Card
+      rounded="card"
+      padding="lg"
+      className="flex-1 min-h-0 flex flex-col"
+      headerIcon={<Glyph d={BELL_GLYPH} />}
+      heading={<span className="capitalize">{heading}</span>}
+      subheading={
+        loadError
+          ? undefined
+          : rows.length === 0
+            ? undefined
+            : `${rows.length} ${rows.length === 1 ? 'reminder' : 'reminders'}`
+      }
+      headerAction={
+        selectedDay ? (
+          <Button size="sm" variant="soft" onClick={onClearSelection} title="Show upcoming instead">
+            Show upcoming
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="flex-1 min-h-0 overflow-y-auto -mx-2">
+        {loading ? (
+          <CenterSpinner />
+        ) : loadError ? (
           <EmptyState
+            variant="compact"
+            glyph
+            icon={<Glyph d={ALERT_GLYPH} size={26} />}
+            title="Reminders unavailable"
+            description="Could not reach the reminders service, so nothing can be listed right now."
+          />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            variant="compact"
+            glyph
+            icon={<Glyph d={BELL_GLYPH} size={26} />}
             title={selectedDay ? 'No reminders this day' : 'No upcoming reminders'}
             description={
               selectedDay
                 ? 'Pick a different day or add one for this date.'
-                : 'Schedule one with the button above, or send /remind in Telegram.'
+                : 'Schedule one with the composer above, or send /remind in Telegram.'
             }
             action={
-              <Button size="xs" variant="soft" tone="accent" onClick={onAdd}>
+              <Button size="sm" variant="soft" tone="accent" onClick={onAdd}>
                 Add reminder
               </Button>
             }
           />
         ) : (
-          <ul className="divide-y [&>li]:[border-color:var(--hairline)]">
+          <ul className="flex flex-col gap-0.5">
             {rows.map((r) => (
               <ReminderRow
                 key={r.id}
@@ -428,7 +496,7 @@ const ListPane = ({
           </ul>
         )}
       </div>
-    </div>
+    </Card>
   );
 };
 
@@ -447,13 +515,13 @@ const ReminderRow = ({ row, cancelling, showFullDate, onCancel }: ReminderRowPro
     hour12: false,
   });
   const datePart = showFullDate
-    ? due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    ? due.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
     : null;
   const now = Date.now();
   const isImminent = row.due_at * 1000 - now < 60 * 60 * 1000;
   return (
-    <li className="group flex items-center gap-2 px-3 py-2 hover:[background:rgba(255,255,255,0.025)]">
-      <div className="flex flex-col items-end shrink-0 w-14 tabular-nums">
+    <li className="group relative flex items-center gap-3.5 px-3 py-2.5 min-h-14 rounded-[var(--r-card-inner)] hover:[background:var(--bg-hover)]">
+      <div className="flex flex-col items-end shrink-0 w-16 tabular-nums">
         {datePart && (
           <span className="text-meta t-tertiary uppercase tracking-wider">
             {datePart}
@@ -462,7 +530,7 @@ const ReminderRow = ({ row, cancelling, showFullDate, onCancel }: ReminderRowPro
         <span
           className="text-body font-medium tabular-nums"
           style={{
-            color: isImminent ? 'rgb(var(--stash-accent-rgb))' : undefined,
+            color: isImminent ? accent(1) : undefined,
           }}
         >
           {time}

@@ -27,7 +27,7 @@ export async function blobToWav16Mono(blob: Blob): Promise<Uint8Array> {
       .AudioContext ??
     (globalThis as unknown as { webkitAudioContext?: typeof AudioContext })
       .webkitAudioContext;
-  if (!Ctx) throw new Error('AudioContext не доступний у цьому середовищі.');
+  if (!Ctx) throw new Error('AudioContext is not available in this environment.');
   const ctx = new Ctx();
   let decoded: AudioBuffer;
   try {

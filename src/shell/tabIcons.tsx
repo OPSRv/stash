@@ -20,32 +20,10 @@ const Stroke = ({ d }: { d: string }) => (
   </svg>
 );
 
-/// Per-tab accent colour for the popup tab-bar icons. Kept separate from the
-/// icon SVGs (which stay `currentColor` so the tray can re-tint them to a
-/// neutral grey — see `trayMenu.ts`). `PopupShell` wraps each icon in a span
-/// with `color: TAB_ICON_COLORS[id]` so the glyphs inherit a vivid tint while
-/// the tab label text continues to follow the theme's foreground colour.
-export const TAB_ICON_COLORS: Record<string, string> = {
-  clipboard: '#a78bfa',
-  downloads: '#38bdf8',
-  notes: '#fbbf24',
-  translator: '#34d399',
-  ai: '#f472b6',
-  web: '#818cf8',
-  telegram: '#3ba9ee',
-  music: '#fb7185',
-  separator: '#22d3ee',
-  converter: '#facc15',
-  'valeton-editor': '#5b9dff',
-  canvas: '#fb923c',
-  pomodoro: '#ef4444',
-  reminders: '#fde047',
-  terminal: '#84cc16',
-  dev: '#10b981',
-  system: '#94a3b8',
-  settings: '#a1a1aa',
-};
-
+/// Tab glyphs. Every icon strokes/fills with `currentColor` so the host
+/// decides the tint: the popup tab bar renders inactive tabs in `--fg-mute`
+/// and the active one in the accent; the tray re-tints them to a neutral
+/// grey (see `trayMenu.ts`). There are deliberately no per-module colours.
 export const TAB_ICONS: Record<string, ReactNode> = {
   clipboard: (
     <svg

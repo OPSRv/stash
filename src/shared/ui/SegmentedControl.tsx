@@ -18,9 +18,11 @@ type SegmentedControlProps<T extends string> = {
   ariaLabel?: string;
 };
 
+// Outer heights incl. the 4 px track padding: sm 36 / md 40 — matching
+// the Button / Input control heights they sit next to.
 const padding: Record<'sm' | 'md', string> = {
-  sm: 'px-2 py-0.5',
-  md: 'px-3 py-1',
+  sm: 'h-7 px-3 text-meta',
+  md: 'h-8 px-4 text-body',
 };
 
 export const SegmentedControl = <T extends string>({
@@ -31,7 +33,7 @@ export const SegmentedControl = <T extends string>({
   className = '',
   ariaLabel,
 }: SegmentedControlProps<T>) => (
-  <div className={`seg flex text-meta font-medium ${className}`} role="radiogroup" aria-label={ariaLabel}>
+  <div className={`seg flex font-medium ${className}`} role="radiogroup" aria-label={ariaLabel}>
     {options.map((opt) => {
       const active = opt.value === value;
       return (
@@ -44,7 +46,7 @@ export const SegmentedControl = <T extends string>({
             disabled={opt.disabled}
             data-seg-title={opt.title}
             onClick={() => onChange(opt.value)}
-            className={`rounded-[4px] inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-not-allowed ${padding[size]} ${active ? 'on' : ''}`}
+            className={`rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap ring-focus disabled:opacity-35 disabled:cursor-not-allowed ${padding[size]} ${active ? 'on' : ''}`}
           >
             {opt.icon}
             {opt.label}

@@ -1,7 +1,8 @@
-/* Circle of Fifths — styling for the interactive SVG wheel (CircleSvg.tsx).
- * Imported once by CircleShell. Highlight fills are computed in TS via
- * `accent(α)` and applied inline; this file owns the resting look, the
- * rotation transitions and the SVG text sizing. */
+/* Circle of Fifths — bento flat styling. Imported once by CircleShell.
+ * Wheel highlight fills are computed in TS (`accent(α)` / surface tokens)
+ * and applied inline; this file owns the resting look, the rotation
+ * transitions, the SVG text sizing and the flat chord chips. No gradients,
+ * no glows, no hairline borders. */
 
 .circle-svg {
   display: block;
@@ -25,11 +26,10 @@
   transition: transform 0.35s var(--easing-standard);
 }
 
-/* Key sectors (major + minor rings). Base fill is the elevated-surface token
- * so the wheel reads in both themes; selection/neighbour/relative fills are
- * inline accent(α) from TS and win over this rule. The diatonic-arc stroke
- * uses a data attribute instead of an inline style so :focus-visible (later
- * in the cascade) can override it. */
+/* Key sectors (major + minor rings). Resting fill is the inner-surface
+ * token so the wheel reads in both themes; arc / selection / neighbour /
+ * relative fills come inline from TS and win over this rule. Sectors are
+ * separated by angular gaps (the card surface shows through), not strokes. */
 .circle-sector {
   fill: var(--bg-elev);
   stroke: transparent;
@@ -39,9 +39,6 @@
   transition:
     fill var(--duration-fast) var(--easing-standard),
     opacity var(--duration-fast) var(--easing-standard);
-}
-.circle-sector[data-arc='true'] {
-  stroke: rgba(var(--stash-accent-rgb), 0.4);
 }
 .circle-sector:focus-visible {
   stroke: rgba(var(--stash-accent-rgb), 0.9);
@@ -53,14 +50,14 @@
  * root has keyboard focus the selected sector — marked by aria-pressed —
  * doubles as the visible focus ring that ←/→ move around the circle. */
 .circle-svg:focus-visible .circle-sector[aria-pressed='true'] {
-  stroke: rgba(var(--stash-accent-rgb), 0.9);
+  /* The selected sector is solid accent, so its cursor ring uses ink. */
+  stroke: var(--fg);
   stroke-width: 1.5;
 }
 
 /* Inner thin ring — decorative key-signature ticks, never interactive. */
 .circle-sig-sector {
   fill: var(--bg-elev);
-  opacity: 0.55;
   pointer-events: none;
 }
 
@@ -102,11 +99,11 @@
   }
 }
 
-/* ── Chord chips (key panel grid + progression strip) ───────────────────── */
+/* ── Chord chips (key panel grid + progression strip + AI suggestions) ─── */
 
-/* Two-line chord chip: roman numeral over the chord name. Text sizes come
- * from the text-meta / text-body utilities in the markup; this class owns
- * the box. */
+/* Two-line chord chip: roman numeral over the chord name, on a flat inner
+ * surface. Text sizes come from the text-meta / text-body utilities in the
+ * markup; this class owns the box. */
 .circle-chip {
   display: flex;
   flex-direction: column;
@@ -114,39 +111,49 @@
   justify-content: center;
   gap: 1px;
   min-width: 0;
-  padding: 4px 8px;
-  border-radius: var(--r-lg);
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--r-card-inner);
+  color: var(--fg);
   background: var(--bg-elev);
-  border: 1px solid var(--hairline);
   cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--easing-standard),
-    border-color var(--duration-fast) var(--easing-standard);
+  transition: background-color var(--duration-fast) var(--easing-standard);
 }
 .circle-chip:hover {
-  background: var(--bg-hover);
-  border-color: var(--hairline-strong);
+  background: color-mix(in srgb, var(--bg-elev) 86%, var(--fg));
+}
+.circle-chip-roman {
+  color: var(--fg-mute);
 }
 
-/* Chip of the chord currently sounding. The static accent fill marks it for
- * everyone (including reduced-motion users); the pulse ring is motion-gated. */
+/* Chip of the chord currently sounding: solid accent, `--accent-fg` ink. */
 .circle-chip-playing,
 .circle-chip-playing:hover {
-  background: rgba(var(--stash-accent-rgb), 0.22);
-  border-color: rgba(var(--stash-accent-rgb), 0.45);
+  color: var(--accent-fg);
+  background: rgb(var(--stash-accent-rgb));
 }
-@media (prefers-reduced-motion: no-preference) {
-  .circle-chip-playing {
-    animation: circle-chip-pulse 0.9s ease-in-out infinite;
-  }
+.circle-chip-playing .circle-chip-roman {
+  color: var(--accent-fg);
+  opacity: 0.75;
 }
-@keyframes circle-chip-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(var(--stash-accent-rgb), 0.4);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(var(--stash-accent-rgb), 0.08);
+
+/* Empty progression strip — an inner surface holding the hint. */
+.circle-empty-strip {
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
+}
+
+/* Inline AI error — tinted inner surface, no border. */
+.circle-ai-error {
+  padding: 10px 12px;
+  border-radius: var(--r-card-inner);
+  color: var(--color-danger-fg);
+  background: var(--color-danger-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .circle-chip {
+    transition: none;
   }
 }
 

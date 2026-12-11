@@ -1,84 +1,73 @@
 import { toggleBlock } from '../lib/actions';
-import { BLOCKS, fallbackIcon, iconSrc } from '../lib/blocks';
+import { BLOCKS, modelName } from '../lib/blocks';
 import { nextPatch, prevPatch } from '../lib/transport';
+import { IconButton } from '../../../shared/ui/IconButton';
 import { useStore } from '../store/store';
+import { BLOCK_ROLE, BlockGlyph } from './BlockGlyph';
+import { IconChevronLeft, IconChevronRight } from './ui/icons';
 
 const LIVE_ORDER = [0, 1, 2, 9, 3, 4, 5, 6, 7, 8];
 
-/** Live-режим: великий дисплей номера/назви пресету + перемикачі ефектів. */
+/** Live view: a stage-sized patch card (number at display size, name, big
+ *  prev / next) over a 5×2 grid of stomp cards — each card toggles its block.
+ *  Same flat card language as the signal chain: on = accent-soft surface +
+ *  accent glyph, off = muted pane. */
 export const LiveView = () => {
   const locked = useStore((s) => s.locked);
   const enabled = useStore((s) => s.enabled);
   const selected = useStore((s) => s.selected);
+  const cabModels = useStore((s) => s.cabModels);
+  const nsModels = useStore((s) => s.nsModels);
   const number = useStore((s) => s.currentPatchNumber);
   const name = useStore((s) => s.patchNames[s.currentPatchNumber] ?? 'GP-5');
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
-      <div className="flex shrink-0 items-stretch gap-2">
-        <button
-          type="button"
-          data-id="live_prev"
-          className="btn btn-soft px-4 text-2xl"
-          disabled={locked}
-          onClick={() => prevPatch()}
-        >
-          ‹
-        </button>
-        <div className="flex-1 overflow-hidden rounded-[10px]">
-          <div className="fondo-b1 py-2.5 text-center">
-            <strong
-              data-id="live_number"
-              className="font-mono text-5xl tracking-widest tabular-nums"
-            >
-              {String(number).padStart(2, '0')}
-            </strong>
-          </div>
-          <div
-            data-id="live_name"
-            className="fondo-b2 py-2.5 text-center font-mono text-2xl"
-          >
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-(--sp-gap)">
+      <div className="flex shrink-0 items-center gap-6 rounded-[var(--r-card)] p-(--sp-card) [background:var(--bg-pane)]">
+        <span>
+          <IconButton size="lg" data-testid="live_prev" title="Previous patch" disabled={locked} onClick={() => prevPatch()}>
+            <IconChevronLeft />
+          </IconButton>
+        </span>
+        <div className="flex min-w-0 flex-1 items-baseline justify-center gap-5">
+          <strong data-id="live_number" className="text-display accent-fg tabular-nums">
+            {String(number).padStart(2, '0')}
+          </strong>
+          <span data-id="live_name" className="truncate text-heading font-medium t-primary">
             {name}
-          </div>
+          </span>
         </div>
-        <button
-          type="button"
-          data-id="live_next"
-          className="btn btn-soft px-4 text-2xl"
-          disabled={locked}
-          onClick={() => nextPatch()}
-        >
-          ›
-        </button>
+        <span>
+          <IconButton size="lg" data-testid="live_next" title="Next patch" disabled={locked} onClick={() => nextPatch()}>
+            <IconChevronRight />
+          </IconButton>
+        </span>
       </div>
 
-      <div className="grid min-h-[320px] flex-1 grid-cols-5 grid-rows-2 gap-3">
+      <div className="grid min-h-0 flex-1 grid-cols-5 grid-rows-2 gap-(--sp-gap)">
         {LIVE_ORDER.map((b) => {
           const block = BLOCKS[b];
           const on = enabled[b];
+          const model = modelName(block, selected[b], cabModels, nsModels);
           return (
             <button
               key={b}
               type="button"
               data-id={`${block.key}_live`}
-              className={`ve-pedal flex h-full items-center justify-center rounded-2xl p-2 transition disabled:opacity-40 ${
-                on
-                  ? '!border-ve-on opacity-100 shadow-[0_0_26px_rgba(61,220,151,0.4)]'
-                  : 'opacity-40 hover:opacity-70'
+              aria-pressed={on}
+              aria-label={`${block.label} — ${model}`}
+              className={`ve-chain-card flex min-h-0 flex-col items-center justify-center gap-3 p-4 text-center ring-focus disabled:opacity-50 ${
+                on ? 've-chain-card--on' : ''
               }`}
               disabled={locked}
               onClick={() => toggleBlock(block.key, !on)}
             >
-              <img
-                className="max-h-[86%] w-auto max-w-[90%] object-contain"
-                src={iconSrc(block, selected[b])}
-                alt={block.label}
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  img.onerror = null;
-                  img.src = fallbackIcon(block.key);
-                }}
-              />
+              <span className="ve-chain-glyph inline-flex h-16 w-16 items-center justify-center rounded-full">
+                <BlockGlyph blockKey={block.key} size={30} />
+              </span>
+              <span className="text-heading font-semibold tracking-wide t-primary">{block.label}</span>
+              <span className="w-full truncate text-body t-secondary">{model}</span>
+              <span className="text-meta t-tertiary">{on ? 'On' : BLOCK_ROLE[block.key]}</span>
             </button>
           );
         })}

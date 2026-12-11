@@ -15,20 +15,20 @@ const Stage = ({ children }: { children: React.ReactNode }) => (
   <div style={{ width: 560 }}>{children}</div>
 );
 
-const richSample = `# Заголовок
+const richSample = `# Heading
 
-Абзац з **жирним**, *курсивом* та \`inline code\`. Також посилання: [Tauri](https://tauri.app).
+A paragraph with **bold**, *italic* and \`inline code\`. Also a link: [Tauri](https://tauri.app).
 
-- пункт один
-- пункт **два** з наголосом
-- пункт три
+- item one
+- item **two** with emphasis
+- item three
 
-1. нумерований
-2. список
+1. numbered
+2. list
 
-> Блок-цитата для наочності.
+> A blockquote for illustration.
 
-| Колонка | Значення |
+| Column | Value |
 | --- | --- |
 | Rust  | 🦀 |
 | TypeScript | 📘 |
@@ -55,7 +55,7 @@ export const Rich: Story = {
 export const PlainParagraph: Story = {
   render: () => (
     <Stage>
-      <Markdown source="Просто один абзац без жодного форматування." />
+      <Markdown source="Just a single paragraph with no formatting." />
     </Stage>
   ),
 };
@@ -64,7 +64,7 @@ export const Checklist: Story = {
   render: () => (
     <Stage>
       <Markdown
-        source={`Задачі на сьогодні:\n\n- [x] написати сторі\n- [ ] оновити документацію\n- [ ] запустити storybook білд`}
+        source={`Tasks for today:\n\n- [x] write the story\n- [ ] update the docs\n- [ ] run the storybook build`}
       />
     </Stage>
   ),
@@ -74,7 +74,7 @@ export const CodeHeavy: Story = {
   render: () => (
     <Stage>
       <Markdown
-        source={"Приклад bash:\n\n```bash\nnpm run build-storybook\n```\n\nі JSON:\n\n```json\n{\n  \"name\": \"stash\",\n  \"version\": \"0.1.0\"\n}\n```\n"}
+        source={"bash example:\n\n```bash\nnpm run build-storybook\n```\n\nand JSON:\n\n```json\n{\n  \"name\": \"stash\",\n  \"version\": \"0.1.0\"\n}\n```\n"}
       />
     </Stage>
   ),
@@ -84,11 +84,11 @@ export const Links: Story = {
   render: () => (
     <Stage>
       <Markdown
-        source={`Inline-посилання в нотатці: [Tauri docs](https://tauri.app/v2/guide), [React](https://react.dev) та [Vitest](https://vitest.dev/guide/cli.html).
+        source={`Inline links in a note: [Tauri docs](https://tauri.app/v2/guide), [React](https://react.dev) and [Vitest](https://vitest.dev/guide/cli.html).
 
-Автолінк прямо у проз: https://example.com/docs?x=1.
+Autolink right in prose: https://example.com/docs?x=1.
 
-[js](javascript:alert(1)) лишається без href — XSS-схеми санітайзяться.`}
+[js](javascript:alert(1)) stays without an href — XSS schemes are sanitised.`}
       />
     </Stage>
   ),

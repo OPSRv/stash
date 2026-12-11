@@ -17,7 +17,7 @@ export const NotesTab = ({
   onToggleAutoPolish,
 }: NotesTabProps) => (
   <SettingsTab>
-    <SettingsSection label="VOICE NOTES">
+    <SettingsSection label="Voice notes">
       <SettingRow
         title="Auto-transcribe new recordings"
         description="Run Whisper the moment you stop recording — the transcript lands in the note without an extra click. Silently skipped when no Whisper model is active."
@@ -41,7 +41,7 @@ export const NotesTab = ({
         }
       />
     </SettingsSection>
-    <SettingsSection label="WHISPER MODEL" divided={false}>
+    <SettingsSection label="Whisper model" divided={false}>
       <p className="t-tertiary text-meta mb-3">
         Base language: Ukrainian — pick a <span className="t-secondary">multilingual</span> model.
         Speeds estimated for an Intel Mac (2018-class, AVX2). Recommended picks are marked.

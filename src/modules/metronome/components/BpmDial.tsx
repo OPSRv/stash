@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BPM_MAX, BPM_MIN, tempoName } from '../metronome.constants';
 
-// Valeton blue accent (matches --color-ve-accent / accent-700) so the dial
-// reads as part of the same device as the editor's knobs.
-const BLUE = '#4aa3ff';
-const BLUE_DEEP = '#2f7fd6';
-const BLUE_LITE = '#86c5ff';
-
 type Props = {
   bpm: number;
   onChange: (bpm: number) => void;
@@ -14,18 +8,16 @@ type Props = {
   pulseSeq: number;
   pulseAccent: boolean;
   isPlaying: boolean;
-  /** Outer diameter in px. Defaults to the compact embedded size. */
+  /** Outer diameter in px. */
   size?: number;
 };
 
-const STROKE_RATIO = 0.034;
-const INSET_RATIO = 0.083;
-/** Sweep angle of the BPM arc. 260° lишає місце зверху для хедера-темпу. */
+/** Arc thickness relative to the dial diameter — chunky, like `RangeSlider`. */
+const STROKE_RATIO = 0.055;
+/** Sweep of the tempo arc; the 100° gap sits at the bottom. */
 const SWEEP = 260;
-/** Start at ~7:30, sweep clockwise through ~4:30. */
-const START_DEG = 140;
-
-const TICK_COUNT = 60;
+/** Arc starts at ~7:40 (230° clockwise from 12 o'clock) and ends at ~4:20. */
+const START_DEG = 230;
 
 const clamp = (v: number) => Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(v)));
 
@@ -41,19 +33,19 @@ const arcPath = (cx: number, cy: number, r: number, startDeg: number, endDeg: nu
   return `M ${start.x} ${start.y} A ${r} ${r} 0 ${large} 1 ${end.x} ${end.y}`;
 };
 
-export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size = 150 }: Props) => {
+/** The tempo dial — a flat accent arc on `--bg-track` around the hero BPM
+ *  numeral. Drag along the arc, scroll, or focus it and use the arrow keys
+ *  (Shift = ±5). A thin accent ring pulses on every beat while playing. */
+export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size = 180 }: Props) => {
   const SIZE = size;
-  const STROKE = Math.max(3, Math.round(SIZE * STROKE_RATIO));
-  const RADIUS = SIZE / 2 - SIZE * INSET_RATIO;
-  const TICK_RADIUS = RADIUS + SIZE * 0.035;
+  const STROKE = Math.max(6, Math.round(SIZE * STROKE_RATIO));
+  const RADIUS = SIZE / 2 - STROKE / 2 - 2;
   const cx = SIZE / 2;
   const cy = SIZE / 2;
   const fraction = (bpm - BPM_MIN) / (BPM_MAX - BPM_MIN);
   const endDeg = START_DEG + fraction * SWEEP;
   const trackPath = arcPath(cx, cy, RADIUS, START_DEG, START_DEG + SWEEP);
-  const fillPath = arcPath(cx, cy, RADIUS, START_DEG, endDeg);
-
-  // Позиція «бульбашки»-хедлайна на кінці заповненої дуги.
+  const fillPath = arcPath(cx, cy, RADIUS, START_DEG, Math.max(START_DEG + 0.01, endDeg));
   const head = polar(cx, cy, RADIUS, endDeg);
 
   const [pulseKey, setPulseKey] = useState(0);
@@ -66,20 +58,23 @@ export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size 
   const [dragging, setDragging] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
-  const bpmFromPoint = useCallback((clientX: number, clientY: number): number | null => {
-    const svg = svgRef.current;
-    if (!svg) return null;
-    const rect = svg.getBoundingClientRect();
-    const x = clientX - rect.left - cx;
-    const y = clientY - rect.top - cy;
-    const angle = (Math.atan2(y, x) * 180) / Math.PI + 90;
-    let rel = angle - START_DEG;
-    if (rel < 0) rel += 360;
-    if (rel > SWEEP) {
-      rel = rel - SWEEP < 360 - rel ? SWEEP : 0;
-    }
-    return clamp(BPM_MIN + (rel / SWEEP) * (BPM_MAX - BPM_MIN));
-  }, [cx, cy]);
+  const bpmFromPoint = useCallback(
+    (clientX: number, clientY: number): number | null => {
+      const svg = svgRef.current;
+      if (!svg) return null;
+      const rect = svg.getBoundingClientRect();
+      const x = clientX - rect.left - cx;
+      const y = clientY - rect.top - cy;
+      const angle = (Math.atan2(y, x) * 180) / Math.PI + 90;
+      let rel = angle - START_DEG;
+      while (rel < 0) rel += 360;
+      if (rel > SWEEP) {
+        rel = rel - SWEEP < 360 - rel ? SWEEP : 0;
+      }
+      return clamp(BPM_MIN + (rel / SWEEP) * (BPM_MAX - BPM_MIN));
+    },
+    [cx, cy],
+  );
 
   const onPointerDown = (e: React.PointerEvent) => {
     draggingRef.current = true;
@@ -119,17 +114,38 @@ export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size 
     if (steps !== 0) onChange(clamp(bpm + steps * (e.shiftKey ? 5 : 1)));
   };
 
-  const gradId = 'metro-arc-grad';
-  const filterId = 'metro-arc-glow';
+  // Keyboard while the dial itself is focused. Stops propagation so a host
+  // (Valeton editor) never sees the same arrow press.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 5 : 1;
+    let next: number | null = null;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') next = bpm + step;
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next = bpm - step;
+    else if (e.key === 'PageUp') next = bpm + 10;
+    else if (e.key === 'PageDown') next = bpm - 10;
+    else if (e.key === 'Home') next = BPM_MIN;
+    else if (e.key === 'End') next = BPM_MAX;
+    if (next === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onChange(clamp(next));
+  };
 
   return (
     <div
-      className="metro-dial-wrap relative select-none"
+      className="metro-dial ring-focus"
       style={{ width: SIZE, height: SIZE }}
       data-playing={isPlaying}
       data-testid="bpm-dial"
+      role="slider"
+      tabIndex={0}
+      aria-label="Tempo"
+      aria-valuemin={BPM_MIN}
+      aria-valuemax={BPM_MAX}
+      aria-valuenow={bpm}
+      aria-valuetext={`${bpm} BPM, ${tempoName(bpm)}`}
+      onKeyDown={onKeyDown}
     >
-      <div className="metro-dial-glow" aria-hidden />
       <svg
         ref={svgRef}
         width={SIZE}
@@ -140,125 +156,40 @@ export const BpmDial = ({ bpm, onChange, pulseSeq, pulseAccent, isPlaying, size 
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onWheel={onWheel}
-        className="cursor-grab active:cursor-grabbing relative"
-        style={{ touchAction: 'none', zIndex: 1 }}
+        className="metro-dial-svg"
+        aria-hidden="true"
       >
-        <defs>
-          <linearGradient id={gradId} x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor={BLUE_DEEP} />
-            <stop offset="100%" stopColor={BLUE_LITE} />
-          </linearGradient>
-          <radialGradient id={`${gradId}-hub`} cx="50%" cy="34%" r="70%">
-            <stop offset="0%" stopColor="#222936" />
-            <stop offset="58%" stopColor="#141a21" />
-            <stop offset="100%" stopColor="#0a0d12" />
-          </radialGradient>
-          <filter id={filterId} x="-40%" y="-40%" width="180%" height="180%">
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-
-        {/* Knurled metal collar — fine static serrations like a real pot, so
-            the wheel reads as something you grip and turn. */}
-        <g>
-          {Array.from({ length: TICK_COUNT }, (_, i) => {
-            const deg = (i / TICK_COUNT) * 360;
-            const major = i % 5 === 0;
-            const p1 = polar(cx, cy, TICK_RADIUS, deg);
-            const p2 = polar(cx, cy, TICK_RADIUS + (major ? 5 : 2.5), deg);
-            return (
-              <line
-                key={i}
-                x1={p1.x}
-                y1={p1.y}
-                x2={p2.x}
-                y2={p2.y}
-                stroke={major ? 'rgba(74,163,255,0.42)' : 'rgba(255,255,255,0.07)'}
-                strokeWidth={major ? 1.2 : 0.7}
-                strokeLinecap="round"
-              />
-            );
-          })}
-        </g>
-
-        {/* Metallic hub — the number is etched on this knob face. A single
-            value indicator (the arc + head below) keeps the centre clean; an
-            extra inner pointer used to crowd the etched number. */}
-        <circle cx={cx} cy={cy} r={RADIUS - STROKE * 1.6} fill={`url(#${gradId}-hub)`} stroke="#05070a" strokeWidth={1} />
-        <circle cx={cx} cy={cy} r={RADIUS - STROKE * 1.6} fill="none" stroke="#ffffff14" strokeWidth={1} />
-        <ellipse cx={cx} cy={cy - (RADIUS - STROKE * 1.6) * 0.42} rx={(RADIUS - STROKE * 1.6) * 0.62} ry={(RADIUS - STROKE * 1.6) * 0.3} fill="#ffffff0a" />
-
-        {/* Базовий трек дуги */}
-        <path
-          d={trackPath}
-          fill="none"
-          stroke="rgba(255,255,255,0.06)"
-          strokeWidth={STROKE}
-          strokeLinecap="round"
-        />
-        {/* Заповнена дуга з градієнтом */}
+        <path d={trackPath} fill="none" stroke="var(--bg-track)" strokeWidth={STROKE} strokeLinecap="round" />
         <path
           d={fillPath}
           fill="none"
-          stroke={`url(#${gradId})`}
+          stroke="var(--stash-accent)"
           strokeWidth={STROKE}
           strokeLinecap="round"
-          filter={isPlaying ? `url(#${filterId})` : undefined}
           style={{ transition: dragging ? 'none' : 'd 200ms cubic-bezier(0.2,0,0,1)' }}
         />
-        {/* «Бульбашка» на кінці дуги — hint, що можна тягнути. */}
-        <circle
-          cx={head.x}
-          cy={head.y}
-          r={6}
-          fill="#fff"
-          style={{ filter: 'drop-shadow(0 0 6px rgba(74,163,255,0.9))' }}
-        />
-        <circle cx={head.x} cy={head.y} r={3} fill={BLUE} />
+        {/* Flat handle — a solid dot at the arc head, a touch wider than the arc. */}
+        <circle cx={head.x} cy={head.y} r={STROKE * 0.85} fill="var(--stash-accent)" />
 
-        {/* Пульс-кільце на кожен beat */}
         {pulseKey > 0 && (
           <circle
             key={pulseKey}
             cx={cx}
             cy={cy}
-            r={RADIUS - STROKE}
+            r={RADIUS - STROKE * 1.8}
             fill="none"
-            stroke={pulseAccent ? 'rgba(74,163,255,0.95)' : 'rgba(74,163,255,0.55)'}
+            className="metro-pulse"
+            data-accent={pulseAccent || undefined}
+            stroke="var(--stash-accent)"
             strokeWidth={pulseAccent ? 2.5 : 1.5}
-            style={{
-              transformOrigin: '50% 50%',
-              animation: `metronome-pulse ${pulseAccent ? 260 : 200}ms ease-out forwards`,
-            }}
           />
         )}
       </svg>
-      {/* The etched readout must paint ABOVE the SVG hub (which carries its own
-          z-index), otherwise the metal face occludes the number. */}
-      <div
-        className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none"
-        style={{ zIndex: 2 }}
-      >
-        <div
-          className="metro-bpm-num"
-          style={{
-            fontSize: Math.round(SIZE * 0.34),
-            lineHeight: 0.95,
-            fontWeight: 400,
-          }}
-        >
+      <div className="metro-dial-readout" aria-hidden="true">
+        <span className="metro-bpm-hero t-primary" style={{ fontSize: Math.round(SIZE * 0.3) }}>
           {bpm}
-        </div>
-        <div
-          className="metro-tempo-label"
-          style={{ fontSize: Math.max(9, Math.round(SIZE * 0.058)), marginTop: 2 }}
-        >
-          {tempoName(bpm)}
-        </div>
+        </span>
+        <span className="text-meta t-secondary">{tempoName(bpm)}</span>
       </div>
     </div>
   );

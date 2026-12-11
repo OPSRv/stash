@@ -131,7 +131,7 @@ export const Cheatsheet = ({
   return (
     <div
       className="absolute inset-0 z-50 flex items-center justify-center p-6"
-      style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)' }}
+      style={{ background: 'var(--color-scrim-strong)', backdropFilter: 'blur(8px)' }}
       onClick={onClose}
     >
       <div
@@ -140,7 +140,7 @@ export const Cheatsheet = ({
         aria-modal="true"
         aria-label="Keyboard shortcuts"
         className="rounded-xl p-5 max-w-[560px] w-full max-h-full overflow-y-auto nice-scroll"
-        style={{ background: 'rgba(30,30,30,0.95)', border: '1px solid rgba(255,255,255,0.04)' }}
+        style={{ background: 'var(--bg-elev)', border: '1px solid var(--hairline)' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-3">

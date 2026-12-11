@@ -37,8 +37,8 @@ const meta = {
         <div
           style={{
             width,
-            background: 'var(--color-bg-canvas, #0b0b0e)',
-            border: '1px solid var(--color-border-hair, rgba(255,255,255,0.08))',
+            background: 'var(--bg-window)',
+            border: '1px solid var(--hairline)',
             borderRadius: 6,
           }}
         >

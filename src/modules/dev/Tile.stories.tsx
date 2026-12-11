@@ -27,7 +27,6 @@ const meta = {
     id: 'svg-to-image',
     title: 'SVG → Image',
     description: 'Paste SVG markup, download as PNG, JPG or WebP.',
-    gradient: ['#22d3ee', '#6366f1'],
     icon: sampleIcon,
     onOpen: () => {},
     onDragStart: () => {},
@@ -47,7 +46,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const Frame = ({ children }: { children: React.ReactNode }) => (
-  <div style={{ width: 220 }}>{children}</div>
+  <div style={{ width: 320 }}>{children}</div>
 );
 
 export const Default: Story = {
@@ -91,16 +90,15 @@ export const Palette: Story = {
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-        gap: 12,
-        width: 720,
+        gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+        gap: 16,
+        width: 1200,
       }}
     >
       <Tile
         id="t1"
         title="SVG → Image"
         description="Paste SVG markup, download as PNG, JPG or WebP."
-        gradient={['#22d3ee', '#6366f1']}
         icon={sampleIcon}
         onOpen={() => {}}
         onDragStart={() => {}}
@@ -109,7 +107,6 @@ export const Palette: Story = {
         id="t2"
         title="Base64"
         description="Encode and decode arbitrary text or files."
-        gradient={['#fb923c', '#ef4444']}
         icon={sampleIcon}
         onOpen={() => {}}
         onDragStart={() => {}}
@@ -118,7 +115,6 @@ export const Palette: Story = {
         id="t3"
         title="JWT Inspector"
         description="Decode header, payload, and verify signatures."
-        gradient={['#10b981', '#0ea5e9']}
         icon={sampleIcon}
         onOpen={() => {}}
         onDragStart={() => {}}
@@ -127,7 +123,6 @@ export const Palette: Story = {
         id="t4"
         title="Regex Tester"
         description="Live preview matches against a multi-line sample."
-        gradient={['#a78bfa', '#ec4899']}
         icon={sampleIcon}
         onOpen={() => {}}
         onDragStart={() => {}}

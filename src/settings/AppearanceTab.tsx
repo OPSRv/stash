@@ -25,11 +25,11 @@ export const AppearanceTab = ({ settings, onChange }: AppearanceTabProps) => {
 
   return (
     <SettingsTab>
-      <SettingsSection label="PREVIEW" divided={false}>
-        <AppearancePreview settings={settings} />
+      <SettingsSection label="Preview" divided={false}>
+        <AppearancePreview />
       </SettingsSection>
 
-      <SettingsSection label="THEME">
+      <SettingsSection label="Theme">
         <SettingRow
           title="Mode"
           description="Dark, light, or follow the system."
@@ -49,6 +49,7 @@ export const AppearanceTab = ({ settings, onChange }: AppearanceTabProps) => {
           control={
             <Button
               size="sm"
+              variant="solid"
               onClick={() => {
                 onChange('themeMode', DEFAULT_SETTINGS.themeMode);
                 onChange('themeBlur', DEFAULT_SETTINGS.themeBlur);
@@ -62,8 +63,8 @@ export const AppearanceTab = ({ settings, onChange }: AppearanceTabProps) => {
         />
       </SettingsSection>
 
-      <SettingsSection label="ACCENT" divided={false}>
-        <div className="flex items-center gap-2 flex-wrap" role="radiogroup" aria-label="Accent">
+      <SettingsSection label="Accent" divided={false}>
+        <div className="flex items-center gap-3 flex-wrap p-1" role="radiogroup" aria-label="Accent">
           {accentKeys.map((key) => {
             const swatch = ACCENTS[key];
             const isSelected = settings.themeAccent === key;
@@ -75,28 +76,28 @@ export const AppearanceTab = ({ settings, onChange }: AppearanceTabProps) => {
                 onClick={() => onChange('themeAccent', key)}
                 title={`Accent ${swatch.label}`}
                 aria-label={`Accent ${swatch.label}`}
-                className="!w-9 !h-9 !p-0 !rounded-xl !border-0 transition-transform"
+                className="!w-10 !h-10 !p-0 !rounded-full !border-0 transition-transform motion-reduce:transition-none"
                 style={{
                   background: swatch.hex,
                   outline: isSelected
                     ? `2px solid ${swatch.hex}`
-                    : '1px solid rgba(127,127,127,0.25)',
+                    : '1px solid var(--hairline-strong)',
                   outlineOffset: isSelected ? 2 : 0,
                   transform: isSelected ? 'scale(1.05)' : 'scale(1)',
                   boxShadow: isSelected
-                    ? '0 0 0 1.5px var(--color-bg-pane, #1c1c20)'
+                    ? '0 0 0 1.5px var(--bg-pane)'
                     : undefined,
                 }}
               />
             );
           })}
         </div>
-        <div className="mt-2 t-tertiary text-meta">
+        <div className="mt-3 t-tertiary text-meta">
           {accent.label} · <span className="font-mono">{accent.hex}</span>
         </div>
       </SettingsSection>
 
-      <SettingsSection label="SURFACE">
+      <SettingsSection label="Surface">
         <SliderField
           label="Translucency"
           description="How much of the desktop shows through."

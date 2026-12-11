@@ -95,7 +95,16 @@ export const useAudioFileDrop = (onDrop: (paths: DropPaths) => void): DropState 
     let disposed = false;
     let unlisten: (() => void) | null = null;
 
-    void getCurrentWebview()
+    // `getCurrentWebview()` throws synchronously when there is no Tauri
+    // runtime (plain Vite dev / Playwright), before `.catch` can see it.
+    let webview: ReturnType<typeof getCurrentWebview>;
+    try {
+      webview = getCurrentWebview();
+    } catch {
+      return;
+    }
+
+    void webview
       .onDragDropEvent((event) => {
         const p = event.payload;
         if (p.type === 'enter') {

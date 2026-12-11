@@ -1,4 +1,4 @@
-import { ToggleSwitch } from './ToggleSwitch';
+import { Toggle } from '../../../../shared/ui/Toggle';
 
 interface Props {
   label: string;
@@ -8,24 +8,21 @@ interface Props {
   onChange: (value: number) => void;
 }
 
-/** Бінарний параметр (0/1) як залізний бат-тумблер — для Bright/Trail/+3DB тощо. */
-export const ParamToggle = ({
-  label,
-  value,
-  disabled,
-  dataId,
-  onChange,
-}: Props) => (
-  <div className="flex min-w-14 flex-col items-center justify-start gap-1.5 select-none">
-    <span className="flex h-16 items-center">
-      <ToggleSwitch
+/** Binary (0/1) parameter — Bright / Trail / +3dB … — as the shared switch,
+ *  laid out in the same 84 px cell + caption as a `Knob` so the grid stays
+ *  even. */
+export const ParamToggle = ({ label, value, disabled, dataId, onChange }: Props) => (
+  <div className="flex flex-col items-center gap-2 select-none">
+    <span className="flex h-[84px] flex-col items-center justify-center gap-2">
+      <Toggle
         checked={value === 1}
         disabled={disabled}
         dataId={dataId}
         label={label}
         onChange={(on) => onChange(on ? 1 : 0)}
       />
+      <span className="text-title font-medium t-primary">{value === 1 ? 'On' : 'Off'}</span>
     </span>
-    <span className="field-label text-center leading-tight">{label}</span>
+    <span className="max-w-[96px] truncate text-center text-meta t-tertiary">{label}</span>
   </div>
 );

@@ -10,6 +10,7 @@ import '@xterm/xterm/css/xterm.css';
 import './terminal-animations.css';
 
 import { Button } from '../../shared/ui/Button';
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { IconButton } from '../../shared/ui/IconButton';
 import { CloseIcon, SearchIcon } from '../../shared/ui/icons';
 import { accent } from '../../shared/theme/accent';
@@ -115,6 +116,10 @@ export const TerminalPane = ({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [dead, setDead] = useState(false);
+  /// Message of the last failed PTY spawn (no backend in a plain browser,
+  /// sandbox refusal, missing shell). Drives the in-card error state that
+  /// covers the empty xterm surface; cleared by a successful (re)spawn.
+  const [spawnError, setSpawnError] = useState<string | null>(null);
   /// Live CWD reported by the shell via OSC 7. Seeded empty; filled on
   /// first sequence and kept in sync with every subsequent one. Used by
   /// the header label and forwarded to Rust on Restart.
@@ -213,6 +218,7 @@ export const TerminalPane = ({
     try {
       await ptyOpen(id, term.cols, term.rows, initialCwdRef.current);
       setDead(false);
+      setSpawnError(null);
       // One-shot startup command (e.g. `npm run dev`). The PTY buffers
       // input until the shell reads it, so writing right after spawn is
       // safe; `take` forgets it so a remount never re-runs it.
@@ -223,6 +229,7 @@ export const TerminalPane = ({
     } catch (e) {
       term.write(`\r\n\x1b[31mterminal: ${String(e)}\x1b[0m\r\n`);
       setDead(true);
+      setSpawnError(String(e));
     }
     term.focus();
   }, [id]);
@@ -479,9 +486,11 @@ export const TerminalPane = ({
       try {
         await ptyOpen(id, termRef.current.cols, termRef.current.rows, fallback);
         setDead(false);
+        setSpawnError(null);
         termRef.current.focus();
       } catch (e) {
         termRef.current.write(`\r\n\x1b[31mrestart failed: ${String(e)}\x1b[0m\r\n`);
+        setSpawnError(String(e));
       }
     }
   }, [id, cwd]);
@@ -591,7 +600,15 @@ export const TerminalPane = ({
       return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
     };
 
-    void getCurrentWebview()
+    // `getCurrentWebview()` throws synchronously outside Tauri (plain
+    // browser / Storybook) — guard it so the whole popup doesn't crash.
+    let webview: ReturnType<typeof getCurrentWebview> | null = null;
+    try {
+      webview = getCurrentWebview();
+    } catch {
+      return;
+    }
+    void webview
       .onDragDropEvent((event) => {
         const p = event.payload;
         if (p.type === 'enter') {
@@ -718,6 +735,12 @@ export const TerminalPane = ({
     [onSplit, onClosePane, restart, cwd],
   );
 
+  // A lone pane blends into the terminal card (`--bg-pane`); split panes
+  // become recessed `--bg-window` wells separated by the splitter gap.
+  // `onClosePane` is only provided when the tab is split.
+  const isSplit = !!onClosePane;
+  const surface = isSplit ? 'var(--bg-window)' : 'var(--bg-pane)';
+
   return (
     <div
       ref={paneRootRef}
@@ -744,13 +767,15 @@ export const TerminalPane = ({
         minHeight: 0,
         position: 'relative',
         overflow: 'hidden',
+        // Each pane is an inner rounded well inside the terminal card;
+        // split siblings are separated by the splitter gap, not hairlines.
+        borderRadius: 'var(--r-card-inner)',
+        background: surface,
         // Focus ring: a subtle accent inset on the active pane so
         // keyboard input has an obvious destination in split layouts.
-        // Inactive panes keep a 1 px neutral divider so siblings read
-        // as separate surfaces rather than one continuous blur.
-        boxShadow: active
-          ? 'inset 0 0 0 1.5px rgba(var(--stash-accent-rgb), 0.55)'
-          : 'inset 0 0 0 1px rgba(255, 255, 255, 0.05)',
+        // A lone pane (no close action ⇒ not split) needs no ring.
+        boxShadow:
+          active && isSplit ? `inset 0 0 0 1.5px ${accent(0.55)}` : 'none',
         transition: 'box-shadow 140ms var(--easing-standard)',
       }}
     >
@@ -789,8 +814,8 @@ export const TerminalPane = ({
       />
       {searchOpen && (
         <div
-          className="px-3 py-1.5 flex items-center gap-2 border-b hair"
-          style={{ background: 'rgba(255,255,255,0.02)' }}
+          className="mx-2 mb-2 px-3 py-1.5 flex items-center gap-2 rounded-full"
+          style={{ background: 'var(--bg-elev)' }}
         >
           <SearchIcon size={12} className="t-tertiary" />
           <input
@@ -829,9 +854,9 @@ export const TerminalPane = ({
           </IconButton>
         </div>
       )}
-      {dead && (
+      {dead && !spawnError && (
         <div
-          className="px-3 py-2 flex items-center gap-3 text-meta border-b hair"
+          className="mx-2 mb-2 pl-4 pr-1.5 py-1.5 flex items-center gap-3 text-meta rounded-full"
           style={{
             background: accent(0.08),
             color: 'var(--color-warning-fg)',
@@ -857,6 +882,33 @@ export const TerminalPane = ({
           className="terminal-host"
           style={{ position: 'absolute', inset: 0 }}
         />
+        {spawnError && (
+          <div
+            // Inset by the focus-ring width so the active pane's accent
+            // ring (an inset box-shadow on the root) stays visible.
+            className="absolute top-0 inset-x-[2px] bottom-[2px] z-[5] flex items-center justify-center rounded-b-[var(--r-card-inner)]"
+            style={{ background: surface }}
+          >
+            <EmptyState
+              glyph
+              icon={<TerminalGlyph />}
+              title="Shell unavailable"
+              description={
+                <>
+                  The terminal backend could not start a shell session.
+                  <span className="block mt-2 font-mono text-meta t-tertiary break-words">
+                    {spawnError}
+                  </span>
+                </>
+              }
+              action={
+                <Button size="sm" variant="soft" tone="accent" onClick={restart}>
+                  Try again
+                </Button>
+              }
+            />
+          </div>
+        )}
         {fileDragOver && (
           <div
             className="pointer-events-none absolute inset-0 flex items-center justify-center"
@@ -870,12 +922,10 @@ export const TerminalPane = ({
             <div
               className="text-body font-medium"
               style={{
-                color: 'var(--stash-accent)',
-                background: 'rgba(20, 22, 28, 0.7)',
-                padding: '6px 12px',
-                borderRadius: 6,
-                backdropFilter: 'blur(10px)',
-                WebkitBackdropFilter: 'blur(10px)',
+                color: 'var(--accent-fg)',
+                background: 'var(--stash-accent)',
+                padding: '6px 14px',
+                borderRadius: 999,
               }}
             >
               Drop files → attach to prompt
@@ -915,3 +965,19 @@ export const TerminalPane = ({
     </div>
   );
 };
+
+const TerminalGlyph = () => (
+  <svg
+    width="28"
+    height="28"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <path d="m5 8 4 4-4 4M12 16h7" />
+  </svg>
+);

@@ -11,7 +11,7 @@ const meta = {
   parameters: { surface: 'pane' },
   args: {
     title: '~/Projects/stash/node_modules',
-    meta: '842.1 MB · 23 417 файлів',
+    meta: '842.1 MB · 23,417 files',
   },
 } satisfies Meta<typeof ListItemRow>;
 

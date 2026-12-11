@@ -20,7 +20,7 @@ const renderEntry = (
   renderRow: ClipboardVirtualListBodyProps['renderRow'],
 ): ReactNode =>
   entry.kind === 'label' ? (
-    <div className="px-3 pt-3 pb-1">
+    <div className="px-5 pt-3 pb-1.5">
       <SectionLabel>{entry.label}</SectionLabel>
     </div>
   ) : (
@@ -45,7 +45,7 @@ export const ClipboardVirtualListBody = ({
   const items = virtualizer.getVirtualItems();
   const totalSize = virtualizer.getTotalSize();
   return (
-    <div ref={parentRef} className="flex-1 overflow-y-auto nice-scroll" role="listbox">
+    <div ref={parentRef} className="flex-1 min-h-0 overflow-y-auto nice-scroll pb-2" role="listbox">
       <div style={{ height: totalSize, width: '100%', position: 'relative' }}>
         {items.map((virtualItem) => {
           const entry = entries[virtualItem.index];

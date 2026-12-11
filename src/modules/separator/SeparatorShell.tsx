@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import * as api from './api';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
+import { Button } from '../../shared/ui/Button';
+import { Card, CardHeader } from '../../shared/ui/Card';
+import { EmptyState } from '../../shared/ui/EmptyState';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
+import { Spinner } from '../../shared/ui/Spinner';
+import { HistoryIcon, WaveformIcon } from '../../shared/ui/icons';
 import { DropZone } from './DropZone';
 import { JobRow } from './JobRow';
 import { CompletedRow } from './CompletedRow';
+import { HistoryRow } from './HistoryRow';
 
 type ShellState =
   | { kind: 'loading' }
@@ -18,6 +25,8 @@ export function SeparatorShell() {
   const [pendingFile, setPendingFile] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<api.SeparatorJob | null>(null);
 
   const refreshStatus = useCallback(() => {
     api
@@ -89,7 +98,7 @@ export function SeparatorShell() {
 
   // When a downloader hand-off arrives while we're already mounted and
   // ready, kick the run automatically. The `pendingFile` only stays
-  // around long enough to render once on the empty-state DropZone.
+  // around long enough to render once on the DropZone.
   useEffect(() => {
     if (shell.kind !== 'ready' || !pendingFile) return;
     void startJob(pendingFile, shell.status.default_output_dir);
@@ -141,92 +150,199 @@ export function SeparatorShell() {
     [jobs],
   );
 
-  if (shell.kind === 'loading') {
+  // The detail card shows the explicitly picked job, falling back to the
+  // most recent one (top of the list) so the mixer is never one click away.
+  const selected = useMemo(
+    () => done.find((j) => j.id === selectedId) ?? done[0] ?? null,
+    [done, selectedId],
+  );
+
+  const onListKey = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (done.length === 0) return;
+      e.preventDefault();
+      const idx = selected ? done.findIndex((j) => j.id === selected.id) : -1;
+      const next =
+        e.key === 'ArrowDown'
+          ? Math.min(done.length - 1, idx + 1)
+          : Math.max(0, idx - 1);
+      setSelectedId(done[next].id);
+    },
+    [done, selected],
+  );
+
+  if (shell.kind !== 'ready') {
     return (
-      <div className="flex h-full items-center justify-center text-meta opacity-60">
-        Loading…
-      </div>
-    );
-  }
-  if (shell.kind === 'error') {
-    return (
-      <div role="alert" className="p-6 text-body opacity-80">
-        Error: {shell.message}
-      </div>
-    );
-  }
-  if (shell.kind === 'not-installed') {
-    return (
-      <div className="flex flex-col gap-3 p-6">
-        <p className="text-body opacity-80">
-          Stem separation + BPM detection is not installed yet.
-        </p>
-        <p className="text-meta opacity-60">
-          Open Settings → Separator and download Demucs+BeatNet
-          (~360&nbsp;MB for 6-stem). The 4-stem fine-tuned models cost an extra
-          +320&nbsp;MB optionally.
-        </p>
-      </div>
+      <PageCanvas scroll={false} ariaLabel="Stems">
+        <Card
+          rounded="card"
+          padding="lg"
+          className="flex-1 min-h-0 flex items-center justify-center"
+        >
+          {shell.kind === 'loading' ? (
+            <Spinner />
+          ) : shell.kind === 'error' ? (
+            <div role="alert">
+              <EmptyState
+                glyph
+                icon={<WaveformIcon size={26} />}
+                title="Stem separation is unavailable"
+                description={
+                  <>
+                    The Stash backend did not answer, so the separator can&apos;t run here.
+                    <span className="block mt-2 t-tertiary text-meta break-all">
+                      {shell.message}
+                    </span>
+                  </>
+                }
+              />
+            </div>
+          ) : (
+            <EmptyState
+              glyph
+              icon={<WaveformIcon size={26} />}
+              title="Stem separation is not installed yet"
+              description="Open Settings → Separator and download Demucs + BeatNet (~360 MB for 6 stems). The fine-tuned 4-stem models are an optional extra ~320 MB."
+            />
+          )}
+        </Card>
+      </PageCanvas>
     );
   }
 
+  const total = active.length + done.length;
+
   return (
-    // The popup pane is fixed-height, so the list section has to claim
-    // its own scroll container — otherwise a long Done list pushes the
-    // DropZone off-screen and the user can't drop a new file. The
-    // header (DropZone + active queue + error) stays sticky while the
-    // Done list scrolls underneath it.
-    <div className="flex h-full flex-col gap-4 p-4 min-h-0">
-      <DropZone
-        onPick={(p) => startJob(p, shell.status.default_output_dir)}
-        pendingFile={pendingFile}
-        compact={active.length + done.length > 0}
-      />
-      {submitError && (
-        <p role="alert" className="text-meta text-red-300/80">
-          {submitError}
-        </p>
-      )}
-      {active.length > 0 && (
-        <ul className="flex flex-col gap-2" data-testid="separator-active-jobs">
-          {active.map((j) => (
-            <li key={j.id}>
-              <JobRow job={j} onCancel={cancelJob} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {done.length > 0 && (
-        <div
-          className="flex flex-col gap-2 min-h-0 flex-1"
-          data-testid="separator-completed-jobs"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-meta opacity-60">
-              Done{done.length > 1 ? ` · ${done.length}` : ''}
-            </span>
-            <button
-              type="button"
-              onClick={() => setClearOpen(true)}
-              className="text-meta opacity-60 hover:opacity-100"
-            >
-              Clear
-            </button>
-          </div>
-          <ul className="flex flex-col gap-2 overflow-y-auto nice-scroll pr-1 min-h-0 flex-1">
-            {done.map((j, i) => (
-              <li key={j.id}>
-                <CompletedRow
-                  job={j}
-                  onRemove={removeJob}
-                  defaultExpanded={i === 0}
-                  isFirst={i === 0}
+    <PageCanvas scroll={false} ariaLabel="Stems">
+      <div
+        className="flex-1 min-h-0 grid gap-(--sp-gap)"
+        style={{ gridTemplateColumns: 'minmax(360px, 420px) minmax(0, 1fr)' }}
+      >
+        {/* Left column: intake card on top, library list below. */}
+        <div className="min-h-0 flex flex-col gap-(--sp-gap)">
+          <Card
+            rounded="card"
+            padding="lg"
+            heading="New split"
+            subheading="Demucs stems · BPM · beat grid"
+            className="shrink-0"
+          >
+            <DropZone
+              onPick={(p) => startJob(p, shell.status.default_output_dir)}
+              pendingFile={pendingFile}
+            />
+            {submitError && (
+              <p
+                role="alert"
+                className="mt-3 text-meta rounded-[var(--r-card-inner)] px-3 py-2 [color:var(--color-danger-fg)] [background:var(--color-danger-bg)]"
+              >
+                {submitError}
+              </p>
+            )}
+          </Card>
+
+          <Card
+            rounded="card"
+            padding="none"
+            ariaLabel="Stems library"
+            className="flex-1 min-h-0 flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-3">
+              <CardHeader
+                title="Library"
+                subtitle={
+                  total === 0
+                    ? 'Nothing split yet'
+                    : `${done.length} done${active.length > 0 ? ` · ${active.length} in progress` : ''}`
+                }
+                action={
+                  done.length > 0 ? (
+                    <Button size="sm" variant="solid" onClick={() => setClearOpen(true)}>
+                      Clear
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto pb-2 flex flex-col gap-3">
+              {total === 0 && (
+                <EmptyState
+                  variant="compact"
+                  icon={<HistoryIcon size={22} />}
+                  title="No stems yet"
+                  description="Splits you run land here — pick one to open its mixer."
+                  className="my-auto"
                 />
-              </li>
-            ))}
-          </ul>
+              )}
+              {active.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <SectionLabel>In progress</SectionLabel>
+                  <ul className="flex flex-col gap-1" data-testid="separator-active-jobs">
+                    {active.map((j) => (
+                      <li key={j.id}>
+                        <JobRow job={j} onCancel={cancelJob} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {done.length > 0 && (
+                <div className="flex flex-col gap-1" data-testid="separator-completed-jobs">
+                  {active.length > 0 && <SectionLabel>Done</SectionLabel>}
+                  <div
+                    role="listbox"
+                    aria-label="Completed splits"
+                    tabIndex={0}
+                    onKeyDown={onListKey}
+                    className="flex flex-col gap-1 outline-none ring-focus rounded-[var(--r-card-inner)]"
+                  >
+                    {done.map((j) => (
+                      <HistoryRow
+                        key={j.id}
+                        job={j}
+                        active={selected?.id === j.id}
+                        onSelect={() => setSelectedId(j.id)}
+                        onRemove={() => setRemoveTarget(j)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </Card>
         </div>
-      )}
+
+        {/* Right column: the selected split — source, tempo, stem mixer. */}
+        <Card
+          rounded="card"
+          padding="none"
+          ariaLabel="Split details"
+          className="min-h-0 flex flex-col overflow-hidden"
+        >
+          {selected ? (
+            <CompletedRow
+              key={selected.id}
+              job={selected}
+              onRemove={() => setRemoveTarget(selected)}
+            />
+          ) : (
+            <div className="flex-1 flex items-center justify-center">
+              <EmptyState
+                glyph
+                icon={<WaveformIcon size={26} />}
+                title={active.length > 0 ? 'Splitting…' : 'Drop a song to split it'}
+                description={
+                  active.length > 0
+                    ? 'The mixer opens here as soon as the first job finishes.'
+                    : 'Vocals, drums, bass, guitar, piano and the rest land here as a mixer with tempo, beat grid and chords.'
+                }
+              />
+            </div>
+          )}
+        </Card>
+      </div>
+
       <ConfirmDialog
         open={clearOpen}
         title={`Clear ${done.length} completed ${done.length === 1 ? 'extraction' : 'extractions'}?`}
@@ -239,8 +355,29 @@ export function SeparatorShell() {
         }}
         onCancel={() => setClearOpen(false)}
       />
-    </div>
+      <ConfirmDialog
+        open={removeTarget !== null}
+        title="Delete this extraction?"
+        description={
+          removeTarget?.result?.stems_dir
+            ? `Removes the entry and deletes the stems folder from disk:\n${removeTarget.result.stems_dir}`
+            : 'Removes the entry from history.'
+        }
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => {
+          const target = removeTarget;
+          setRemoveTarget(null);
+          if (target) removeJob(target.id);
+        }}
+        onCancel={() => setRemoveTarget(null)}
+      />
+    </PageCanvas>
   );
+}
+
+function SectionLabel({ children }: { children: string }) {
+  return <div className="px-5 pt-1 text-meta t-tertiary">{children}</div>;
 }
 
 function upsertJob(prev: api.SeparatorJob[], next: api.SeparatorJob): api.SeparatorJob[] {

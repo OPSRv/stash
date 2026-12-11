@@ -105,7 +105,7 @@ export const OledSection = () => {
   const pollUrl = `http://${status.lan_ip ?? '<this Mac’s LAN IP>'}:${status.port}/oled/screen`;
 
   return (
-    <SettingsSection label="OLED DISPLAY">
+    <SettingsSection label="OLED display">
       <SettingRow
         title="Status display"
         description="Serves what Stash is doing to an ESP32 OLED over Wi-Fi."

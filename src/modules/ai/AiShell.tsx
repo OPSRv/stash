@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { streamText } from 'ai';
 import { listen } from '@tauri-apps/api/event';
 
-import { Badge } from '../../shared/ui/Badge';
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { IconButton } from '../../shared/ui/IconButton';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
 import { useToast } from '../../shared/ui/Toast';
 import { useVoiceRecorder } from '../../shared/hooks/useVoiceRecorder';
 
@@ -27,6 +28,13 @@ const autoTitleFrom = (prompt: string): string => {
   const first = prompt.trim().split('\n')[0] ?? '';
   return first.slice(0, 40) || 'New chat';
 };
+
+const SparkGlyph = () => (
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+    <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+  </svg>
+);
 
 const modelLabel = (provider: string, model: string): string =>
   `${provider} · ${model || '—'}`;
@@ -329,43 +337,38 @@ export const AiShell = () => {
   const notConfigured = providerNeedsModel(settings.aiProvider) && !settings.aiModel.trim();
 
   const emptyHero = (
-    <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center">
-      <div className="t-primary text-title">Ask anything</div>
-      <div className="t-tertiary text-meta max-w-[420px]">
-        Chat is streamed from {settings.aiProvider}. Press ⌘N for a new chat,
-        Enter to send.
-      </div>
+    <div className="flex-1 flex items-center justify-center">
+      <EmptyState
+        glyph
+        icon={<SparkGlyph />}
+        title="Ask anything"
+        description={`Chat is streamed from ${settings.aiProvider}. Enter to send, Shift+Enter for a new line.`}
+        kbdHint={{ label: 'New chat', kbd: '⌘N' }}
+      />
+    </div>
+  );
+  const configPrompt = (
+    <div className="flex-1 flex items-center justify-center">
+      <EmptyState
+        glyph
+        icon={<SparkGlyph />}
+        title="AI is not configured"
+        description={
+          <>
+            Open <b>Settings → AI</b> to pick a model, save an API key, and (optionally) add a
+            default system prompt.
+          </>
+        }
+      />
     </div>
   );
 
-  const configPrompt = (
-    <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center px-6">
-      <div className="t-primary text-title">AI is not configured</div>
-      <div className="t-tertiary text-meta max-w-[420px]">
-        Open <b>Settings → AI</b> to pick a model, save an API key, and
-        (optionally) add a default system prompt.
-      </div>
-    </div>
-  );
+  const activeSession = sessions.find((s) => s.id === activeId) ?? null;
+  const model = modelLabel(settings.aiProvider, settings.aiModel);
 
   return (
-    <div className="flex flex-col h-full w-full" style={{ background: 'var(--color-bg)' }}>
-      <div className="px-3 py-2 border-b hair flex items-center gap-2">
-        <Badge
-          tone="accent"
-          title={modelLabel(settings.aiProvider, settings.aiModel)}
-          className="truncate"
-        >
-          {modelLabel(settings.aiProvider, settings.aiModel)}
-        </Badge>
-        <div className="flex-1" />
-        {isStreaming && (
-          <span className="t-tertiary text-meta shrink-0" aria-live="polite">
-            streaming…
-          </span>
-        )}
-      </div>
-      <div className="flex flex-1 min-h-0 w-full">
+    <PageCanvas scroll={false}>
+      <div className="flex-1 min-h-0 flex gap-(--sp-gap)">
         <SessionSidebar
           sessions={sessions}
           activeId={activeId}
@@ -377,12 +380,18 @@ export const AiShell = () => {
           onRename={handleRename}
           onDelete={handleDelete}
         />
-        <section className="flex-1 flex flex-col min-w-0">
-          <div className="flex items-center gap-2 px-3 py-1.5 border-b hair">
+        {/* Thread card: header (sidebar toggle, chat title, model pill),
+            the scrolling log, and the pill composer at the bottom. */}
+        <section
+          aria-label="Chat"
+          className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 rounded-[var(--r-card)] [background:var(--bg-pane)] p-(--sp-card)"
+        >
+          <div className="shrink-0 flex items-center gap-3 min-h-9">
             <IconButton
               onClick={() => setSidebarExpanded((v) => !v)}
               title={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
               tooltipSide="bottom"
+              size="lg"
             >
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                 <path
@@ -395,6 +404,29 @@ export const AiShell = () => {
                 />
               </svg>
             </IconButton>
+            <div className="min-w-0 flex-1">
+              <div className="t-primary text-title font-medium truncate">
+                {activeSession?.title ?? 'New chat'}
+              </div>
+              {isStreaming ? (
+                <div className="t-tertiary text-meta" aria-live="polite">
+                  streaming…
+                </div>
+              ) : (
+                <div className="t-tertiary text-meta truncate">
+                  {messages.length > 0
+                    ? `${messages.length} ${messages.length === 1 ? 'message' : 'messages'}`
+                    : 'No messages yet'}
+                </div>
+              )}
+            </div>
+            <span
+              title={model}
+              className="shrink min-w-0 max-w-[360px] h-9 px-4 rounded-full inline-flex items-center gap-2 [background:var(--bg-elev)] t-secondary text-meta"
+            >
+              <span aria-hidden className="shrink-0 w-2 h-2 rounded-full [background:var(--stash-accent)]" />
+              <span className="truncate">{model}</span>
+            </span>
           </div>
           {notConfigured ? (
             configPrompt
@@ -414,15 +446,13 @@ export const AiShell = () => {
             onStop={handleStop}
             isStreaming={isStreaming}
             disabled={notConfigured}
-            placeholder={
-              notConfigured ? 'Configure AI in Settings first.' : undefined
-            }
+            placeholder={notConfigured ? 'Configure AI in Settings first.' : undefined}
             voicePhase={voice.phase}
             voiceError={voice.error}
             onVoiceToggle={voice.toggle}
           />
         </section>
       </div>
-    </div>
+    </PageCanvas>
   );
 };

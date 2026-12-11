@@ -24,9 +24,10 @@ const Playground = ({ orientation }: { orientation: 'row' | 'column' }) => {
         flexDirection: orientation,
         width: 360,
         height: 180,
-        background: 'var(--color-bg-canvas, #0b0b0e)',
-        border: '1px solid var(--color-border-hair, rgba(255,255,255,0.08))',
-        borderRadius: 6,
+        // Mirrors the terminal card: `--bg-pane` frame, pane wells inside.
+        background: 'var(--bg-pane)',
+        borderRadius: 'var(--r-card)',
+        padding: 8,
         overflow: 'hidden',
       }}
     >
@@ -35,7 +36,9 @@ const Playground = ({ orientation }: { orientation: 'row' | 'column' }) => {
           flex: `${ratio} 1 0`,
           display: 'grid',
           placeItems: 'center',
-          color: 'var(--color-text-primary, #e7e7ea)',
+          background: 'var(--bg-window)',
+          borderRadius: 'var(--r-card-inner)',
+          color: 'var(--fg)',
           fontFamily: 'ui-monospace, SFMono-Regular, monospace',
           fontSize: 12,
         }}
@@ -51,7 +54,9 @@ const Playground = ({ orientation }: { orientation: 'row' | 'column' }) => {
           flex: `${100 - ratio} 1 0`,
           display: 'grid',
           placeItems: 'center',
-          color: 'var(--color-text-primary, #e7e7ea)',
+          background: 'var(--bg-window)',
+          borderRadius: 'var(--r-card-inner)',
+          color: 'var(--fg)',
           fontFamily: 'ui-monospace, SFMono-Regular, monospace',
           fontSize: 12,
         }}

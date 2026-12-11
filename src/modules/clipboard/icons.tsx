@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import type { ContentType, TextSubtype } from './contentType';
 
 const iconProps = {
-  width: 14,
-  height: 14,
+  width: 16,
+  height: 16,
   viewBox: '0 0 24 24',
   fill: 'none',
   stroke: 'currentColor',
@@ -52,15 +52,18 @@ export const FileIcon = () => (
   </svg>
 );
 
+/// Icon-tile tints per content type. Lime-dark is monochrome: the glyph
+/// already identifies the type, so only links get the accent (they are
+/// the actionable rows) and everything else sits on the neutral chip.
+const NEUTRAL_TINT = { bg: 'var(--bg-row-active)', fg: 'var(--fg)' } as const;
+const ACCENT_TINT = { bg: 'var(--accent-soft)', fg: 'rgb(var(--stash-accent-rgb))' } as const;
+
 export const typeTint: Record<ContentType, { bg: string; fg: string }> = {
-  link: { bg: 'rgba(47,122,229,0.10)', fg: '#4A8BEA' },
-  code: { bg: 'rgba(180,120,255,0.10)', fg: '#B48BFF' },
-  image: { bg: 'var(--bg-row-active)', fg: 'var(--fg)' },
-  text: { bg: 'var(--bg-row-active)', fg: 'var(--fg)' },
-  // Warm amber tint — visually distinct from image/text so multi-file
-  // Finder copies pop out of a busy list without stealing focus from
-  // the accent-coloured link rows.
-  file: { bg: 'rgba(255,176,64,0.12)', fg: '#E8A25A' },
+  link: ACCENT_TINT,
+  code: NEUTRAL_TINT,
+  image: NEUTRAL_TINT,
+  text: NEUTRAL_TINT,
+  file: NEUTRAL_TINT,
 };
 
 export const iconFor = (type: ContentType) => {
@@ -131,25 +134,25 @@ export const subtypeVisual: Record<
   },
   email: {
     icon: EmailIcon,
-    tint: { bg: 'rgba(80,200,120,0.12)', fg: '#6FD39B' },
+    tint: ACCENT_TINT,
   },
   phone: {
     icon: PhoneIcon,
-    tint: { bg: 'rgba(80,200,120,0.12)', fg: '#6FD39B' },
+    tint: ACCENT_TINT,
   },
   'hex-color': {
     // Tint is overridden inline with the actual colour value so the
     // user sees the shade right away.
     icon: HashIcon,
-    tint: { bg: 'var(--bg-row-active)', fg: 'var(--fg)' },
+    tint: NEUTRAL_TINT,
   },
   uuid: {
     icon: HashIcon,
-    tint: { bg: 'rgba(180,120,255,0.08)', fg: '#B48BFF' },
+    tint: NEUTRAL_TINT,
   },
   json: {
     icon: BraceIcon,
-    tint: { bg: 'rgba(180,120,255,0.10)', fg: '#B48BFF' },
+    tint: NEUTRAL_TINT,
   },
   'file-path': {
     icon: FolderPathIcon,
@@ -157,8 +160,7 @@ export const subtypeVisual: Record<
   },
   secret: {
     icon: LockIcon,
-    // Red-ish tint telegraphs "be careful with this" without being
-    // as loud as destructive-action red.
-    tint: { bg: 'rgba(239, 68, 68, 0.12)', fg: '#E56B6B' },
+    // Semantic danger tint — telegraphs "be careful with this".
+    tint: { bg: 'var(--color-danger-bg)', fg: 'var(--color-danger-fg)' },
   },
 };

@@ -1,11 +1,12 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   isPermissionGranted,
   requestPermission,
   sendNotification,
 } from '@tauri-apps/plugin-notification';
 import { Badge } from '../../shared/ui/Badge';
-import { StatCard } from '../../shared/ui/StatCard';
+import { Card } from '../../shared/ui/Card';
+import { CardGrid, PageCanvas } from '../../shared/ui/PageCanvas';
 import { RadialGauge } from './RadialGauge';
 import { Sparkline } from './Sparkline';
 import { dashboardMetrics, type DashboardMetrics, type NetIface } from './api';
@@ -29,13 +30,14 @@ const formatUptime = (sec: number): string => {
 /// network meter alone would confuse users comparing numbers across cards.
 const formatRate = (bytesPerSec: number): string => `${formatBytes(Math.max(0, Math.round(bytesPerSec)))}/s`;
 
-const IFACE_TINT: Record<NetIface['kind'], [string, string]> = {
-  wifi: ['#8ec5ff', '#5561ff'],
-  ethernet: ['#7ef7a5', '#17b26a'],
-  vpn: ['#d08cff', '#7a4bff'],
-  loopback: ['#5ee2c4', '#2aa3ff'],
-  other: ['#5ee2c4', '#2aa3ff'],
-};
+/// Ping latency → semantic status colour. This is status, not decoration,
+/// so it keeps green / yellow / red through the shared tone tokens.
+const pingColor = (ms: number): string =>
+  ms < 30
+    ? 'var(--color-success-fg)'
+    : ms < 100
+    ? 'var(--color-warning-fg)'
+    : 'var(--color-danger-fg)';
 
 const IFACE_LABEL: Record<NetIface['kind'], string> = {
   wifi: 'Wi-Fi',
@@ -61,64 +63,117 @@ type RateHistory = {
 const IfaceCard = ({
   iface,
   hist,
+  ping,
 }: {
   iface: NetIface;
   hist: RateHistory | undefined;
+  ping: number | null;
 }) => {
-  const [c0, c1] = IFACE_TINT[iface.kind];
   const glyph =
     iface.kind === 'wifi'
       ? WIFI_GLYPH
       : iface.kind === 'ethernet'
       ? ETHERNET_GLYPH
       : DEFAULT_GLYPH;
-  const header = (
-    <span className="flex items-center gap-1.5">
-      <span className="t-primary text-body font-semibold truncate">
-        {IFACE_LABEL[iface.kind]}
-      </span>
-      {iface.is_primary && (
-        <Badge tone="neutral" className="uppercase tracking-wider">primary</Badge>
-      )}
-      <span className="text-[10px] t-tertiary">{iface.name}</span>
-    </span>
-  );
   return (
-    <StatCard
-      gradient={[c0, c1]}
-      icon={
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-          <path d={glyph} />
-        </svg>
-      }
-      eyebrow={header}
-      value={
-        <span className="flex items-center gap-3">
-          <span className="min-w-0">
-            <span className="block t-tertiary text-[10px]">↓ DOWN</span>
-            <span className="t-primary text-body font-semibold">
-              {hist ? formatRate(hist.rxRate) : '…'}
-            </span>
-          </span>
-          <span className="min-w-0">
-            <span className="block t-tertiary text-[10px]">↑ UP</span>
-            <span className="t-primary text-body font-semibold">
-              {hist ? formatRate(hist.txRate) : '…'}
-            </span>
-          </span>
+    <Card
+      rounded="card"
+      padding="lg"
+      className="flex-1 min-h-[220px] flex flex-col"
+      headerIcon={<Glyph d={glyph} />}
+      heading={
+        <span className="flex items-center gap-2">
+          {IFACE_LABEL[iface.kind]}
+          {iface.is_primary && <Badge tone="accent" className="uppercase">primary</Badge>}
         </span>
       }
-      footer={
-        hist && hist.rx.length >= 2 ? (
-          <div className="flex items-center gap-1">
-            <Sparkline values={hist.rx} color={c1} width={90} height={20} />
-            <Sparkline values={hist.tx} color={c0} width={90} height={20} />
-          </div>
-        ) : null
+      subheading={iface.name}
+      headerAction={
+        iface.is_primary ? (
+          <span className="t-tertiary text-meta tabular-nums">
+            Ping 1.1.1.1 ·{' '}
+            {ping !== null ? (
+              <span style={{ color: pingColor(ping) }}>{ping.toFixed(1)} ms</span>
+            ) : (
+              'offline'
+            )}
+          </span>
+        ) : undefined
       }
-    />
+    >
+      <div className="flex gap-8 tabular-nums">
+        <div>
+          <div className="t-tertiary text-meta">↓ Download</div>
+          <div className="t-primary text-heading font-light">
+            {hist ? formatRate(hist.rxRate) : '…'}
+          </div>
+        </div>
+        <div>
+          <div className="t-tertiary text-meta">↑ Upload</div>
+          <div className="t-primary text-heading font-light">
+            {hist ? formatRate(hist.txRate) : '…'}
+          </div>
+        </div>
+      </div>
+      {/* Download = accent area line; upload = muted dashed line. Both
+          series share one box so they read as one chart. */}
+      <div className="relative flex-1 min-h-[60px] mt-4">
+        {hist && hist.rx.length >= 2 && (
+          <>
+            <div className="absolute inset-0">
+              <Sparkline fluid values={hist.rx} label="Download rate over time" />
+            </div>
+            <div className="absolute inset-0">
+              <Sparkline fluid values={hist.tx} color="var(--fg-faint)" dashed />
+            </div>
+          </>
+        )}
+      </div>
+    </Card>
   );
 };
+
+const Glyph = ({ d, size = 18 }: { d: string; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+);
+
+/// Hero card of the top row: title + accent glyph circle, one big light
+/// numeral with a caption, and a radial gauge on the right.
+const HeroGauge = ({
+  title,
+  glyph,
+  ratio,
+  value,
+  caption,
+  gaugeLabel,
+}: {
+  title: string;
+  glyph: string;
+  ratio?: number;
+  value: ReactNode;
+  caption: ReactNode;
+  gaugeLabel?: string;
+}) => (
+  <Card rounded="card" padding="lg" heading={title} headerIcon={<Glyph d={glyph} />}>
+    <div className="flex items-end justify-between gap-3">
+      <div className="min-w-0">
+        <div className="t-primary text-display tabular-nums truncate">{value}</div>
+        <div className="mt-1 t-tertiary text-body tabular-nums truncate">{caption}</div>
+      </div>
+      {ratio !== undefined && (
+        <RadialGauge value={ratio} size={84} thickness={10} label={gaugeLabel ?? ''} />
+      )}
+    </div>
+  </Card>
+);
+
+const CPU_GLYPH = 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3';
+const MEM_GLYPH = 'M3 7h18v10H3zM7 7v10M11 7v10M15 7v10M3 20h18';
+const DISK_GLYPH = 'M12 3c5 0 8 1.5 8 3.5v11c0 2-3 3.5-8 3.5s-8-1.5-8-3.5v-11C4 4.5 7 3 12 3zM4 6.5c0 2 3 3.5 8 3.5s8-1.5 8-3.5';
+const BATTERY_GLYPH = 'M3 8h14v8H3zM17 10h2v4h-2zM6 11h6';
+const SYS_GLYPH = 'M3 13h4l3-8 4 14 3-6h4';
 
 export const DashboardPanel = () => {
   const [m, setM] = useState<DashboardMetrics | null>(null);
@@ -250,236 +305,182 @@ export const DashboardPanel = () => {
   }, [fireAlert]);
   usePausedInterval(poll, POLL_MS);
 
+  const pct = (used: number, total: number) => (total > 0 ? used / total : 0);
+  const diskRatio = m ? pct(m.disk_used_bytes, m.disk_total_bytes) : 0;
+
   return (
-    <div className="flex-1 min-h-0 overflow-auto p-4 space-y-4">
-      <header className="flex items-end justify-between">
-        <div>
-          <div className="t-primary text-title font-semibold">System overview</div>
-          <div className="t-tertiary text-meta">
-            Live metrics, updated every 1.5 s
-          </div>
-        </div>
-        {m && (
-          <div className="t-tertiary text-meta tabular-nums">
-            Uptime: <span className="t-secondary">{formatUptime(m.uptime_seconds)}</span>
-          </div>
-        )}
-      </header>
-
-      {error && <div className="t-danger text-body">Error: {error}</div>}
-
-      <div
-        className="grid gap-3"
-        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}
-      >
-        {/* CPU */}
-        <div
-          className="rounded-2xl p-3 relative overflow-hidden"
-          style={{
-            background: 'linear-gradient(135deg, rgba(255,138,91,0.10), rgba(255,58,111,0.18))',
-            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
-          }}
-        >
-          <div className="flex items-center gap-3">
-            <RadialGauge
-              value={m ? Math.min(1, m.cpu_percent / 100) : 0}
-              size={72}
-              thickness={7}
-              gradient={['#ff8a5b', '#ff3a6f']}
-              glow="rgba(255,58,111,0.35)"
-              label={m ? `${m.cpu_percent.toFixed(0)}%` : '…'}
-              sublabel="CPU"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="t-tertiary text-meta">Load avg 1m</div>
-              <div className="t-primary tabular-nums text-body font-semibold">
-                {m ? m.load_1m.toFixed(2) : '—'}
-              </div>
-              <div className="mt-1">
-                <Sparkline values={cpuHist.current} color="#ff5577" max={100} width={140} height={28} />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* RAM */}
-        <div
-          className="rounded-2xl p-3 relative overflow-hidden"
-          style={{
-            background: 'linear-gradient(135deg, rgba(142,197,255,0.10), rgba(85,97,255,0.18))',
-            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
-          }}
-        >
-          <div className="flex items-center gap-3">
-            <RadialGauge
-              value={
-                m && m.mem_total_bytes > 0 ? m.mem_used_bytes / m.mem_total_bytes : 0
-              }
-              size={72}
-              thickness={7}
-              gradient={['#8ec5ff', '#5561ff']}
-              glow="rgba(85,97,255,0.35)"
-              label={m ? `${(m.mem_pressure_percent).toFixed(0)}%` : '…'}
-              sublabel="RAM"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="t-tertiary text-meta">Used</div>
-              <div className="t-primary tabular-nums text-body font-semibold">
-                {m ? formatBytes(m.mem_used_bytes) : '—'}
-              </div>
-              <div className="t-tertiary text-meta tabular-nums">
-                of {m ? formatBytes(m.mem_total_bytes) : '—'}
-              </div>
-              <div className="mt-1">
-                <Sparkline values={memHist.current} color="#8b94ff" max={100} width={140} height={28} />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Disk */}
-        <div
-          className="rounded-2xl p-3 relative overflow-hidden"
-          style={{
-            background: 'linear-gradient(135deg, rgba(255,216,107,0.10), rgba(255,145,77,0.18))',
-            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
-          }}
-        >
-          <div className="flex items-center gap-3">
-            <RadialGauge
-              value={
-                m && m.disk_total_bytes > 0 ? m.disk_used_bytes / m.disk_total_bytes : 0
-              }
-              size={72}
-              thickness={7}
-              gradient={['#ffd86b', '#ff914d']}
-              glow="rgba(255,145,77,0.35)"
-              label={
-                m && m.disk_total_bytes > 0
-                  ? `${((m.disk_used_bytes / m.disk_total_bytes) * 100).toFixed(0)}%`
-                  : '…'
-              }
-              sublabel="Disk"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="t-tertiary text-meta">Used</div>
-              <div className="t-primary tabular-nums text-body font-semibold">
-                {m ? formatBytes(m.disk_used_bytes) : '—'}
-              </div>
-              <div className="t-tertiary text-meta tabular-nums">
-                of {m ? formatBytes(m.disk_total_bytes) : '—'}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Free disk — highlighted as a separate card so you can see at a
-            glance how much headroom is left (used % alone doesn't tell you
-            the absolute number). */}
-        {m && (
-          <div
-            className="rounded-2xl p-3 relative overflow-hidden"
-            style={{
-              background:
-                'linear-gradient(135deg, rgba(94,226,196,0.10), rgba(42,163,255,0.18))',
-              boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
-            }}
-          >
-            <div
-              aria-hidden
-              className="absolute -top-6 -right-6 w-24 h-24 rounded-full"
-              style={{
-                background: 'radial-gradient(closest-side, rgba(42,163,255,0.4), transparent)',
-                filter: 'blur(6px)',
-              }}
-            />
-            <div className="relative">
-              <div className="t-tertiary text-[10px] uppercase tracking-wider">
-                Free disk
-              </div>
-              <div className="t-primary text-title font-semibold mt-1 tabular-nums">
-                {formatBytes(m.disk_free_bytes)}
-              </div>
-              <div className="t-tertiary text-meta tabular-nums">
-                {m.process_count.toLocaleString()} processes · load{' '}
-                {m.load_1m.toFixed(2)} / {m.load_5m.toFixed(2)} / {m.load_15m.toFixed(2)}
-              </div>
-              <div className="t-tertiary text-meta tabular-nums mt-0.5">
-                Ping 1.1.1.1:{' '}
-                {m.ping_ms !== null ? (
-                  <span
-                    className="t-primary"
-                    style={{
-                      color:
-                        m.ping_ms < 30
-                          ? '#7ef7a5'
-                          : m.ping_ms < 100
-                          ? '#ffd86b'
-                          : '#ff8080',
-                    }}
-                  >
-                    {m.ping_ms.toFixed(1)} ms
-                  </span>
-                ) : (
-                  <span className="t-tertiary">offline</span>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Battery */}
-        {m && m.battery_percent !== null && (
-          <div
-            className="rounded-2xl p-3 relative overflow-hidden"
-            style={{
-              background: 'linear-gradient(135deg, rgba(126,247,165,0.10), rgba(23,178,106,0.18))',
-              boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
-            }}
-          >
-            <div className="flex items-center gap-3">
-              <RadialGauge
-                value={(m.battery_percent ?? 0) / 100}
-                size={72}
-                thickness={7}
-                gradient={['#7ef7a5', '#17b26a']}
-                glow="rgba(23,178,106,0.35)"
-                label={`${(m.battery_percent ?? 0).toFixed(0)}%`}
-                sublabel={m.battery_charging ? 'Charging' : 'Battery'}
-              />
-              <div className="min-w-0 flex-1">
-                <div className="t-tertiary text-meta">Status</div>
-                <div className="t-primary text-body font-semibold">
-                  {m.battery_charging ? '⚡ Power' : '🔋 Discharging'}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Live network cards — one per active Wi-Fi/Ethernet interface. We
-          hide them entirely when the first poll hasn't finished so the
-          user sees loading placeholders only for the core 4 cards. */}
-      {m && m.interfaces.length > 0 && (
-        <>
-          <div className="t-tertiary text-meta uppercase tracking-wider pt-1">
-            Network
-          </div>
-          <div
-            className="grid gap-3"
-            style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}
-          >
-            {m.interfaces.map((iface) => (
-              <IfaceCard
-                key={iface.name}
-                iface={iface}
-                hist={ifaceHist.current.get(iface.name)}
-              />
-            ))}
-          </div>
-        </>
+    <PageCanvas
+      title="System overview"
+      subtitle="Live metrics, updated every 1.5 s"
+      actions={
+        m ? (
+          <span className="h-9 px-4 rounded-full inline-flex items-center gap-2 [background:var(--bg-pane)] t-secondary text-meta tabular-nums">
+            <span aria-hidden className="w-2 h-2 rounded-full [background:var(--stash-accent)]" />
+            Uptime: <span className="t-primary">{formatUptime(m.uptime_seconds)}</span>
+          </span>
+        ) : undefined
+      }
+    >
+      {error && (
+        <Card
+          tone="danger"
+          rounded="card"
+          padding="lg"
+          heading="Metrics unavailable"
+          subheading={error}
+        />
       )}
-    </div>
+
+      <CardGrid cols={4}>
+        <HeroGauge
+          title="CPU"
+          glyph={CPU_GLYPH}
+          ratio={m ? Math.min(1, m.cpu_percent / 100) : 0}
+          value={m ? `${m.cpu_percent.toFixed(0)}%` : '—'}
+          caption={m ? `Load ${m.load_1m.toFixed(2)}` : 'Waiting for data'}
+          gaugeLabel="CPU"
+        />
+        <HeroGauge
+          title="Memory"
+          glyph={MEM_GLYPH}
+          ratio={m ? pct(m.mem_used_bytes, m.mem_total_bytes) : 0}
+          value={m ? formatBytes(m.mem_used_bytes) : '—'}
+          caption={
+            m
+              ? `of ${formatBytes(m.mem_total_bytes)} · pressure ${m.mem_pressure_percent.toFixed(0)}%`
+              : 'Waiting for data'
+          }
+          gaugeLabel="RAM"
+        />
+        <HeroGauge
+          title="Disk"
+          glyph={DISK_GLYPH}
+          ratio={diskRatio}
+          value={m ? formatBytes(m.disk_free_bytes) : '—'}
+          caption={m ? `free of ${formatBytes(m.disk_total_bytes)}` : 'Waiting for data'}
+          gaugeLabel={m && m.disk_total_bytes > 0 ? `${(diskRatio * 100).toFixed(0)}%` : 'Disk'}
+        />
+        {m && m.battery_percent !== null ? (
+          <HeroGauge
+            title="Battery"
+            glyph={BATTERY_GLYPH}
+            ratio={(m.battery_percent ?? 0) / 100}
+            value={`${(m.battery_percent ?? 0).toFixed(0)}%`}
+            caption={m.battery_charging ? 'Charging · on power' : 'Discharging'}
+            gaugeLabel={m.battery_charging ? 'AC' : 'BAT'}
+          />
+        ) : (
+          <HeroGauge
+            title="Processes"
+            glyph={SYS_GLYPH}
+            value={m ? m.process_count.toLocaleString() : '—'}
+            caption="running"
+          />
+        )}
+      </CardGrid>
+
+      <CardGrid
+        fill
+        className="min-h-[440px]"
+        style={{ gridTemplateColumns: 'minmax(0, 1.55fr) minmax(0, 1fr)' }}
+      >
+        <div className="min-h-0 flex flex-col gap-(--sp-gap)">
+          <Card
+            rounded="card"
+            padding="lg"
+            className="flex-1 min-h-[220px] flex flex-col"
+            heading="CPU load"
+            subheading="Last minute"
+            headerAction={
+              <span className="t-tertiary text-meta tabular-nums">
+                <span className="t-primary text-heading font-light">
+                  {m ? `${m.cpu_percent.toFixed(0)}` : '—'}
+                </span>{' '}
+                % now
+              </span>
+            }
+          >
+            <div className="flex-1 min-h-[80px]">
+              <Sparkline fluid values={cpuHist.current} max={100} label="CPU usage over the last minute" />
+            </div>
+          </Card>
+          {m && m.interfaces.length > 0 ? (
+            m.interfaces
+              .slice(0, 2)
+              .map((iface) => (
+                <IfaceCard
+                  key={iface.name}
+                  iface={iface}
+                  hist={ifaceHist.current.get(iface.name)}
+                  ping={m.ping_ms}
+                />
+              ))
+          ) : (
+            <Card
+              rounded="card"
+              padding="lg"
+              className="flex-1 min-h-[160px]"
+              heading="Network"
+              subheading={m ? 'No active interfaces' : 'Waiting for data'}
+              headerIcon={<Glyph d={WIFI_GLYPH} />}
+            />
+          )}
+        </div>
+
+        <div className="min-h-0 flex flex-col gap-(--sp-gap)">
+          <Card
+            rounded="card"
+            padding="lg"
+            className="flex-1 min-h-[200px] flex flex-col"
+            heading="Memory pressure"
+            subheading="Last minute"
+            headerAction={
+              <span className="t-tertiary text-meta tabular-nums">
+                <span className="t-primary text-heading font-light">
+                  {m ? m.mem_pressure_percent.toFixed(0) : '—'}
+                </span>{' '}
+                %
+              </span>
+            }
+          >
+            <div className="flex-1 min-h-[80px]">
+              <Sparkline fluid values={memHist.current} max={100} label="Memory pressure over the last minute" />
+            </div>
+          </Card>
+          <Card rounded="card" padding="lg" heading="System" headerIcon={<Glyph d={SYS_GLYPH} />}>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4 tabular-nums">
+              <div>
+                <dt className="t-tertiary text-meta">Processes</dt>
+                <dd className="t-primary text-title">
+                  {m ? `${m.process_count.toLocaleString()} processes` : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="t-tertiary text-meta">Load 1 / 5 / 15 min</dt>
+                <dd className="t-primary text-title">
+                  {m
+                    ? `${m.load_1m.toFixed(2)} / ${m.load_5m.toFixed(2)} / ${m.load_15m.toFixed(2)}`
+                    : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="t-tertiary text-meta">Free disk</dt>
+                <dd className="t-primary text-title">{m ? formatBytes(m.disk_free_bytes) : '—'}</dd>
+              </div>
+              <div>
+                <dt className="t-tertiary text-meta">Ping 1.1.1.1</dt>
+                <dd className="text-title">
+                  {m && m.ping_ms !== null ? (
+                    <span style={{ color: pingColor(m.ping_ms) }}>{m.ping_ms.toFixed(1)} ms</span>
+                  ) : (
+                    <span className="t-tertiary">{m ? 'offline' : '—'}</span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </Card>
+        </div>
+      </CardGrid>
+    </PageCanvas>
   );
 };

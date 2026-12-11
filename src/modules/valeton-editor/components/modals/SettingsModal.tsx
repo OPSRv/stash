@@ -1,10 +1,9 @@
+import { Button } from '../../../../shared/ui/Button';
 import { changeFoot, changeGlobal } from '../../lib/actions';
 import { useStore } from '../../store/store';
 import { Modal } from '../ui/Modal';
+import { RangeSlider } from '../../../../shared/ui/RangeSlider';
 import { PedalSelect } from '../../../../shared/ui/PedalSelect';
-
-const fill = (v: number, min: number, max: number) =>
-  `${((v - min) / (max - min || 1)) * 100}%`;
 
 interface RowProps {
   dataId: string;
@@ -26,19 +25,10 @@ const GlobalSlider = ({
   onChange,
 }: RowProps) => (
   <div className="py-2">
-    <input
-      type="range"
-      className="range"
-      data-id={dataId}
-      min={min}
-      max={max}
-      value={value}
-      style={{ ['--_fill' as string]: fill(value, min, max) }}
-      onChange={(e) => onChange(Number(e.target.value))}
-    />
+    <RangeSlider data-testid={dataId} label={label} min={min} max={max} value={value} onChange={onChange} />
     <div className="mt-0.5 flex items-center justify-between">
-      <span className="field-label">{label}</span>
-      <span className="field-value">
+      <span className="text-meta t-tertiary">{label}</span>
+      <span className="text-body font-medium tabular-nums t-primary">
         {value}
         {unit ? ` ${unit}` : ''}
       </span>
@@ -67,9 +57,9 @@ export const SettingsModal = ({
       title="Global Settings"
       dataId="settingsModal"
       footer={
-        <button type="button" className="btn btn-soft" onClick={onClose}>
+        <Button variant="soft" onClick={onClose}>
           Close
-        </button>
+        </Button>
       }
     >
       <p className="mb-1 text-sm text-ve-dim">Input / Output</p>
@@ -91,7 +81,7 @@ export const SettingsModal = ({
         onChange={(v) => changeGlobal('globalCab', 3, 3, v)}
       />
 
-      <hr className="my-3 border-white/10" />
+      <div className="h-4" />
       <p className="mb-1 text-sm text-ve-dim">USB Settings</p>
       <GlobalSlider
         dataId="global_rec_value"
@@ -121,7 +111,7 @@ export const SettingsModal = ({
         onChange={(v) => changeGlobal('globalMon', 2, 4, v)}
       />
 
-      <hr className="my-3 border-white/10" />
+      <div className="h-4" />
       <p className="mb-1 text-sm text-ve-dim">Footswitch Settings</p>
       <PedalSelect
         dataId="global_foot_list"

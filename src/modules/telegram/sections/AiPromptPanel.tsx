@@ -252,7 +252,7 @@ function InboxLimitsSection({ onError }: InboxLimitsSectionProps) {
         }
       />
 
-      <div className="mt-4 pt-3 border-t [border-color:var(--hairline-strong)] flex items-center justify-between gap-3">
+      <div className="mt-4 px-4 py-3 rounded-[var(--r-card-inner)] [background:var(--bg-elev)] flex items-center justify-between gap-3">
         <div>
           <div className="t-primary text-body font-medium">Clear inbox</div>
           <div className="t-tertiary text-meta">

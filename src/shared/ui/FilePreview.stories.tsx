@@ -22,7 +22,7 @@ export const Image: Story = {
         src="https://picsum.photos/seed/stash-preview/640/400"
         name="landscape.jpg"
         mime="image/jpeg"
-        caption="Скріншот із Telegram"
+        caption="Screenshot from Telegram"
         sizeBytes={184_000}
       />
     </Stage>
@@ -33,7 +33,7 @@ export const TextSnippet: Story = {
   render: () => (
     <Stage>
       <FilePreview
-        text={`# Нотатка\n\nЦе інлайновий текст без src — рендериться напряму без завантаження.`}
+        text={`# Note\n\nThis is inline text without a src — rendered directly without loading.`}
         name="note.md"
         mime="text/markdown"
       />

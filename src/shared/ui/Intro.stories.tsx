@@ -14,24 +14,24 @@ export const Welcome: Story = {
     <div className="pane rounded-xl p-6" style={{ maxWidth: 560 }}>
       <div className="t-primary text-heading font-semibold mb-2">Stash UI</div>
       <p className="t-secondary text-body mb-3">
-        Жива колекція примітивів з <code>src/shared/ui/</code>. Єдине місце, де
-        їх можна дивитись без Tauri-попапу.
+        A live collection of the primitives from <code>src/shared/ui/</code>. The only place where
+        you can view them without the Tauri popup.
       </p>
       <ul className="t-secondary text-body" style={{ paddingLeft: 18, listStyle: 'disc' }}>
         <li>
-          <b>Тема</b> — перемикач у тулбарі (<code>dark</code> / <code>light</code>). Повністю повторює
-          клас <code>html.light</code> з <code>tokens.css</code>.
+          <b>Theme</b> — toolbar switch (<code>dark</code> / <code>light</code>). Fully mirrors
+          the <code>html.light</code> class from <code>tokens.css</code>.
         </li>
         <li>
-          <b>Акцент</b> — тулбар оновлює <code>--stash-accent-rgb</code>; усі виклики{' '}
-          <code>accent(α)</code> перекрашуються одразу.
+          <b>Accent</b> — the toolbar updates <code>--stash-accent-rgb</code>; every call to{' '}
+          <code>accent(α)</code> is recoloured immediately.
         </li>
         <li>
-          <b>Сцена</b> — pane рендериться поверх реалістичного фону, бо реальний попап напівпрозорий.
+          <b>Scene</b> — the pane renders over a realistic background because the real popup is translucent.
         </li>
       </ul>
       <p className="t-tertiary text-meta mt-4">
-        Новий примітив у <code>shared/ui/</code> → поруч лягає <code>Foo.stories.tsx</code>.
+        A new primitive in <code>shared/ui/</code> → add a sibling <code>Foo.stories.tsx</code>.
       </p>
     </div>
   ),

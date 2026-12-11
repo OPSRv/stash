@@ -1,3 +1,4 @@
+import { accent } from '../../../shared/theme/accent';
 import { useCallback, useRef } from 'react';
 
 import type { Orientation } from '../types';
@@ -54,19 +55,20 @@ export const Splitter = ({ orientation, onDrag }: SplitterProps) => {
       onMouseDown={onMouseDown}
       className="terminal-splitter"
       style={{
-        flex: '0 0 4px',
+        // A gap between the pane wells, not a hairline — tinted with the
+        // accent only while hovered so the drag affordance is discoverable.
+        flex: '0 0 8px',
+        borderRadius: 999,
         alignSelf: 'stretch',
         cursor: orientation === 'row' ? 'col-resize' : 'row-resize',
-        background: 'var(--color-border-hair, rgba(255,255,255,0.06))',
+        background: 'transparent',
         transition: 'background 140ms',
       }}
       onMouseEnter={(e) => {
-        (e.currentTarget as HTMLDivElement).style.background =
-          'rgba(var(--stash-accent-rgb), 0.45)';
+        (e.currentTarget as HTMLDivElement).style.background = accent(0.45);
       }}
       onMouseLeave={(e) => {
-        (e.currentTarget as HTMLDivElement).style.background =
-          'var(--color-border-hair, rgba(255,255,255,0.06))';
+        (e.currentTarget as HTMLDivElement).style.background = 'transparent';
       }}
     />
   );

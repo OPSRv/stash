@@ -3,6 +3,7 @@ import { generatePreset } from '../../api';
 import { importPreset, savePatchToDevice } from '../../lib/actions';
 import { extractJsonObject, parsePreset, serializePreset } from '../../lib/presetIO';
 import { getState, useStore } from '../../store/store';
+import { Button } from '../../../../shared/ui/Button';
 import { Modal } from '../ui/Modal';
 
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string };
@@ -135,36 +136,37 @@ export const PresetAiModal = ({
       dataId="presetAiModal"
       footer={
         <>
-          <button type="button" className="btn btn-soft" onClick={onClose}>
+          <Button variant="soft" size="lg" onClick={onClose}>
             Close
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             data-id="preset_ai_apply"
-            className="btn btn-soft"
+            variant="soft"
+            size="lg"
             disabled={busy || !json.trim()}
             onClick={() => apply(false)}
             title={locked ? 'Connect a GP-5 first' : undefined}
           >
             {busy ? 'Applying…' : 'Apply'}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             data-id="preset_ai_apply_save"
-            className="btn btn-primary"
+            variant="solid"
+            tone="accent"
+            size="lg"
             disabled={busy || !json.trim()}
             onClick={() => apply(true)}
             title={locked ? 'Connect a GP-5 first' : undefined}
           >
             {busy ? 'Applying…' : 'Apply & Save'}
-          </button>
+          </Button>
         </>
       }
     >
       <p className="mb-1 text-sm text-ve-dim">Describe the tone</p>
       <textarea
         data-id="preset_ai_request"
-        className="h-16 w-full resize-y rounded-md border border-white/10 bg-[var(--ve-glass-sunken)] p-2 text-sm text-ve-text placeholder:text-ve-dim/60 focus:border-ve-accent focus:outline-none disabled:opacity-50"
+        className="h-16 w-full resize-y rounded-xl border border-[var(--hairline-strong)] bg-[var(--bg-elev)] p-2 text-sm text-ve-text placeholder:text-ve-dim/60 focus:border-ve-accent focus:outline-none disabled:opacity-50"
         placeholder="e.g. tight modern djent rhythm, drop-C — or: Carlos Santana lead tone"
         spellCheck={false}
         value={request}
@@ -175,25 +177,26 @@ export const PresetAiModal = ({
         }}
       />
       <div className="mt-2">
-        <button
-          type="button"
+        <Button
           data-id="preset_ai_generate"
-          className="btn btn-primary"
+          variant="solid"
+          tone="accent"
+          size="lg"
           disabled={generating || !request.trim()}
           onClick={generate}
         >
           {generating ? 'Generating…' : 'Generate'}
-        </button>
+        </Button>
       </div>
 
-      <hr className="my-3 border-white/10" />
+      <hr className="my-3 border-[var(--hairline)]" />
 
       <div className="mb-1 flex items-center justify-between gap-2">
         <p className="text-sm text-ve-dim">Preset JSON</p>
-        <button
-          type="button"
+        <Button
           data-id="preset_ai_use_current"
-          className="btn btn-ghost px-2 py-1 text-xs"
+          variant="ghost"
+          size="sm"
           disabled={locked || generating || busy}
           onClick={loadCurrent}
           title={
@@ -203,11 +206,11 @@ export const PresetAiModal = ({
           }
         >
           Use current
-        </button>
+        </Button>
       </div>
       <textarea
         data-id="preset_ai_json"
-        className="h-40 w-full resize-y rounded-md border border-white/10 bg-[var(--ve-glass-sunken)] p-2 font-mono text-xs text-ve-text placeholder:text-ve-dim/60 focus:border-ve-accent focus:outline-none"
+        className="h-40 w-full resize-y rounded-xl border border-[var(--hairline-strong)] bg-[var(--bg-elev)] p-2 font-mono text-xs text-ve-text placeholder:text-ve-dim/60 focus:border-ve-accent focus:outline-none"
         placeholder="The generated preset JSON appears here — editable before you apply."
         spellCheck={false}
         value={json}

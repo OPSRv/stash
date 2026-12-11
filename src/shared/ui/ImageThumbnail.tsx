@@ -47,7 +47,7 @@ export const ImageThumbnail = ({
         <div
           role="img"
           aria-label={`${label} (failed to load)`}
-          className={`w-[220px] h-[160px] flex flex-col items-center justify-center gap-2 rounded-lg border [border-color:var(--hairline)] [background:var(--bg-hover)] text-white/40 ${className ?? ''}`}
+          className={`w-[220px] h-[160px] flex flex-col items-center justify-center gap-2 rounded-lg border [border-color:var(--hairline)] [background:var(--bg-hover)] t-tertiary ${className ?? ''}`}
         >
           <BrokenImageIcon size={32} />
           <span className="text-[12px] leading-none">image unavailable</span>
@@ -69,7 +69,7 @@ export const ImageThumbnail = ({
         </button>
       )}
       {caption && (
-        <p className="text-[13px] leading-[18px] text-white/80 whitespace-pre-wrap">
+        <p className="text-[13px] leading-[18px] t-primary whitespace-pre-wrap">
           {caption}
         </p>
       )}

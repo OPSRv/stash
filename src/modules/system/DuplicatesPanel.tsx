@@ -10,6 +10,7 @@ import { useToast } from '../../shared/ui/Toast';
 import { cancelScan, findDuplicates, trashPath, type DuplicateGroup } from './api';
 import { pickFolder } from './pickFolder';
 import { formatBytes } from './format';
+import { PanelError } from './PanelError';
 
 type Threshold = '1' | '10' | '100';
 const TH: Record<Threshold, number> = {
@@ -110,7 +111,6 @@ export const DuplicatesPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#d08cff', '#5561ff']}
         icon={
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <rect x="4" y="4" width="12" height="12" rx="2" />
@@ -176,7 +176,7 @@ export const DuplicatesPanel = () => {
       )}
 
       <div className="flex-1 min-h-0 overflow-auto">
-        {error && <div className="p-4 t-danger text-body">Error: {error}</div>}
+        {error && <PanelError error={error} />}
         {!error && scanning && (
           <div className="flex flex-col items-center justify-center h-full gap-2">
             <Spinner />
@@ -196,18 +196,13 @@ export const DuplicatesPanel = () => {
             {groups.map((g) => (
               <div
                 key={g.hash}
-                className="rounded-xl overflow-hidden"
-                style={{
-                  background:
-                    'linear-gradient(135deg, rgba(208,140,255,0.08), rgba(85,97,255,0.10))',
-                  boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)',
-                }}
+                className="rounded-[var(--r-card)] overflow-hidden [background:var(--bg-pane)]"
               >
                 <div className="px-3 py-1.5 flex items-center justify-between border-b hair">
                   <div className="t-secondary text-meta">
                     {g.paths.length} copies · {formatBytes(g.size_bytes)} each
                   </div>
-                  <div className="t-tertiary text-[10px] font-mono">
+                  <div className="t-tertiary text-meta font-mono">
                     {g.hash.slice(0, 10)}…
                   </div>
                 </div>

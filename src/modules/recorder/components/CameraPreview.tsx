@@ -32,7 +32,7 @@ export const CameraPreview = ({ stream, recording, countInBeat, clock, onClose }
 
   return (
     <div
-      className="recorder-cam group relative overflow-hidden rounded-[10px] bg-black"
+      className="recorder-cam group relative overflow-hidden bg-black"
       data-recording={recording || undefined}
     >
       <video
@@ -49,12 +49,12 @@ export const CameraPreview = ({ stream, recording, countInBeat, clock, onClose }
         </div>
       )}
       {recording ? (
-        <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-0.5 text-meta tabular-nums text-white">
+        <div className="absolute left-2 top-2 flex items-center gap-1.5 recorder-scrim rounded-full px-2 py-0.5 text-meta tabular-nums">
           <span className="recorder-rec-dot" aria-hidden />
           {clock}
         </div>
       ) : countInBeat !== undefined ? null : (
-        <div className="absolute right-1 top-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        <div className="absolute right-2 top-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none">
           <IconButton onClick={onClose} title="Turn camera off" tooltipSide="left">
             <CloseIcon size={12} />
           </IconButton>

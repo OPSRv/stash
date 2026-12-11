@@ -4,7 +4,7 @@ import { IconButton } from '../shared/ui/IconButton';
 import { Toggle } from '../shared/ui/Toggle';
 import { modules as ALL_MODULES } from '../modules/registry';
 import { PROTECTED_MODULE_ID, resolveVisibleModules } from '../modules/visibility';
-import { TAB_ICONS, TAB_ICON_COLORS } from '../shell/tabIcons';
+import { TAB_ICONS } from '../shell/tabIcons';
 import { SettingRow } from './SettingRow';
 import { SettingsSection, SettingsTab } from './SettingsLayout';
 import { DEFAULT_SETTINGS, type Settings } from './store';
@@ -76,7 +76,7 @@ export const ModulesTab = ({ settings, onChange }: ModulesTabProps) => {
 
   return (
     <SettingsTab>
-      <SettingsSection label="VISIBLE TABS" divided={false}>
+      <SettingsSection label="Visible tabs" divided={false}>
         <p className="t-tertiary text-meta mb-2">
           Toggle a module off to hide its tab from the popup. Use the arrows
           to reorder. Settings is always pinned last.
@@ -99,7 +99,6 @@ export const ModulesTab = ({ settings, onChange }: ModulesTabProps) => {
               >
                 <span
                   className="inline-flex w-4 h-4 items-center justify-center shrink-0"
-                  style={{ color: TAB_ICON_COLORS[m.id] ?? 'currentColor' }}
                   aria-hidden
                 >
                   {TAB_ICONS[m.id]}
@@ -142,7 +141,7 @@ export const ModulesTab = ({ settings, onChange }: ModulesTabProps) => {
       </SettingsSection>
 
       {hidden.length > 0 && (
-        <SettingsSection label="HIDDEN" divided={false}>
+        <SettingsSection label="Hidden" divided={false}>
           <div
             className="rounded-lg hair border divide-y divide-white/5 [.light_&]:divide-black/5"
             role="list"
@@ -156,7 +155,6 @@ export const ModulesTab = ({ settings, onChange }: ModulesTabProps) => {
               >
                 <span
                   className="inline-flex w-4 h-4 items-center justify-center shrink-0 opacity-60"
-                  style={{ color: TAB_ICON_COLORS[m.id] ?? 'currentColor' }}
                   aria-hidden
                 >
                   {TAB_ICONS[m.id]}
@@ -173,7 +171,7 @@ export const ModulesTab = ({ settings, onChange }: ModulesTabProps) => {
         </SettingsSection>
       )}
 
-      <SettingsSection label="DEFAULTS">
+      <SettingsSection label="Defaults">
         <SettingRow
           title="Reset"
           description="Show every module and restore the original order."

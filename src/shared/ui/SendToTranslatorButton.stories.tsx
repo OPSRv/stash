@@ -22,5 +22,5 @@ export const Disabled: Story = {
 };
 
 export const BiggerIcon: Story = {
-  args: { size: 16, text: 'Текст для перекладу' },
+  args: { size: 16, text: 'Text to translate' },
 };

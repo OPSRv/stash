@@ -198,7 +198,7 @@ const CodeBlock = ({
         type="button"
         onClick={onCopy}
         aria-label="Copy code"
-        className="absolute top-2 right-2 text-meta px-2 py-0.5 rounded-md opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+        className="absolute top-2 right-2 text-meta px-2.5 py-0.5 rounded-full opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
         style={{ background: accent(0.14) }}
       >
         {copied ? 'Copied' : 'Copy'}

@@ -1,5 +1,4 @@
 import { CloseIcon, PauseIcon, PlayIcon } from '../../shared/ui/icons';
-import { Card } from '../../shared/ui/Card';
 import { IconButton } from '../../shared/ui/IconButton';
 import { PlatformBadge } from './PlatformBadge';
 import { formatBytes, type DownloadJob } from './api';
@@ -27,12 +26,8 @@ export const ActiveDownloadRow = ({
   const isPaused = job.status === 'paused';
 
   return (
-    <Card
-      padding="md"
-      rounded="xl"
-      className="mx-3 my-1 flex items-center gap-3"
-    >
-      <div className="w-13 h-8 rounded-md shrink-0 overflow-hidden bg-black/40">
+    <div className="group flex items-center gap-4 p-3 rounded-[var(--r-card-inner)] [background:var(--bg-elev)]">
+      <div className="w-20 h-[45px] rounded-[10px] shrink-0 overflow-hidden [background:var(--bg-hover)]">
         {job.thumbnail_url && (
           <img
             src={job.thumbnail_url}
@@ -48,10 +43,10 @@ export const ActiveDownloadRow = ({
             {job.title ?? job.url}
           </span>
         </div>
-        <div className="h-1 rounded-full overflow-hidden [background:var(--bg-row-active)]">
+        <div className="h-1.5 rounded-full overflow-hidden [background:var(--bg-track)]">
           <div
             className={`h-full rounded-full ${
-              job.status === 'active' ? 'prog-fill' : 'bg-white/[0.35]'
+              job.status === 'active' ? 'prog-fill' : '[background:var(--fg-faint)]'
             }`}
             style={{ width: `${progressPct}%` }}
           />
@@ -81,6 +76,6 @@ export const ActiveDownloadRow = ({
           <CloseIcon size={13} />
         </IconButton>
       </div>
-    </Card>
+    </div>
   );
 };

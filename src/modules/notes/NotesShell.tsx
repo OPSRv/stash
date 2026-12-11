@@ -5,7 +5,8 @@ import { listen } from '@tauri-apps/api/event';
 import { Button } from '../../shared/ui/Button';
 import { SearchInput } from '../../shared/ui/SearchInput';
 import { IconButton } from '../../shared/ui/IconButton';
-import { Separator } from '../../shared/ui/Separator';
+import { CardHeader } from '../../shared/ui/Card';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
 import { Tooltip } from '../../shared/ui/Tooltip';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import {
@@ -88,9 +89,21 @@ const RailButton = ({
   title: string;
   children: ReactNode;
 }) => (
-  <IconButton onClick={onClick} title={title} tooltipSide="right">
+  <IconButton size="lg" onClick={onClick} title={title} tooltipSide="right">
     {children}
   </IconButton>
+);
+
+/** Rounded pill holding a cluster of related icon actions in the editor
+ *  card header (bento toolbar group — replaces hairline separators). */
+const ToolbarPill = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div
+    role="group"
+    aria-label={label}
+    className="flex items-center gap-0.5 rounded-full p-0.5 [background:var(--bg-elev)]"
+  >
+    {children}
+  </div>
 );
 
 const iso = (ts: number) => {
@@ -258,7 +271,7 @@ const NoteRow = ({
               }}
               aria-label={n.pinned ? 'Unpin note' : 'Pin note'}
               aria-pressed={n.pinned}
-              className={`ring-focus rounded p-0.5 t-tertiary hover:t-primary cursor-pointer ${
+              className={`ring-focus rounded-full p-0.5 t-tertiary hover:t-primary cursor-pointer ${
                 n.pinned ? 'accent-fg inline-flex items-center' : 'hidden group-hover:inline-flex group-focus-within:inline-flex items-center'
               }`}
             >
@@ -1290,39 +1303,69 @@ export const NotesShell = () => {
     />
   );
 
+  const sendToTelegram = async () => {
+    try {
+      const trimmed = body.trim();
+      if (!trimmed) {
+        toast({
+          title: 'Nothing to send',
+          description: 'Write something first.',
+          variant: 'default',
+        });
+        return;
+      }
+      const composed = title.trim() ? `*${title.trim()}*\n\n${trimmed}` : trimmed;
+      const sent = await invoke<boolean>('telegram_send_text', {
+        text: composed,
+      });
+      if (sent) {
+        toast({
+          title: 'Sent to Telegram',
+          variant: 'success',
+          durationMs: 1500,
+        });
+      } else {
+        toast({
+          title: 'Pair Telegram first',
+          description: 'Settings → Telegram → Connection',
+          variant: 'default',
+        });
+      }
+    } catch (e) {
+      toast({
+        title: 'Send failed',
+        description: e instanceof Error ? e.message : String(e),
+        variant: 'error',
+      });
+    }
+  };
+
+  const activeFolderName = (() => {
+    if (!active) return null;
+    return active.folder_id == null
+      ? 'No folder'
+      : (folders.find((f) => f.id === active.folder_id)?.name ?? null);
+  })();
+
   return (
-    <div className="h-full flex relative">
+    <PageCanvas scroll={false}>
+      <div className="flex-1 min-h-0 flex gap-(--sp-gap) relative">
       {isDragOver && (
         <div
-          className="absolute inset-0 z-40 pointer-events-none flex flex-col items-center justify-center gap-2.5"
+          className="absolute inset-0 z-40 pointer-events-none flex flex-col items-center justify-center gap-3 rounded-[var(--r-card)]"
           role="presentation"
           data-testid="notes-audio-drop-overlay"
           style={{
-            // Refresh-2026-04: full-pane accent-fog fill, 1.5 px dashed
-            // accent border. Centre stack: 64 px accent ring with halo +
-            // 16 px H3 + 12 px description. Replaces the prior glass-card
-            // floating in the middle.
+            // Bento drop target: flat accent-fog wash over both cards with a
+            // dashed accent outline; solid accent glyph circle, no halo.
             background: 'var(--accent-fog)',
-            backdropFilter: 'blur(2px)',
-            WebkitBackdropFilter: 'blur(2px)',
             border: `1.5px dashed rgb(var(--stash-accent-rgb))`,
           }}
         >
-          <div
-            className="flex items-center justify-center"
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: '50%',
-              background: 'rgb(var(--stash-accent-rgb))',
-              color: 'var(--accent-fg)',
-              boxShadow:
-                '0 0 0 8px var(--accent-soft), 0 0 0 16px var(--accent-fog)',
-            }}
-          >
+          <div className="w-16 h-16 rounded-full flex items-center justify-center [background:var(--stash-accent)] [color:var(--accent-fg)]">
             <MicIcon size={22} />
           </div>
-          <div className="t-primary" style={{ font: 'var(--t-h2)' }}>
+          <div className="t-primary text-title font-semibold">
             {(() => {
               const total = audioCount + imageCount;
               const parts: string[] = [];
@@ -1334,7 +1377,7 @@ export const NotesShell = () => {
               return `Drop ${parts.join(' + ')} to import`;
             })()}
           </div>
-          <div className="t-secondary text-meta">
+          <div className="t-secondary text-body">
             {audioCount > 0
               ? 'Audio is auto-transcribed after the drop'
               : 'Files embed into the active note'}
@@ -1342,165 +1385,162 @@ export const NotesShell = () => {
         </div>
       )}
       <aside
-        className="relative shrink-0 overflow-hidden transition-[width] duration-200 ease-out"
-        style={{
-          width: sidebarCollapsed ? 'var(--rail-w)' : 'var(--sidebar-w)',
-          background: 'var(--bg-sidebar)',
-          borderRight: '0.5px solid var(--hairline)',
-        }}
+        aria-label="Notes list"
+        className="relative shrink-0 h-full min-h-0 overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)] transition-[width] duration-200 ease-out motion-reduce:transition-none"
+        style={{ width: sidebarCollapsed ? 68 : 312 }}
       >
         <div
-          className={`absolute inset-y-0 left-0 flex flex-col items-center py-2 gap-1 transition-opacity duration-150 ${
+          className={`absolute inset-y-0 left-0 flex flex-col items-center py-3 gap-1.5 transition-opacity duration-150 ${
             sidebarCollapsed ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
-          style={{ width: 'var(--rail-w)' }}
+          style={{ width: 68 }}
           aria-hidden={!sidebarCollapsed}
         >
           <RailButton onClick={() => setSidebarCollapsed(false)} title="Expand notes list">
-            <PanelLeftIcon size={14} />
+            <PanelLeftIcon size={15} />
           </RailButton>
           <RailButton onClick={newNote} title="New note (⌘N)">
-            <PencilIcon size={13} />
+            <PencilIcon size={14} />
           </RailButton>
           <RailButton onClick={openRecorderForNew} title="New voice note">
-            <MicIcon size={13} />
+            <MicIcon size={14} />
           </RailButton>
           <RailButton onClick={expandSidebarAndFocusSearch} title="Search notes">
-            <SearchIcon size={13} />
+            <SearchIcon size={14} />
           </RailButton>
           <div className="flex-1" />
           <RailButton onClick={onImport} title="Import .md">
-            <UploadIcon size={13} />
+            <UploadIcon size={14} />
           </RailButton>
         </div>
         <div
-          className={`absolute inset-y-0 left-0 flex flex-col overflow-x-hidden transition-opacity duration-150 ${
+          className={`absolute inset-y-0 left-0 flex flex-col overflow-x-hidden p-3 transition-opacity duration-150 ${
             sidebarCollapsed ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
-          style={{ width: 'var(--sidebar-w)' }}
+          style={{ width: 312 }}
           aria-hidden={sidebarCollapsed}
         >
-        <div className="px-2 pt-2 pb-1 flex items-center gap-1.5">
-          <div className="flex-1 min-w-0">
+          <div className="shrink-0 px-2 pt-1 pb-3">
+            <CardHeader
+              title="Notes"
+              subtitle={`${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`}
+              action={
+                <>
+                  <IconButton size="lg" onClick={openRecorderForNew} title="New voice note">
+                    <MicIcon size={15} />
+                  </IconButton>
+                  <IconButton
+                    size="lg"
+                    onClick={() => setSidebarCollapsed(true)}
+                    title="Collapse notes list"
+                  >
+                    <PanelLeftIcon size={15} />
+                  </IconButton>
+                </>
+              }
+            />
+          </div>
+          <div className="shrink-0 flex flex-col gap-2 px-1 pb-3">
             <SearchInput
               value={query}
               onChange={setQuery}
               placeholder="Search notes"
               inputRef={searchRef}
-              compact
               variant="surface"
             />
+            <Button
+              variant="solid"
+              tone="accent"
+              size="lg"
+              onClick={newNote}
+              title="New note (⌘N)"
+              aria-label="New note"
+              fullWidth
+              leadingIcon={<PencilIcon size={13} />}
+            >
+              New note
+            </Button>
           </div>
-          <IconButton
-            onClick={() => setSidebarCollapsed(true)}
-            title="Collapse notes list"
-          >
-            <PanelLeftIcon size={13} />
-          </IconButton>
-        </div>
-        <div className="px-2 pt-0.5 pb-2 grid gap-1.5" style={{ gridTemplateColumns: '1fr 28px' }}>
-          <Button
-            variant="solid"
-            tone="accent"
-            size="md"
-            onClick={newNote}
-            title="New note (⌘N)"
-            aria-label="New note"
-            fullWidth
-            leadingIcon={<PencilIcon size={12} />}
-          >
-            New note
-          </Button>
-          <Button
-            variant="ghost"
-            tone="neutral"
-            size="md"
-            shape="square"
-            onClick={openRecorderForNew}
-            title="New voice note"
-            aria-label="New voice note"
-            className="!h-7 !w-7 [background:var(--bg-elev)] [border:0.5px_solid_var(--hairline-strong)]"
-          >
-            <MicIcon size={13} />
-          </Button>
-        </div>
-        <div
-          className="shrink-0 overflow-y-auto overflow-x-hidden nice-scroll"
-          style={{
-            maxHeight: '30%',
-            borderBottom: '0.5px solid var(--hairline)',
-          }}
-        >
-          <FoldersSidebar
-            selected={folderFilter}
-            onSelect={setFolderFilter}
-            counts={folderCounts}
-          />
-        </div>
-        <div className="flex-1 overflow-y-auto overflow-x-hidden nice-scroll pt-1">
-          {pinnedNotes.length > 0 && (
-            <div className="px-3 py-1">
-              <SectionLabel>Pinned</SectionLabel>
-            </div>
-          )}
-          {pinnedNotes.map((n) => renderNoteRow(n))}
-          {pinnedNotes.length > 0 && recentNotes.length > 0 && (
-            <div className="px-3 py-1">
-              <SectionLabel>Recent</SectionLabel>
-            </div>
-          )}
-          {recentNotes.map((n) => renderNoteRow(n))}
-          {notes.length === 0 && (
-            <EmptyState
-              variant="compact"
-              title={query ? 'No matches' : 'No notes yet'}
-              description={query ? 'Try a different search.' : 'Create your first note above.'}
+          <div className="shrink-0 overflow-y-auto overflow-x-hidden pb-2" style={{ maxHeight: '30%' }}>
+            <FoldersSidebar
+              selected={folderFilter}
+              onSelect={setFolderFilter}
+              counts={folderCounts}
             />
-          )}
-        </div>
-        <div
-          className="flex items-center gap-1.5 px-2 py-1.5"
-          style={{ borderTop: '0.5px solid var(--hairline)' }}
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            fullWidth
-            onClick={onImport}
-            title="Open a markdown or text file as a new note"
-            leadingIcon={<UploadIcon size={11} />}
-            className="!h-6 !text-meta t-tertiary hover:t-primary"
-          >
-            Import .md
-          </Button>
-        </div>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pt-1">
+            {pinnedNotes.length > 0 && (
+              <div className="px-3 py-1">
+                <SectionLabel>Pinned</SectionLabel>
+              </div>
+            )}
+            {pinnedNotes.map((n) => renderNoteRow(n))}
+            {pinnedNotes.length > 0 && recentNotes.length > 0 && (
+              <div className="px-3 pt-3 pb-1">
+                <SectionLabel>Recent</SectionLabel>
+              </div>
+            )}
+            {recentNotes.map((n) => renderNoteRow(n))}
+            {notes.length === 0 && (
+              <EmptyState
+                variant="compact"
+                glyph
+                icon={query ? <SearchIcon size={22} /> : <PencilIcon size={22} />}
+                title={query ? 'No matches' : 'No notes yet'}
+                description={query ? 'Try a different search.' : 'Create your first note above.'}
+              />
+            )}
+          </div>
+          <div className="shrink-0 pt-2 px-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              fullWidth
+              onClick={onImport}
+              title="Open a markdown or text file as a new note"
+              leadingIcon={<UploadIcon size={12} />}
+            >
+              Import .md
+            </Button>
+          </div>
         </div>
       </aside>
 
-      <main className="flex-1 flex flex-col min-w-0">
+      <main
+        aria-label="Note editor"
+        className="flex-1 min-w-0 h-full min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden"
+      >
         {isEditing ? (
           <>
-            <div
-              className="flex flex-col gap-1"
-              style={{
-                padding: '12px 14px 6px',
-                borderBottom: '0.5px solid var(--hairline)',
-              }}
-            >
-              <div className="flex items-center gap-2">
+            <div className="shrink-0 flex items-start gap-4 px-(--sp-card) pt-(--sp-card) pb-4">
+              <div className="min-w-0 flex-1">
                 <input
                   value={title}
                   onChange={(e) => onTitleChange(e.currentTarget.value)}
                   placeholder="Untitled"
-                  className="flex-1 bg-transparent outline-none t-primary min-w-0"
-                  style={{
-                    // `--t-display` composes weight 600 / 18 px / 1.25 /
-                    // SF Pro Display in one declaration. Letter-spacing
-                    // tightens further per the spec's note-title treatment.
-                    font: 'var(--t-display)',
-                    letterSpacing: '-0.01em',
-                  }}
+                  aria-label="Note title"
+                  className="w-full bg-transparent outline-none t-primary text-heading font-semibold placeholder:t-ghost"
                 />
+                <div className="mt-1 flex items-center flex-wrap gap-2 t-tertiary text-meta">
+                  {active && <span className="tabular-nums">Updated {iso(active.updated_at)} ago</span>}
+                  {body.trim() && (
+                    <>
+                      {active && <span className="t-ghost" aria-hidden>·</span>}
+                      <span className="tabular-nums">{countWords(body)} words</span>
+                    </>
+                  )}
+                  {activeFolderName && (
+                    <>
+                      <span className="t-ghost" aria-hidden>·</span>
+                      <span>{activeFolderName}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              {/* Header toolbar: save status, view mode, then the note
+               * actions as three pill groups —
+               * [pin · mic · attach · send · ai] [reveal · copy] [export · delete]. */}
+              <div className="shrink-0 flex items-center gap-2 pt-0.5">
                 <SaveStatusPill status={saveStatus} onCancel={cancelTranscribe} />
                 <SegmentedControl
                   size="sm"
@@ -1509,25 +1549,20 @@ export const NotesShell = () => {
                   onChange={setViewMode}
                   ariaLabel="View mode"
                 />
-                <Separator orientation="vertical" tone="strong" className="mx-[3px]" />
-                {/* Refresh-2026-04: 8 inline header actions clustered into
-                 * three groups separated by 0.5 × 16 hairline-strong rules:
-                 * [pin · mic · send · ai] | [reveal · copy] | [export · delete]. */}
-                <div className="flex items-center shrink-0" style={{ gap: 1 }}>
+                <ToolbarPill label="Note actions">
                   {active && (
                     <IconButton
+                      size="sm"
                       onClick={() => void togglePinned(active.id, !active.pinned)}
                       title={active.pinned ? 'Unpin note' : 'Pin note'}
+                      active={active.pinned}
                       stopPropagation={false}
                     >
-                      <PinIcon
-                        size={13}
-                        filled={active.pinned}
-                        className={active.pinned ? '' : undefined}
-                      />
+                      <PinIcon size={13} filled={active.pinned} />
                     </IconButton>
                   )}
                   <IconButton
+                    size="sm"
                     onClick={openRecorderForCurrent}
                     title="Record voice note into this note"
                     stopPropagation={false}
@@ -1535,6 +1570,7 @@ export const NotesShell = () => {
                     <MicIcon size={13} />
                   </IconButton>
                   <IconButton
+                    size="sm"
                     onClick={() => void onAttachFilesClick()}
                     title="Attach file (image, audio, or video)"
                     stopPropagation={false}
@@ -1542,44 +1578,8 @@ export const NotesShell = () => {
                     <PaperclipIcon size={13} />
                   </IconButton>
                   <IconButton
-                    onClick={async () => {
-                      try {
-                        const trimmed = body.trim();
-                        if (!trimmed) {
-                          toast({
-                            title: 'Nothing to send',
-                            description: 'Write something first.',
-                            variant: 'default',
-                          });
-                          return;
-                        }
-                        const composed = title.trim()
-                          ? `*${title.trim()}*\n\n${trimmed}`
-                          : trimmed;
-                        const sent = await invoke<boolean>('telegram_send_text', {
-                          text: composed,
-                        });
-                        if (sent) {
-                          toast({
-                            title: 'Sent to Telegram',
-                            variant: 'success',
-                            durationMs: 1500,
-                          });
-                        } else {
-                          toast({
-                            title: 'Pair Telegram first',
-                            description: 'Settings → Telegram → Connection',
-                            variant: 'default',
-                          });
-                        }
-                      } catch (e) {
-                        toast({
-                          title: 'Send failed',
-                          description: e instanceof Error ? e.message : String(e),
-                          variant: 'error',
-                        });
-                      }
-                    }}
+                    size="sm"
+                    onClick={() => void sendToTelegram()}
                     title="Send this note to Telegram"
                     stopPropagation={false}
                   >
@@ -1588,6 +1588,7 @@ export const NotesShell = () => {
                     </svg>
                   </IconButton>
                   <IconButton
+                    size="sm"
                     onClick={() => setAiBarOpen((v) => !v)}
                     title={aiBarOpen ? 'Hide AI bar' : 'Rewrite this note with AI'}
                     active={aiBarOpen}
@@ -1595,27 +1596,30 @@ export const NotesShell = () => {
                   >
                     <MagicWandIcon size={13} />
                   </IconButton>
-                  {activeId !== null && (
-                    <>
-                      <Separator orientation="vertical" tone="strong" className="mx-[3px]" />
-                      <IconButton
-                        onClick={() => void revealNoteFile()}
-                        title="Reveal note file in Finder"
-                        stopPropagation={false}
-                      >
-                        <ExternalIcon size={13} />
-                      </IconButton>
-                      <IconButton
-                        onClick={() => void copyNotePath()}
-                        title="Copy note file path (e.g. for Claude Code)"
-                        stopPropagation={false}
-                      >
-                        <CopyIcon size={13} />
-                      </IconButton>
-                    </>
-                  )}
-                  <Separator orientation="vertical" tone="strong" className="mx-[3px]" />
+                </ToolbarPill>
+                {activeId !== null && (
+                  <ToolbarPill label="File actions">
+                    <IconButton
+                      size="sm"
+                      onClick={() => void revealNoteFile()}
+                      title="Reveal note file in Finder"
+                      stopPropagation={false}
+                    >
+                      <ExternalIcon size={13} />
+                    </IconButton>
+                    <IconButton
+                      size="sm"
+                      onClick={() => void copyNotePath()}
+                      title="Copy note file path (e.g. for Claude Code)"
+                      stopPropagation={false}
+                    >
+                      <CopyIcon size={13} />
+                    </IconButton>
+                  </ToolbarPill>
+                )}
+                <ToolbarPill label="Export and delete">
                   <IconButton
+                    size="sm"
                     onClick={onExport}
                     title={exportDisabled ? 'Nothing to export' : 'Export as .md'}
                     stopPropagation={false}
@@ -1624,6 +1628,7 @@ export const NotesShell = () => {
                   </IconButton>
                   {activeId !== null && (
                     <IconButton
+                      size="sm"
                       onClick={removeActive}
                       title="Delete note"
                       tone="danger"
@@ -1632,55 +1637,27 @@ export const NotesShell = () => {
                       <TrashIcon size={13} />
                     </IconButton>
                   )}
-                </div>
-              </div>
-              {/* Refresh-2026-04 meta row: 11 / 1.5, dot-separated facts.
-                * Order matches the bundle: timestamp · word count · folder. */}
-              <div
-                className="flex items-center flex-wrap gap-2 t-tertiary text-meta"
-                style={{ lineHeight: 1.5 }}
-              >
-                {active && <span className="tabular-nums">Updated {iso(active.updated_at)} ago</span>}
-                {body.trim() && (
-                  <>
-                    {active && <span className="t-ghost" aria-hidden>·</span>}
-                    <span className="tabular-nums">{countWords(body)} words</span>
-                  </>
-                )}
-                {(() => {
-                  if (!active) return null;
-                  const folderName =
-                    active.folder_id == null
-                      ? 'No folder'
-                      : folders.find((f) => f.id === active.folder_id)?.name;
-                  if (!folderName) return null;
-                  return (
-                    <>
-                      <span className="t-ghost" aria-hidden>·</span>
-                      <span>{folderName}</span>
-                    </>
-                  );
-                })()}
+                </ToolbarPill>
               </div>
             </div>
             {active && (
-              <NoteAudioStrip
-                note={active}
-                onNoteUpdated={() => {
-                  void notesGet(active.id).then((fresh) => {
-                    if (fresh) setActiveNote(fresh);
-                  });
-                }}
-              />
+              <div className="shrink-0 px-(--sp-card) pb-4">
+                <NoteAudioStrip
+                  note={active}
+                  onNoteUpdated={() => {
+                    void notesGet(active.id).then((fresh) => {
+                      if (fresh) setActiveNote(fresh);
+                    });
+                  }}
+                />
+              </div>
             )}
             <div
-              className="flex-1 flex min-h-0 relative"
+              className="flex-1 flex min-h-0 gap-(--sp-gap)"
               style={{ ['--notes-zoom' as string]: String(notesZoom) }}
             >
               {showEditor && (
-                <div
-                  className={`flex flex-col min-h-0 ${showPreview ? 'w-1/2 border-r hair' : 'flex-1'}`}
-                >
+                <div className={`flex flex-col min-h-0 ${showPreview ? 'w-1/2' : 'flex-1'}`}>
                   <NoteEditor
                     value={body}
                     onChange={onBodyChange}
@@ -1707,59 +1684,67 @@ export const NotesShell = () => {
               )}
               {showPreview && (
                 <div
-                  className={`${showEditor ? 'w-1/2' : 'flex-1'} overflow-y-auto nice-scroll`}
-                  style={{ padding: '14px 18px 60px' }}
+                  className={
+                    showEditor
+                      ? 'w-1/2 min-h-0 overflow-y-auto mr-(--sp-card) mb-(--sp-card) rounded-[var(--r-card-inner)] [background:var(--bg-elev)] px-5 py-4'
+                      : 'flex-1 min-h-0 overflow-y-auto px-(--sp-card) pb-(--sp-card)'
+                  }
                 >
                   <MarkdownPreview source={body} onToggleCheckbox={onToggleCheckbox} />
                 </div>
               )}
             </div>
             {aiBarOpen && (
-              <NoteAiBar
-                noteTitle={title}
-                body={body}
-                onBodyChange={onBodyChange}
-                onClose={() => setAiBarOpen(false)}
-                onUndo={handleUndo}
-                onRedo={handleRedo}
-                canUndo={canUndo}
-                canRedo={canRedo}
-                beginTransaction={beginBodyTransaction}
-                endTransaction={endBodyTransaction}
-              />
+              <div className="shrink-0 px-(--sp-card) pb-(--sp-card)">
+                <NoteAiBar
+                  noteTitle={title}
+                  body={body}
+                  onBodyChange={onBodyChange}
+                  onClose={() => setAiBarOpen(false)}
+                  onUndo={handleUndo}
+                  onRedo={handleRedo}
+                  canUndo={canUndo}
+                  canRedo={canRedo}
+                  beginTransaction={beginBodyTransaction}
+                  endTransaction={endBodyTransaction}
+                />
+              </div>
             )}
           </>
         ) : (
-          <EmptyState
-            glyph
-            icon={<PencilIcon size={24} />}
-            title="No note selected"
-            description="Pick something from the sidebar, or start fresh. Stash autosaves as you type."
-            kbdHint={{ label: 'New note', kbd: '⌘⇧J' }}
-            action={
-              <div className="flex items-center gap-2">
-                <Button
-                  size="md"
-                  variant="solid"
-                  tone="accent"
-                  onClick={newNote}
-                  leadingIcon={<PencilIcon size={12} />}
-                >
-                  New note
-                </Button>
-                <Button
-                  size="md"
-                  variant="ghost"
-                  onClick={onImport}
-                  leadingIcon={<UploadIcon size={12} />}
-                >
-                  Import .md
-                </Button>
-              </div>
-            }
-          />
+          <div className="flex-1 min-h-0 flex items-center justify-center">
+            <EmptyState
+              glyph
+              icon={<PencilIcon size={24} />}
+              title="No note selected"
+              description="Pick something from the list, or start fresh. Stash autosaves as you type."
+              kbdHint={{ label: 'New note', kbd: '⌘⇧J' }}
+              action={
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="md"
+                    variant="solid"
+                    tone="accent"
+                    onClick={newNote}
+                    leadingIcon={<PencilIcon size={12} />}
+                  >
+                    New note
+                  </Button>
+                  <Button
+                    size="md"
+                    variant="soft"
+                    onClick={onImport}
+                    leadingIcon={<UploadIcon size={12} />}
+                  >
+                    Import .md
+                  </Button>
+                </div>
+              }
+            />
+          </div>
         )}
       </main>
+      </div>
       <AudioRecorder
         open={recorderOpen}
         onCancel={() => setRecorderOpen(false)}
@@ -1844,6 +1829,6 @@ export const NotesShell = () => {
           />
         );
       })()}
-    </div>
+    </PageCanvas>
   );
 };

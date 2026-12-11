@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react';
 import { accentSolid } from '../../../shared/theme/accent';
+import { Card } from '../../../shared/ui/Card';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { NumberInput } from '../../../shared/ui/NumberInput';
 import { Select, type SelectOption } from '../../../shared/ui/Select';
@@ -112,113 +113,133 @@ export const ProgressionBar = () => {
   const empty = progression.length === 0;
 
   return (
-    <section className="flex flex-col gap-1 min-w-0" aria-label="Chord progression">
-      <div className="flex items-center gap-1.5 min-w-0">
-        <IconButton
-          title={playing ? 'Stop' : 'Play progression'}
-          onClick={playing ? stopProgression : playCurrentProgression}
-          disabled={!playing && empty}
-        >
-          {playing ? <StopCircleIcon /> : <PlayIcon />}
-        </IconButton>
-        <NumberInput
-          size="sm"
-          className="w-24 shrink-0"
-          value={bpm}
-          onChange={(next) => {
-            if (next != null) setState({ bpm: next });
-          }}
-          min={MIN_BPM}
-          max={MAX_BPM}
-          suffix="BPM"
-          ariaLabel="Tempo in beats per minute"
-        />
-        <Select
-          size="sm"
-          label="Fill from preset"
-          value={presetId}
-          onChange={applyPreset}
-          options={PRESET_OPTIONS}
-          placement="top"
-        />
-        <IconButton title="Copy progression" onClick={() => void copyProgression()} disabled={empty}>
-          <CopyIcon />
-        </IconButton>
-        <IconButton title="Clear progression" tone="danger" onClick={clearProgression} disabled={empty}>
-          <TrashIcon />
-        </IconButton>
-
-        {/* Chip strip — scrolls horizontally past ~6 chords, bar hidden by the
-            global scrollbar rules. */}
-        <div className="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto py-0.5">
-          {empty ? (
-            <p className="text-meta t-tertiary whitespace-nowrap">
-              Click chords in the key panel to build a progression.
-            </p>
-          ) : (
-            progression.map((chord, i) => (
-              <div
-                // Index keys are fine here: chords carry no identity and the
-                // list mutates only via the handlers above.
-                key={`${i}-${chord.root}-${chord.quality}`}
-                className={`group relative flex items-center shrink-0 cursor-grab ${
-                  dragIdx === i ? 'opacity-50' : ''
+    <Card
+      rounded="card"
+      padding="lg"
+      className="flex min-w-0 shrink-0 flex-col"
+      ariaLabel="Chord progression"
+      heading="Progression"
+      subheading={
+        empty
+          ? 'Click chords in the key card to build one'
+          : '⌥-click a key on the circle to transpose the progression into it'
+      }
+      headerAction={
+        <>
+          <NumberInput
+            size="sm"
+            className="w-24 shrink-0"
+            value={bpm}
+            onChange={(next) => {
+              if (next != null) setState({ bpm: next });
+            }}
+            min={MIN_BPM}
+            max={MAX_BPM}
+            suffix="BPM"
+            ariaLabel="Tempo in beats per minute"
+          />
+          <Select
+            size="sm"
+            label="Fill from preset"
+            value={presetId}
+            onChange={applyPreset}
+            options={PRESET_OPTIONS}
+            placement="auto"
+          />
+          <IconButton
+            size="lg"
+            title={playing ? 'Stop' : 'Play progression'}
+            active={playing}
+            onClick={playing ? stopProgression : playCurrentProgression}
+            disabled={!playing && empty}
+          >
+            {playing ? <StopCircleIcon size={16} /> : <PlayIcon size={16} />}
+          </IconButton>
+          <IconButton
+            size="lg"
+            title="Copy progression"
+            onClick={() => void copyProgression()}
+            disabled={empty}
+          >
+            <CopyIcon size={16} />
+          </IconButton>
+          <IconButton
+            size="lg"
+            title="Clear progression"
+            tone="danger"
+            onClick={clearProgression}
+            disabled={empty}
+          >
+            <TrashIcon size={16} />
+          </IconButton>
+        </>
+      }
+    >
+      {/* Chip strip — scrolls horizontally past the card width, bar hidden
+          by the global scrollbar rules. */}
+      <div className="-mt-2 flex h-16 min-w-0 items-stretch gap-3 overflow-x-auto py-2 pr-2">
+        {empty ? (
+          <p className="circle-empty-strip flex flex-1 items-center px-4 text-meta t-tertiary whitespace-nowrap">
+            No chords yet — pick from the key card, a preset or the assistant.
+          </p>
+        ) : (
+          progression.map((chord, i) => (
+            <div
+              // Index keys are fine here: chords carry no identity and the
+              // list mutates only via the handlers above.
+              key={`${i}-${chord.root}-${chord.quality}`}
+              className={`group relative flex shrink-0 cursor-grab ${
+                dragIdx === i ? 'opacity-50' : ''
+              }`}
+              draggable
+              onDragStart={() => setDragIdx(i)}
+              onDragEnd={clearDrag}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (dragIdx === null || dragIdx === i) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const before = e.clientX - rect.left < rect.width / 2;
+                setDropAt({ index: i, pos: before ? 'before' : 'after' });
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                onDrop(i);
+              }}
+            >
+              <button
+                type="button"
+                className={`circle-chip ring-focus h-full min-w-16 ${
+                  playingIndex === i ? 'circle-chip-playing' : ''
                 }`}
-                style={
-                  dropAt?.index === i
-                    ? {
-                        boxShadow:
-                          dropAt.pos === 'before'
-                            ? `-2px 0 0 0 ${accentSolid()}`
-                            : `2px 0 0 0 ${accentSolid()}`,
-                      }
-                    : undefined
-                }
-                draggable
-                onDragStart={() => setDragIdx(i)}
-                onDragEnd={clearDrag}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (dragIdx === null || dragIdx === i) return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const before = e.clientX - rect.left < rect.width / 2;
-                  setDropAt({ index: i, pos: before ? 'before' : 'after' });
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  onDrop(i);
-                }}
+                onClick={() => previewChord(chord)}
+                onMouseEnter={() => setState({ hoveredChord: chord })}
+                onMouseLeave={() => setState({ hoveredChord: null })}
               >
-                <button
-                  type="button"
-                  className={`circle-chip ring-focus ${
-                    playingIndex === i ? 'circle-chip-playing' : ''
-                  }`}
-                  onClick={() => previewChord(chord)}
-                  onMouseEnter={() => setState({ hoveredChord: chord })}
-                  onMouseLeave={() => setState({ hoveredChord: null })}
-                >
-                  <span className="text-meta t-tertiary">{pretty(romanNumeral(chord, key))}</span>
-                  <span className="text-body t-primary whitespace-nowrap">
-                    {pretty(chordName(chord))}
-                  </span>
-                </button>
-                <span className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                  <IconButton title="Remove chord" onClick={() => removeAt(i)}>
-                    <CloseIcon size={11} />
-                  </IconButton>
+                <span className="circle-chip-roman text-meta">{pretty(romanNumeral(chord, key))}</span>
+                <span className="text-body font-medium whitespace-nowrap">
+                  {pretty(chordName(chord))}
                 </span>
-              </div>
-            ))
-          )}
-        </div>
+              </button>
+              {/* Remove — hover-revealed round chip on the chip's corner. */}
+              <span className="absolute -right-1.5 -top-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none">
+                <IconButton size="sm" title="Remove chord" onClick={() => removeAt(i)}>
+                  <CloseIcon size={11} />
+                </IconButton>
+              </span>
+              {dropAt?.index === i && (
+                // Drop marker while dragging — a solid accent bar in the gap.
+                <span
+                  aria-hidden
+                  className={`pointer-events-none absolute inset-y-1 w-1 rounded-full ${
+                    dropAt.pos === 'before' ? '-left-[6px]' : '-right-[6px]'
+                  }`}
+                  style={{ background: accentSolid() }}
+                />
+              )}
+            </div>
+          ))
+        )}
       </div>
-
-      {!empty && (
-        <p className="text-meta t-tertiary">
-          ⌥-click a key on the circle to transpose the progression into it.
-        </p>
-      )}
-    </section>
+    </Card>
   );
 };

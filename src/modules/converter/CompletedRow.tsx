@@ -3,7 +3,14 @@ import { invoke } from '@tauri-apps/api/core';
 
 import { ContextMenu, type ContextMenuItem } from '../../shared/ui/ContextMenu';
 import { IconButton } from '../../shared/ui/IconButton';
-import { CloseIcon } from '../../shared/ui/icons';
+import {
+  CloseIcon,
+  DocumentIcon,
+  FolderIcon,
+  MoreHorizontalIcon,
+  SpeakerIcon,
+  VideoIcon,
+} from '../../shared/ui/icons';
 import { useToast } from '../../shared/ui/Toast';
 import { copyText } from '../../shared/util/clipboard';
 import { revealFile } from '../../shared/util/revealFile';
@@ -179,64 +186,90 @@ export function CompletedRow({ job, onRemove }: CompletedRowProps) {
     setMenu({ x: e.clientX, y: e.clientY });
   };
 
+  const outIsText = !!path && TEXT_EXT.test(path);
+  const outIsVideo = !!path && VIDEO_EXT.test(path);
+  const icon = failed || cancelled ? (
+    <CloseIcon size={14} />
+  ) : outIsText ? (
+    <DocumentIcon size={16} />
+  ) : outIsVideo ? (
+    <VideoIcon size={16} />
+  ) : (
+    <SpeakerIcon size={16} />
+  );
+
   return (
     <div
       data-testid={`converter-completed-${job.id}`}
       onContextMenu={onContextMenu}
       onDoubleClick={() => hasFile && open()}
-      className="group flex items-center gap-2 rounded-md border [border-color:var(--hairline)] p-3"
-      style={{
-        background: failed ? 'rgba(239, 68, 68, 0.05)' : 'var(--bg-row)',
-      }}
+      className="group row-base relative mx-2 rounded-[var(--r-card-inner)] flex items-center gap-3.5 px-3 py-2.5 min-h-14 select-none"
     >
+      <div
+        className="w-9 h-9 rounded-xl shrink-0 flex items-center justify-center"
+        style={
+          failed
+            ? { background: 'var(--color-danger-bg)', color: 'var(--color-danger-fg)' }
+            : cancelled
+              ? { background: 'var(--bg-elev)', color: 'var(--fg-mute)' }
+              : { background: 'var(--accent-soft)', color: 'rgb(var(--stash-accent-rgb))' }
+        }
+        aria-hidden
+      >
+        {icon}
+      </div>
       <div className="flex-1 min-w-0">
-        <div className="t-primary text-body truncate font-medium">
+        <div className="t-primary text-body truncate">
           {filename(job.output_path || job.input_path)}
         </div>
         <div className="t-tertiary text-meta truncate">
-          {statusLabel(job)} · from {filename(job.input_path)}
+          {failed && job.error ? (
+            <span className="[color:var(--color-danger-fg)]">{firstLine(job.error)}</span>
+          ) : (
+            <>
+              {statusLabel(job)} · from {filename(job.input_path)}
+            </>
+          )}
         </div>
-        {failed && job.error && (
-          <p className="text-meta mt-1" style={{ color: 'rgba(239, 68, 68, 0.95)' }}>
-            {firstLine(job.error)}
-          </p>
-        )}
       </div>
-      {hasFile && (
-        <>
-          <IconButton title="Open" onClick={open} tooltipSide="left">
-            <OpenIcon />
-          </IconButton>
-          <IconButton
-            title="Reveal in Finder"
-            onClick={() => void revealFile(path!)}
-            tooltipSide="left"
-          >
-            <RevealIcon />
-          </IconButton>
-          <IconButton
-            title="More actions"
-            onClick={(e) => {
-              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setMenu({ x: rect.left, y: rect.bottom + 4 });
-            }}
-            tooltipSide="left"
-          >
-            <MoreIcon />
-          </IconButton>
-        </>
-      )}
-      <IconButton
-        title={
-          job.status === 'completed' && job.output_path
-            ? 'Delete file and remove from list'
-            : 'Remove from list'
-        }
-        onClick={() => onRemove(job)}
-        tooltipSide="left"
-      >
-        <CloseIcon size={13} />
-      </IconButton>
+      <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 motion-reduce:transition-none">
+        {hasFile && (
+          <>
+            <IconButton title="Open" onClick={open} tooltipSide="left">
+              <OpenIcon />
+            </IconButton>
+            <IconButton
+              title="Reveal in Finder"
+              onClick={() => void revealFile(path!)}
+              tooltipSide="left"
+            >
+              <FolderIcon size={14} />
+            </IconButton>
+            <IconButton
+              title="More actions"
+              onClick={(e) => {
+                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setMenu({ x: rect.left, y: rect.bottom + 4 });
+              }}
+              tooltipSide="left"
+            >
+              <MoreHorizontalIcon size={14} />
+            </IconButton>
+          </>
+        )}
+        <IconButton
+          title={
+            job.status === 'completed' && job.output_path
+              ? 'Delete file and remove from list'
+              : 'Remove from list'
+          }
+          tone="danger"
+          onClick={() => onRemove(job)}
+          tooltipSide="left"
+        >
+          <CloseIcon size={13} />
+        </IconButton>
+      </div>
       <ContextMenu
         open={menu !== null}
         x={menu?.x ?? 0}
@@ -299,24 +332,5 @@ const OpenIcon = () => (
       strokeLinecap="round"
       strokeLinejoin="round"
     />
-  </svg>
-);
-
-const RevealIcon = () => (
-  <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden fill="none">
-    <path
-      d="M2 4h3l1.5 1.5h5.5a.5.5 0 0 1 .5.5v5.5a.5.5 0 0 1-.5.5H2a.5.5 0 0 1-.5-.5V4.5A.5.5 0 0 1 2 4z"
-      stroke="currentColor"
-      strokeWidth="1.2"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
-const MoreIcon = () => (
-  <svg width="13" height="13" viewBox="0 0 14 14" aria-hidden>
-    <circle cx="3" cy="7" r="1.2" fill="currentColor" />
-    <circle cx="7" cy="7" r="1.2" fill="currentColor" />
-    <circle cx="11" cy="7" r="1.2" fill="currentColor" />
   </svg>
 );

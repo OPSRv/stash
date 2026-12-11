@@ -28,7 +28,7 @@ export const WindowSection = ({ autostartOn, onToggleAutostart }: WindowSectionP
   }, []);
 
   return (
-    <SettingsSection label="WINDOW">
+    <SettingsSection label="Window">
       <SettingRow
         title="Launch at login"
         description="Starts Stash quietly in the menubar when you log in."
@@ -50,6 +50,7 @@ export const WindowSection = ({ autostartOn, onToggleAutostart }: WindowSectionP
         control={
           <Button
             size="sm"
+            variant="solid"
             disabled={!posMoved}
             onClick={() => {
               invoke('popup_position_reset').catch(() => {});

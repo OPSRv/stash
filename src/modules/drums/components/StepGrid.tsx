@@ -1,5 +1,6 @@
-/* The step sequencer grid: one row per voice (label = audition, mute,
- * volume), one cell per step.
+/* The step sequencer grid: one row per voice (label = audition), one cell
+ * per step. Per-voice level / mute live in the sibling `VoiceMixer` card,
+ * whose rows line up with these.
  *
  * Interaction
  *  - click toggles a hit, ⌥-click toggles an accent; press-and-drag paints
@@ -9,11 +10,8 @@
  *  - the playhead is painted by toggling a class on the sounding column via
  *    the DOM, not React state — no re-render of 256 cells per 16th note. */
 
-import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { IconButton } from '../../../shared/ui/IconButton';
-import { RangeSlider } from '../../../shared/ui/RangeSlider';
-import { SpeakerIcon } from '../../../shared/ui/icons';
-import { VOICE_LABELS, VOICES, type DrumVoice, type DrumsState, type Step, type VoiceMix } from '../lib/model';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { VOICE_LABELS, VOICES, type DrumVoice, type DrumsState, type Step } from '../lib/model';
 
 type Props = {
   state: DrumsState;
@@ -21,7 +19,6 @@ type Props = {
   stepsPerBar: number;
   isPlaying: boolean;
   onCell: (voice: DrumVoice, col: number, value: Step) => void;
-  onMix: (voice: DrumVoice, patch: Partial<VoiceMix>) => void;
   onPreview: (voice: DrumVoice) => void;
   subscribeStep: (cb: (col: number) => void) => () => void;
 };
@@ -39,7 +36,6 @@ export const StepGrid = ({
   stepsPerBar,
   isPlaying,
   onCell,
-  onMix,
   onPreview,
   subscribeStep,
 }: Props) => {
@@ -143,22 +139,26 @@ export const StepGrid = ({
       aria-label="Drum pattern"
       aria-rowcount={VOICES.length}
       aria-colcount={len}
-      className="drums-grid flex min-h-0 flex-1 flex-col gap-0.5"
+      className="drums-grid flex min-h-0 flex-1 flex-col gap-1.5"
     >
       {VOICES.map((voice, row) => (
         <div
           key={voice}
           role="row"
           data-muted={state.mix[voice].muted || undefined}
-          className="flex min-h-0 flex-1 items-center gap-2"
+          className="flex min-h-0 flex-1 items-center gap-3"
         >
-          <VoiceStrip
-            voice={voice}
-            mix={state.mix[voice]}
-            onMix={onMix}
-            onPreview={onPreview}
-          />
-          <div className="flex h-full min-w-0 flex-1 gap-[3px]">
+          <div role="rowheader" className="flex w-24 shrink-0">
+            <button
+              type="button"
+              className="drum-voice-name ring-focus text-body"
+              onClick={() => onPreview(voice)}
+              aria-label={`Preview ${VOICE_LABELS[voice]}`}
+            >
+              {VOICE_LABELS[voice]}
+            </button>
+          </div>
+          <div className="flex h-full min-w-0 flex-1 items-center gap-1">
             {state.steps[voice].map((step, col) => {
               const groupStart = col > 0 && col % stepsPerBeat === 0;
               const barStart = col > 0 && col % stepsPerBar === 0;
@@ -167,7 +167,9 @@ export const StepGrid = ({
                 <div
                   key={col}
                   role="gridcell"
-                  className={`flex min-w-0 flex-1 ${barStart ? 'ml-3' : groupStart ? 'ml-1.5' : ''}`}
+                  className={`flex h-full min-w-0 flex-1 items-center ${
+                    barStart ? 'ml-4' : groupStart ? 'ml-2' : ''
+                  }`}
                 >
                   <button
                     type="button"
@@ -198,42 +200,3 @@ export const StepGrid = ({
     </div>
   );
 };
-
-type StripProps = {
-  voice: DrumVoice;
-  mix: VoiceMix;
-  onMix: (voice: DrumVoice, patch: Partial<VoiceMix>) => void;
-  onPreview: (voice: DrumVoice) => void;
-};
-
-/** Row header: audition button, mute, volume. Memoised — only re-renders
- *  when its own voice's mix changes. */
-const VoiceStrip = memo(({ voice, mix, onMix, onPreview }: StripProps) => (
-  <div role="rowheader" className="flex w-[168px] shrink-0 items-center gap-1">
-    <button
-      type="button"
-      className="drum-voice-name ring-focus text-meta"
-      onClick={() => onPreview(voice)}
-      aria-label={`Preview ${VOICE_LABELS[voice]}`}
-    >
-      {VOICE_LABELS[voice]}
-    </button>
-    <IconButton
-      title={mix.muted ? `Unmute ${VOICE_LABELS[voice]}` : `Mute ${VOICE_LABELS[voice]}`}
-      active={!mix.muted}
-      onClick={() => onMix(voice, { muted: !mix.muted })}
-    >
-      <SpeakerIcon />
-    </IconButton>
-    {/* Fixed-width wrapper — `.stash-range` is width:100%. */}
-    <div className="w-14 shrink-0">
-      <RangeSlider
-        value={Math.round(mix.volume * 100)}
-        onChange={(v) => onMix(voice, { volume: v / 100 })}
-        label={`${VOICE_LABELS[voice]} volume`}
-        disabled={mix.muted}
-      />
-    </div>
-  </div>
-));
-VoiceStrip.displayName = 'VoiceStrip';

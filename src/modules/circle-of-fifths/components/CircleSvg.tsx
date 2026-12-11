@@ -19,7 +19,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { accent } from '../../../shared/theme/accent';
+import { accent, accentSolid } from '../../../shared/theme/accent';
 import { chordMidis, playChord } from '../lib/audio';
 import { CIRCLE, MODES, keyAt, keySignature, modeScale, relativeOf, type Key } from '../lib/theory';
 import { getState, setState, useStore } from '../store';
@@ -308,23 +308,29 @@ export const CircleSvg = ({ onAltSelect }: CircleSvgProps) => {
     const prevSlot = mod12(selectedSlot - 1);
     const nextSlot = mod12(selectedSlot + 1);
 
-    /* Highlight ladder: selected key > dominant/subdominant neighbours in
-     * the same ring > relative key in the other ring. Everything outside
-     * the diatonic arc dims; arc membership is marked via data-arc so the
-     * CSS stroke stays overridable by :focus-visible. */
+    /* Flat highlight ladder: selected key = solid accent (`--accent-fg`
+     * label) > dominant/subdominant neighbours in the same ring (strong
+     * accent tint) > relative key in the other ring (light tint) > rest of
+     * the diatonic arc on the `--bg-track` tone. Outside the arc sectors
+     * keep the resting `--bg-elev` fill and their labels fade. */
+    const isSelected = (slot: number, minorRing: boolean): boolean =>
+      minorRing === selectedMinor && slot === selectedSlot;
     const sectorStyle = (slot: number, minorRing: boolean): CSSProperties => {
       const sameRing = minorRing === selectedMinor;
-      const fill =
-        sameRing && slot === selectedSlot
-          ? accent(0.55)
-          : sameRing && (slot === prevSlot || slot === nextSlot)
-            ? accent(0.3)
-            : !sameRing && slot === selectedSlot
-              ? accent(0.22)
-              : undefined;
       const inArc = ((diatonicMask >> slot) & 1) === 1;
-      return { fill, opacity: fill !== undefined || inArc ? undefined : 0.45 };
+      const fill = isSelected(slot, minorRing)
+        ? accentSolid()
+        : sameRing && (slot === prevSlot || slot === nextSlot)
+          ? accent(0.45)
+          : !sameRing && slot === selectedSlot
+            ? accent(0.24)
+            : inArc
+              ? 'var(--bg-track)'
+              : undefined;
+      return { fill, opacity: fill !== undefined ? undefined : 0.5 };
     };
+    const labelStyle = (slot: number, minorRing: boolean, dim: CSSProperties['opacity']): CSSProperties =>
+      isSelected(slot, minorRing) ? { fill: 'var(--accent-fg)' } : { opacity: dim };
 
     const inArc = (slot: number): boolean => ((diatonicMask >> slot) & 1) === 1;
 
@@ -344,7 +350,7 @@ export const CircleSvg = ({ onAltSelect }: CircleSvgProps) => {
                 tabIndex={-1}
                 aria-label={slot.majorAria}
                 aria-pressed={!selectedMinor && i === selectedSlot}
-                style={majorStyle}
+                style={{ fill: majorStyle.fill }}
                 onClick={(e) => e.detail === 1 && onSectorClick(i, false, e.altKey)}
                 onKeyDown={(e) => onSectorKeyDown(e, i, false)}
                 onMouseEnter={(e) => showTip(slot.majorTip, e)}
@@ -360,7 +366,7 @@ export const CircleSvg = ({ onAltSelect }: CircleSvgProps) => {
                 tabIndex={-1}
                 aria-label={slot.minorAria}
                 aria-pressed={selectedMinor && i === selectedSlot}
-                style={minorStyle}
+                style={{ fill: minorStyle.fill }}
                 onClick={(e) => e.detail === 1 && onSectorClick(i, true, e.altKey)}
                 onKeyDown={(e) => onSectorKeyDown(e, i, true)}
                 onMouseEnter={(e) => showTip(slot.minorTip, e)}
@@ -372,7 +378,7 @@ export const CircleSvg = ({ onAltSelect }: CircleSvgProps) => {
                 className="circle-label circle-major-label"
                 textAnchor="middle"
                 dominantBaseline="central"
-                style={{ ...counterRotate(slot.majorPos), opacity: majorStyle.opacity }}
+                style={{ ...counterRotate(slot.majorPos), ...labelStyle(i, false, majorStyle.opacity) }}
                 aria-hidden="true"
               >
                 {slot.majorText}
@@ -381,7 +387,7 @@ export const CircleSvg = ({ onAltSelect }: CircleSvgProps) => {
                 className="circle-label circle-minor-label"
                 textAnchor="middle"
                 dominantBaseline="central"
-                style={{ ...counterRotate(slot.minorPos), opacity: minorStyle.opacity }}
+                style={{ ...counterRotate(slot.minorPos), ...labelStyle(i, true, minorStyle.opacity) }}
                 aria-hidden="true"
               >
                 {slot.minorText}

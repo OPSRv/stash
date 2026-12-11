@@ -49,12 +49,12 @@ export const FileChip = ({
         <DocumentIcon size={16} />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-white/92 truncate" title={name}>
+        <div className="text-[13px] font-medium t-primary truncate" title={name}>
           {name}
         </div>
         {(mimeType || size) && (
           <div
-            className="text-[11px] text-white/45 truncate font-mono"
+            className="text-[11px] t-tertiary truncate font-mono"
             title={mimeType ?? undefined}
           >
             {[mimeType, size].filter(Boolean).join(' · ')}
@@ -64,7 +64,7 @@ export const FileChip = ({
       {actions && <div className="shrink-0 flex items-center gap-0.5">{actions}</div>}
     </div>
     {caption && (
-      <p className="text-[13px] leading-[18px] text-white/80 whitespace-pre-wrap">
+      <p className="text-[13px] leading-[18px] t-primary whitespace-pre-wrap">
         {caption}
       </p>
     )}

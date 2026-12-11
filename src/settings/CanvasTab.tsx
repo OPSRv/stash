@@ -107,7 +107,7 @@ export const CanvasTab = ({ settings, onChange }: Props) => {
 
   return (
     <SettingsTab>
-      <SettingsSection label="GLOBAL CAPTURE SHORTCUTS">
+      <SettingsSection label="Global capture shortcuts">
         <SettingRow
           title="Capture region → Canvas"
           description="Grab a screen region anywhere and open it in the Canvas editor for annotation. Click and press a key combo to rebind (a modifier is required)."
@@ -128,7 +128,7 @@ export const CanvasTab = ({ settings, onChange }: Props) => {
           }
         />
       </SettingsSection>
-      <SettingsSection label="EDITOR SHORTCUTS" divided={false}>
+      <SettingsSection label="Editor shortcuts" divided={false}>
         <SettingRow
           title="In-canvas keys"
           description="Tools V/R/O/L/A/P/T/H/C/B/E/X · ⌘Z undo · ⌘D duplicate · ⌘C/⌘V copy-paste · ⌘S save · ⌫ delete · Space-drag pan · ⌘/two-finger zoom. Press ? in the Canvas tab for the full cheatsheet."

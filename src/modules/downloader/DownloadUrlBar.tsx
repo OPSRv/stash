@@ -60,15 +60,17 @@ export const DownloadUrlBar = ({
   };
 
   return (
+    // Bento hero input: one large pill on the canvas (no edge-to-edge
+    // toolbar). The invalid state recolours the pill itself.
     <div
-      className={`flex items-center gap-2.5 px-3 py-2.5 border-b hair transition-colors ${
-        invalid ? 'bg-[rgba(220,60,60,0.06)]' : ''
+      className={`shrink-0 h-14 flex items-center gap-3 pl-5 pr-2 rounded-full focus-within:[box-shadow:0_0_0_1px_rgb(var(--stash-accent-rgb)),0_0_0_4px_var(--accent-soft)] transition-[background,box-shadow] duration-150 ${
+        invalid ? '[background:var(--color-danger-bg)]' : '[background:var(--bg-pane)]'
       }`}
     >
       <span
-        className={`shrink-0 inline-flex ${invalid ? 'text-[rgb(220,80,80)]' : 't-tertiary'}`}
+        className={`shrink-0 inline-flex ${invalid ? '[color:var(--color-danger-fg)]' : 'accent-fg'}`}
       >
-        <LinkIcon />
+        <LinkIcon size={18} />
       </span>
       <input
         type="url"
@@ -78,6 +80,7 @@ export const DownloadUrlBar = ({
           if (e.key === 'Enter') onDetect();
         }}
         placeholder="Paste a YouTube / TikTok / Instagram / X / Reddit URL"
+        aria-label="Video URL"
         maxLength={2048}
         spellCheck={false}
         autoCapitalize="off"
@@ -86,8 +89,8 @@ export const DownloadUrlBar = ({
         // Tooltip mirrors the field so a long URL that's clipped visually
         // is still fully inspectable on hover.
         title={invalid ? 'Link must start with http:// or https://' : url || undefined}
-        className={`flex-1 bg-transparent outline-none text-body min-w-0 ${
-          invalid ? 'text-[rgb(220,80,80)]' : 't-primary'
+        className={`flex-1 bg-transparent outline-none text-title min-w-0 placeholder:t-tertiary ${
+          invalid ? '[color:var(--color-danger-fg)]' : 't-primary'
         }`}
       />
       {canClear && onClear && (
@@ -99,13 +102,13 @@ export const DownloadUrlBar = ({
           <CloseIcon size={12} />
         </IconButton>
       )}
-      <Button size="xs" onClick={pasteFromClipboard}>
+      <Button size="md" variant="soft" onClick={pasteFromClipboard}>
         Paste
       </Button>
       {detecting ? (
         <Button
-          size="xs"
-          variant="ghost"
+          size="md"
+          variant="soft"
           tone="danger"
           onClick={onCancel}
           leadingIcon={<Spinner size={12} />}
@@ -115,8 +118,8 @@ export const DownloadUrlBar = ({
         </Button>
       ) : (
         <Button
-          size="xs"
-          variant="ghost"
+          size="md"
+          variant="solid"
           tone="accent"
           onClick={onDetect}
           disabled={!url.trim() || invalid}

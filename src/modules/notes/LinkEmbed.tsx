@@ -55,7 +55,7 @@ const YouTubeEmbed = ({ id, href }: { id: string; href: string }) => (
   // close to YouTube's own "small" embed width — readable, scannable, and
   // keeps surrounding text in view. The 16:9 box auto-scales the height.
   <div
-    className="my-2 rounded-lg overflow-hidden border hair"
+    className="my-2 rounded-[var(--r-card)] overflow-hidden border hair"
     style={{ aspectRatio: '16 / 9', maxWidth: 320, width: '100%' }}
   >
     <iframe
@@ -88,7 +88,7 @@ const PreviewCard = ({ href }: { href: string }) => {
     <button
       type="button"
       onClick={() => void openExternal(href)}
-      className="my-2 w-full text-left rounded-[var(--r-lg)] overflow-hidden border hair flex transition-colors hover:[background:var(--bg-hover)] ring-focus"
+      className="my-2 w-full text-left rounded-[var(--r-card)] overflow-hidden border hair flex transition-colors hover:[background:var(--bg-hover)] ring-focus"
       title={href}
     >
       {/* Telegram-style accent rail — visually anchors the card and signals

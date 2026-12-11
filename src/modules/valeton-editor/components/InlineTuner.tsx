@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from '../../../shared/ui/Tooltip';
 import { tunerGetState } from '../../tuner/api';
 import { useTuner } from '../../tuner/hooks/useTuner';
 import { IN_TUNE_CENTS } from '../../tuner/tuner.constants';
@@ -63,13 +64,13 @@ export const InlineTuner = ({ onExpand }: { onExpand: () => void }) => {
   const dotLeft = 50 + clamped;
 
   return (
+    <Tooltip label="Open full tuner" side="bottom">
     <button
       type="button"
       data-id="inline_tuner"
       className="tuner-pill"
       data-tuned={inTune || undefined}
       data-active={locked || undefined}
-      title="Open full tuner"
       onClick={onExpand}
     >
       {error ? (
@@ -88,5 +89,6 @@ export const InlineTuner = ({ onExpand }: { onExpand: () => void }) => {
         </>
       )}
     </button>
+    </Tooltip>
   );
 };

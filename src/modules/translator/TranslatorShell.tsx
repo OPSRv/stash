@@ -8,7 +8,7 @@ import { copyText } from '../../shared/util/clipboard';
 import { loadSettings, saveSetting } from '../../settings/store';
 import { TranslatorComposer } from './TranslatorComposer';
 import { TranslatorHistoryPanel } from './TranslatorHistoryPanel';
-import './translator-animations.css';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
 import { TARGET_LANGUAGES, languageLabel } from './languages';
 import { useAutoTranslate } from './useAutoTranslate';
 import { useHistorySearch } from './useHistorySearch';
@@ -27,7 +27,6 @@ import {
 export const TranslatorShell = () => {
   const [rows, setRows] = useState<TranslationRow[]>([]);
   const [isClearOpen, setIsClearOpen] = useState(false);
-  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [sourceHint, setSourceHint] = useState<string | null>(null);
   const [target, setTarget] = useState('en');
@@ -209,40 +208,41 @@ export const TranslatorShell = () => {
   });
 
   return (
-    <div className="h-full flex flex-col relative">
-      <TranslatorComposer
-        sourceRef={sourceRef}
-        draft={draft}
-        onDraftChange={handleDraftChange}
-        target={target}
-        onTargetChange={handleTargetChange}
-        sourceHint={sourceHint}
-        detectedFrom={detectedFrom}
-        liveTranslation={liveResult?.translated ?? null}
-        liveTo={liveResult?.to ?? null}
-        isBusy={isBusy}
-        canSwap={canSwap}
-        historyCount={rows.length}
-        onSwap={handleSwap}
-        onClearDraft={handleClearDraft}
-        onCopy={handleCopy}
-        onSpeak={handleSpeak}
-        onTranslateNow={handleTranslateNow}
-        onToggleHistory={() => setIsHistoryOpen((v) => !v)}
-      />
+    <PageCanvas scroll={false}>
+      <div
+        className="flex-1 min-h-0 grid gap-(--sp-gap)"
+        style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 400px)' }}
+      >
+        <TranslatorComposer
+          sourceRef={sourceRef}
+          draft={draft}
+          onDraftChange={handleDraftChange}
+          target={target}
+          onTargetChange={handleTargetChange}
+          sourceHint={sourceHint}
+          detectedFrom={detectedFrom}
+          liveTranslation={liveResult?.translated ?? null}
+          liveTo={liveResult?.to ?? null}
+          isBusy={isBusy}
+          canSwap={canSwap}
+          onSwap={handleSwap}
+          onClearDraft={handleClearDraft}
+          onCopy={handleCopy}
+          onSpeak={handleSpeak}
+          onTranslateNow={handleTranslateNow}
+        />
 
-      <TranslatorHistoryPanel
-        isOpen={isHistoryOpen}
-        onClose={() => setIsHistoryOpen(false)}
-        rows={rows}
-        query={historyQuery}
-        onQueryChange={setHistoryQuery}
-        onCopy={handleCopy}
-        onDelete={handleDelete}
-        onSpeak={handleSpeak}
-        onReuse={handleReuse}
-        onClearAll={handleClearAll}
-      />
+        <TranslatorHistoryPanel
+          rows={rows}
+          query={historyQuery}
+          onQueryChange={setHistoryQuery}
+          onCopy={handleCopy}
+          onDelete={handleDelete}
+          onSpeak={handleSpeak}
+          onReuse={handleReuse}
+          onClearAll={handleClearAll}
+        />
+      </div>
 
       <ConfirmDialog
         open={isClearOpen}
@@ -263,6 +263,6 @@ export const TranslatorShell = () => {
         onConfirm={(suppress) => deleteConfirm.confirm(Boolean(suppress))}
         onCancel={deleteConfirm.cancel}
       />
-    </div>
+    </PageCanvas>
   );
 };

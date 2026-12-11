@@ -7,7 +7,7 @@ export const HeaderDivider = () => (
     style={{
       width: 1,
       height: 14,
-      background: 'var(--color-border-hair, rgba(255,255,255,0.08))',
+      background: 'var(--hairline)',
       flexShrink: 0,
     }}
   />

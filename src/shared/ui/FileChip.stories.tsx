@@ -37,10 +37,10 @@ export const WithActions: Story = {
         {...args}
         actions={
           <>
-            <IconButton title="Відкрити" onClick={() => {}}>
+            <IconButton title="Open" onClick={() => {}}>
               <ExternalIcon size={12} />
             </IconButton>
-            <IconButton title="Видалити" tone="danger" onClick={() => {}}>
+            <IconButton title="Remove" tone="danger" onClick={() => {}}>
               <TrashIcon size={12} />
             </IconButton>
           </>
@@ -68,7 +68,7 @@ export const WithCaption: Story = {
     name: 'meeting-notes.md',
     mimeType: 'text/markdown',
     size: formatBytes(12_400),
-    caption: 'Підпис з Telegram — може бути в кілька рядків і містити емоджі 📎.',
+    caption: 'Caption from Telegram — can span multiple lines and contain emoji 📎.',
   },
   render: (args) => (
     <Stage>

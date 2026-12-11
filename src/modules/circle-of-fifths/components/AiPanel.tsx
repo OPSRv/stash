@@ -1,6 +1,6 @@
-/* AI panel: natural-language entry points into the circle. One compact row —
- * a prompt input with Compose, plus Explain / Suggest-next for the current
- * progression — with optional result blocks below (markdown explanation,
+/* AI panel: natural-language entry points into the circle, as a card —
+ * a prompt input with Compose, plus Explain / Suggest in the header for the
+ * current progression — with result blocks scrolling below (markdown explanation,
  * suggestion chips). All three actions go through `circle_ai_assist`; the
  * Rust side only strips clean code fences, so robust JSON extraction lives
  * here (same fence-then-brace strategy as the Valeton editor's presetIO).
@@ -9,8 +9,10 @@
 
 import { useState } from 'react';
 import { Button } from '../../../shared/ui/Button';
+import { Card } from '../../../shared/ui/Card';
 import { Input } from '../../../shared/ui/Input';
 import { LazyMarkdown } from '../../../shared/ui/LazyMarkdown';
+import { Tooltip } from '../../../shared/ui/Tooltip';
 import { circleAiAssist, type AiMode } from '../api';
 import { addChord, stopProgression } from '../lib/actions';
 import { pretty } from '../lib/format';
@@ -259,13 +261,46 @@ export const AiPanel = () => {
     void run('compose', text, applyCompose);
   };
 
+  const hasResult = Boolean(aiError || aiExplanation || (aiSuggestions && aiSuggestions.length > 0));
+
   return (
-    <section className="flex flex-col gap-1.5 min-w-0" aria-label="AI assistant">
-      <div className="flex items-center gap-1.5 min-w-0">
+    <Card
+      rounded="card"
+      padding="lg"
+      className="flex min-h-0 min-w-0 flex-col"
+      ariaLabel="AI assistant"
+      heading="Assistant"
+      subheading="Compose, explain or extend"
+      headerAction={
+        <>
+          <Button
+            size="sm"
+            variant="soft"
+            loading={aiBusy && action === 'explain'}
+            disabled={aiBusy || empty}
+            title={empty ? 'Build a progression first' : 'Explain why the progression works'}
+            onClick={() => void run('explain', progressionPayload(), (reply) => ({ aiExplanation: reply }))}
+          >
+            Explain
+          </Button>
+          <Button
+            size="sm"
+            variant="soft"
+            loading={aiBusy && action === 'suggest'}
+            disabled={aiBusy || empty}
+            title={empty ? 'Build a progression first' : 'Suggest chords that could come next'}
+            onClick={() => void run('suggest', progressionPayload(), applySuggest)}
+          >
+            Suggest
+          </Button>
+        </>
+      }
+    >
+      <div className="flex shrink-0 items-center gap-2 min-w-0">
         <Input
           size="sm"
           className="flex-1 min-w-0"
-          placeholder="Describe music to compose — e.g. wistful lo-fi in A minor"
+          placeholder="e.g. wistful lo-fi in A minor"
           aria-label="Describe music for the AI to compose"
           value={prompt}
           disabled={aiBusy}
@@ -276,7 +311,7 @@ export const AiPanel = () => {
         />
         <Button
           size="sm"
-          variant="soft"
+          variant="solid"
           tone="accent"
           loading={aiBusy && action === 'compose'}
           disabled={aiBusy || !prompt.trim()}
@@ -285,56 +320,46 @@ export const AiPanel = () => {
         >
           Compose
         </Button>
-        <Button
-          size="sm"
-          variant="soft"
-          loading={aiBusy && action === 'explain'}
-          disabled={aiBusy || empty}
-          title={empty ? 'Build a progression first' : 'Explain why the progression works'}
-          onClick={() => void run('explain', progressionPayload(), (reply) => ({ aiExplanation: reply }))}
-        >
-          Explain
-        </Button>
-        <Button
-          size="sm"
-          variant="soft"
-          loading={aiBusy && action === 'suggest'}
-          disabled={aiBusy || empty}
-          title={empty ? 'Build a progression first' : 'Suggest chords that could come next'}
-          onClick={() => void run('suggest', progressionPayload(), applySuggest)}
-        >
-          Suggest next
-        </Button>
       </div>
 
-      {aiError && (
-        <p role="alert" className="text-meta text-[color:var(--color-danger-fg)]">
-          {aiError}
-        </p>
-      )}
+      {/* Results scroll inside the card (bar hidden by the global rules). */}
+      <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+        {aiError && (
+          <p role="alert" className="circle-ai-error shrink-0 text-meta">
+            {aiError}
+          </p>
+        )}
 
-      {aiExplanation && <LazyMarkdown source={aiExplanation} className="text-body t-secondary" />}
+        {aiExplanation && <LazyMarkdown source={aiExplanation} className="text-body t-secondary" />}
 
-      {aiSuggestions && aiSuggestions.length > 0 && (
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Suggested next chords">
-          {aiSuggestions.map(({ chord, why }, i) => (
-            <button
-              key={`${i}-${chord.root}-${chord.quality}`}
-              type="button"
-              className="circle-chip ring-focus max-w-64"
-              title="Append to the progression"
-              onClick={() => addChord(chord)}
-              onMouseEnter={() => setState({ hoveredChord: chord })}
-              onMouseLeave={() => setState({ hoveredChord: null })}
-              onFocus={() => setState({ hoveredChord: chord })}
-              onBlur={() => setState({ hoveredChord: null })}
-            >
-              <span className="text-body t-primary">{pretty(chordName(chord))}</span>
-              {why && <span className="text-meta t-tertiary text-center">{why}</span>}
-            </button>
-          ))}
-        </div>
-      )}
-    </section>
+        {aiSuggestions && aiSuggestions.length > 0 && (
+          <div className="flex shrink-0 flex-wrap gap-2" role="group" aria-label="Suggested next chords">
+            {aiSuggestions.map(({ chord, why }, i) => (
+              <Tooltip key={`${i}-${chord.root}-${chord.quality}`} label="Append to the progression">
+                <button
+                  type="button"
+                  className="circle-chip ring-focus max-w-64"
+                  onClick={() => addChord(chord)}
+                  onMouseEnter={() => setState({ hoveredChord: chord })}
+                  onMouseLeave={() => setState({ hoveredChord: null })}
+                  onFocus={() => setState({ hoveredChord: chord })}
+                  onBlur={() => setState({ hoveredChord: null })}
+                >
+                  <span className="text-body font-medium">{pretty(chordName(chord))}</span>
+                  {why && <span className="circle-chip-roman text-meta text-center">{why}</span>}
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+        )}
+
+        {!hasResult && (
+          <p className="text-meta t-tertiary">
+            Describe a mood to get a key and progression, or build one and ask why it works /
+            what could come next.
+          </p>
+        )}
+      </div>
+    </Card>
   );
 };

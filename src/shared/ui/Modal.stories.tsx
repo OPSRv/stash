@@ -35,7 +35,7 @@ const Demo = ({ ...props }: Partial<React.ComponentProps<typeof Modal>>) => {
   return (
     <Stage>
       <Button tone="accent" onClick={() => setOpen(true)}>
-        Відкрити Modal
+        Open Modal
       </Button>
       <Modal
         open={open}
@@ -44,16 +44,16 @@ const Demo = ({ ...props }: Partial<React.ComponentProps<typeof Modal>>) => {
         maxWidth={420}
         {...props}
       >
-        <h3 className="t-primary text-heading font-semibold mb-2">Заголовок</h3>
+        <h3 className="t-primary text-heading font-semibold mb-2">Title</h3>
         <p className="t-secondary text-body mb-4">
-          Простий dialog з focus-trap, Esc-закриттям і клік-по-backdrop.
+          A simple dialog with focus trap, Esc to close and click-on-backdrop.
         </p>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setOpen(false)}>
-            Скасувати
+            Cancel
           </Button>
           <Button tone="accent" onClick={() => setOpen(false)}>
-            ОК
+            OK
           </Button>
         </div>
       </Modal>

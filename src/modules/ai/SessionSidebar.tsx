@@ -1,10 +1,12 @@
 import { useState } from 'react';
 
 import { accent } from '../../shared/theme/accent';
-import { Button } from '../../shared/ui/Button';
+import { CardHeader } from '../../shared/ui/Card';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { IconButton } from '../../shared/ui/IconButton';
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { Input } from '../../shared/ui/Input';
+import { PlusIcon } from '../../shared/ui/icons';
 
 import type { Session } from './api';
 
@@ -17,6 +19,12 @@ type Props = {
   onRename: (id: string, title: string) => Promise<void> | void;
   onDelete: (id: string) => Promise<void> | void;
 };
+
+const ChatGlyph = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z" />
+  </svg>
+);
 
 const relativeDay = (ms: number): string => {
   const d = new Date(ms);
@@ -63,39 +71,72 @@ export const SessionSidebar = ({
     setRenamingId(null);
   };
 
-  // Collapsed = fully hidden. The rail of identical "NC" initials was
-  // visually noisy without giving the user useful orientation, and the
-  // chevron in the chat header is now the single entry point for toggling
-  // visibility.
-  const width = expanded ? 'w-[220px]' : 'w-0';
+  // Collapsed = fully hidden. The chevron in the thread card header is the
+  // single entry point for toggling visibility.
+  if (!expanded) {
+    return (
+      <ConfirmDialog
+        open={deletingId !== null}
+        title="Delete chat?"
+        description="This removes the conversation and its messages. Cannot be undone."
+        confirmLabel="Delete"
+        tone="danger"
+        onCancel={() => setDeletingId(null)}
+        onConfirm={async () => {
+          if (deletingId) await onDelete(deletingId);
+          setDeletingId(null);
+        }}
+      />
+    );
+  }
 
   return (
     <>
+      {/* Floating bento card: conversation list on the page canvas. */}
       <aside
-        className={`${width} h-full ${
-          expanded ? 'border-r hair' : ''
-        } flex flex-col overflow-hidden transition-[width] duration-150`}
-        style={{ background: 'var(--color-surface)' }}
-        aria-hidden={!expanded}
+        aria-label="Conversations"
+        className="w-[280px] shrink-0 h-full min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] p-3"
       >
-        <ul className="flex-1 overflow-y-auto nice-scroll py-1 w-[220px]">
-          {sessions.length === 0 && (
-            <li className="px-3 py-4 t-tertiary text-meta">No conversations yet.</li>
-          )}
+        <div className="shrink-0 px-2 pt-1 pb-3">
+          <CardHeader
+            title="Chats"
+            subtitle={`${sessions.length} ${sessions.length === 1 ? 'conversation' : 'conversations'}`}
+            action={
+              <IconButton onClick={onCreate} title="New chat (⌘N)" size="lg">
+                <PlusIcon size={16} />
+              </IconButton>
+            }
+          />
+        </div>
+        {sessions.length === 0 ? (
+          <div className="flex-1 min-h-0 flex items-center justify-center">
+            <EmptyState
+              variant="compact"
+              glyph
+              icon={<ChatGlyph />}
+              title="No chats yet"
+              description="Start one with ⌘N."
+            />
+          </div>
+        ) : (
+        <ul className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-0.5">
           {sessions.map((s) => {
             const isActive = s.id === activeId;
             const isRenaming = renamingId === s.id;
             return (
               <li key={s.id}>
                 <div
-                  className={`group flex items-center gap-2 px-2 py-1.5 cursor-pointer rounded-md mx-1 ${
-                    isActive ? '[background:var(--bg-row-active)]' : 'hover:[background:var(--bg-hover)]'
+                  className={`group flex items-center gap-3 pl-1.5 pr-2 py-1.5 cursor-pointer rounded-[var(--r-card-inner)] transition-colors ${
+                    isActive ? '[background:var(--bg-elev)]' : 'hover:[background:var(--bg-hover)]'
                   }`}
                   onClick={() => !isRenaming && onSelect(s.id)}
                 >
                   <div
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-meta shrink-0"
-                    style={{ background: accent(0.18) }}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-meta font-medium shrink-0 ${
+                      isActive
+                        ? '[background:var(--stash-accent)] [color:var(--accent-fg)]'
+                        : '[background:var(--accent-soft)] accent-fg'
+                    }`}
                   >
                     {initials(s.title)}
                   </div>
@@ -126,7 +167,7 @@ export const SessionSidebar = ({
                           </span>
                           {s.kind && (
                             <span
-                              className="shrink-0 px-1.5 py-0 rounded text-meta tabular-nums"
+                              className="shrink-0 px-1.5 py-0 rounded-full text-meta tabular-nums"
                               style={{
                                 background: accent(0.16),
                                 color: accent(1),
@@ -182,19 +223,7 @@ export const SessionSidebar = ({
             );
           })}
         </ul>
-        <div className="border-t hair px-3 py-2 w-[220px] flex items-center min-h-[52px]">
-          <Button
-            variant="soft"
-            tone="accent"
-            size="md"
-            onClick={onCreate}
-            aria-label="New chat"
-            title="New chat (⌘N)"
-            fullWidth
-          >
-            + New chat
-          </Button>
-        </div>
+        )}
       </aside>
       <ConfirmDialog
         open={deletingId !== null}

@@ -407,7 +407,7 @@ export const AudioPlayer = ({
           }}
         />
       </div>
-      <span className="text-[11px] font-mono text-white/50 tabular-nums shrink-0">
+      <span className="text-[11px] font-mono t-secondary tabular-nums shrink-0">
         {fmt(current)} / {fmt(duration)}
       </span>
       {audioUrl && (
@@ -597,7 +597,7 @@ const WaveformDisplay = ({
                     flex: 1,
                     minWidth: 1,
                     height: `${h * 100}%`,
-                    background: lit ? accent(0.9) : 'rgba(255,255,255,0.18)',
+                    background: lit ? accent(0.9) : 'var(--bg-track)',
                     opacity: outside ? 0.3 : 1,
                     borderRadius: 1,
                   }}
@@ -620,7 +620,7 @@ const WaveformDisplay = ({
           {ready && duration > 0 && (
             <div
               className="absolute inset-y-0 w-[2px] -translate-x-1/2 pointer-events-none rounded-full"
-              style={{ left: `${progress * 100}%`, background: '#fff' }}
+              style={{ left: `${progress * 100}%`, background: 'var(--fg)' }}
             />
           )}
           {showRegion && (
@@ -648,7 +648,7 @@ const WaveformDisplay = ({
       {loadError && (
         <span
           className="text-meta truncate"
-          style={{ color: 'rgba(239, 68, 68, 0.95)' }}
+          style={{ color: 'var(--color-danger-fg)' }}
           title={`${loadError}\n\nsrc: ${src}`}
         >
           Can&rsquo;t load audio: {loadError}
@@ -697,7 +697,7 @@ const LoopHandle = ({ label, left, onNudge }: LoopHandleProps) => (
     <span className="w-[2px] h-full" style={{ background: accent(0.9) }} />
     <span
       className="absolute -top-1 text-[9px] font-semibold leading-none px-1 py-px rounded-[3px] tabular-nums"
-      style={{ background: accent(0.9), color: '#000' }}
+      style={{ background: accent(0.9), color: 'var(--accent-fg)' }}
     >
       {label}
     </span>

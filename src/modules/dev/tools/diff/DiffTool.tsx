@@ -1,5 +1,7 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { Button } from '../../../../shared/ui/Button';
+import { Card } from '../../../../shared/ui/Card';
+import { EmptyState } from '../../../../shared/ui/EmptyState';
 import { IconButton } from '../../../../shared/ui/IconButton';
 import { SegmentedControl } from '../../../../shared/ui/SegmentedControl';
 import { Textarea } from '../../../../shared/ui/Textarea';
@@ -165,7 +167,7 @@ const SwapIcon = () => (
 
 const Toggle = ({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: ReactNode; title: string }) => (
   <Button
-    size="xs"
+    size="sm"
     variant={on ? 'soft' : 'ghost'}
     tone={on ? 'accent' : 'neutral'}
     onClick={onClick}
@@ -197,40 +199,43 @@ const CopyButton = ({ text, label }: { text: string; label: string }) => {
 
 // ── Inputs ────────────────────────────────────────────────────────────
 
-const InputPanes = ({
-  a,
-  b,
-  onA,
-  onB,
-  onSwap,
+const InputCard = ({
+  heading,
+  subheading,
+  value,
+  onChange,
+  placeholder,
+  action,
 }: {
-  a: string;
-  b: string;
-  onA: (v: string) => void;
-  onB: (v: string) => void;
-  onSwap: () => void;
+  heading: string;
+  subheading: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  action?: ReactNode;
 }) => (
-  <div className="grid items-stretch gap-2 shrink-0" style={{ gridTemplateColumns: '1fr auto 1fr', height: 120 }}>
+  <Card
+    rounded="card"
+    padding="lg"
+    className="flex flex-col min-h-0"
+    heading={heading}
+    subheading={subheading}
+    headerAction={
+      <>
+        {action}
+        <CopyButton text={value} label="Copy" />
+      </>
+    }
+  >
     <Textarea
-      value={a}
-      onChange={(e) => onA(e.target.value)}
-      placeholder="Original (A)…"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
       spellCheck={false}
-      className="h-full resize-none font-mono text-meta"
+      aria-label={heading}
+      className="flex-1 min-h-0 [resize:none] font-mono text-meta"
     />
-    <div className="flex items-center">
-      <IconButton onClick={onSwap} title="Swap A ↔ B" disabled={!a && !b}>
-        <SwapIcon />
-      </IconButton>
-    </div>
-    <Textarea
-      value={b}
-      onChange={(e) => onB(e.target.value)}
-      placeholder="Changed (B)…"
-      spellCheck={false}
-      className="h-full resize-none font-mono text-meta"
-    />
-  </div>
+  </Card>
 );
 
 // ── Main ──────────────────────────────────────────────────────────────
@@ -288,93 +293,142 @@ export function DiffTool() {
     setB(a);
   };
 
+  const lineCount = (t: string) => {
+    const n = t === '' ? 0 : t.split('\n').length;
+    return `${n} ${n === 1 ? 'line' : 'lines'}`;
+  };
+
   return (
-    <div className="flex h-full flex-col min-h-0 gap-2 p-3">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
-        <SegmentedControl
-          size="sm"
-          options={viewOptions as ReadonlyArray<{ value: View; label: string }>}
-          value={effectiveView}
-          onChange={(v) => setView(v)}
-          ariaLabel="Diff view"
-        />
-        {kind === 'json' && (
-          <span className="text-meta px-1.5 py-0.5 rounded border hair t-tertiary" title="Both inputs parsed as JSON">
-            JSON
-          </span>
-        )}
-        <Toggle on={ignoreWhitespace} onClick={() => setIgnoreWhitespace((v) => !v)} title="Ignore whitespace differences">
-          Ignore WS
-        </Toggle>
-        <Toggle on={ignoreCase} onClick={() => setIgnoreCase((v) => !v)} title="Ignore case differences">
-          Ignore case
-        </Toggle>
-
-        <span className="flex-1" />
-
-        {both && (
-          <span className="font-mono text-meta tabular-nums flex items-center gap-2" aria-label="diff stats">
-            <span style={{ color: 'var(--color-success-fg)' }}>+{stats.added}</span>
-            <span style={{ color: 'var(--color-danger-fg)' }}>−{stats.removed}</span>
-            <span style={{ color: 'var(--color-warning-fg)' }}>~{stats.changed}</span>
-          </span>
-        )}
-        <CopyButton text={unified} label="Copy diff" />
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => setInputsOpen((v) => !v)}
-          title={inputsOpen ? 'Hide input panes' : 'Show input panes'}
+    <div className="flex-1 min-h-0 flex flex-col gap-(--sp-gap)">
+      {/* Input cards — A and B side by side; swap lives in A's header. */}
+      {inputsOpen && (
+        <div
+          className="grid gap-(--sp-gap) shrink-0"
+          style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', height: 240 }}
         >
-          {inputsOpen ? 'Hide inputs' : 'Edit'}
-        </Button>
-      </div>
+          <InputCard
+            heading="Original"
+            subheading={`A · ${lineCount(a)}`}
+            value={a}
+            onChange={setA}
+            placeholder="Paste the original text or JSON…"
+            action={
+              <IconButton onClick={swap} title="Swap A ↔ B" disabled={!a && !b} size="lg">
+                <SwapIcon />
+              </IconButton>
+            }
+          />
+          <InputCard
+            heading="Changed"
+            subheading={`B · ${lineCount(b)}`}
+            value={b}
+            onChange={setB}
+            placeholder="Paste the changed text or JSON…"
+          />
+        </div>
+      )}
 
-      {/* Inputs */}
-      {inputsOpen && <InputPanes a={a} b={b} onA={setA} onB={setB} onSwap={swap} />}
-
-      {/* Result */}
-      <div
-        className="flex-1 min-h-0 overflow-auto nice-scroll rounded-lg border hair"
-        style={{ background: 'var(--bg-pane)' }}
-      >
-        {!both ? (
-          <div className="h-full flex items-center justify-center text-center t-tertiary text-meta p-6">
-            <span>
-              Paste text in both panes to compare.
-              <br />
-              <span className="block mt-2 t-secondary">
-                Valid JSON on both sides unlocks the structural Tree view. Click any line to copy it.
+      {/* Output card — view + options in the header, diff below. */}
+      <Card
+        rounded="card"
+        padding="lg"
+        className="flex-1 min-h-0 flex flex-col"
+        heading={
+          <span className="inline-flex items-center gap-3">
+            Differences
+            {kind === 'json' && (
+              <span
+                className="text-meta px-2 py-0.5 rounded-full t-secondary [background:var(--bg-elev)]"
+                title="Both inputs parsed as JSON"
+              >
+                JSON
               </span>
+            )}
+          </span>
+        }
+        subheading={
+          both ? (
+            <span className="font-mono tabular-nums inline-flex items-center gap-2" aria-label="diff stats">
+              <span style={{ color: 'var(--color-success-fg)' }}>+{stats.added}</span>
+              <span style={{ color: 'var(--color-danger-fg)' }}>−{stats.removed}</span>
+              <span style={{ color: 'var(--color-warning-fg)' }}>~{stats.changed}</span>
             </span>
-          </div>
-        ) : effectiveView === 'tree' && jsonRoot ? (
-          <JsonTreeDiff root={jsonRoot} />
-        ) : effectiveView === 'unified' ? (
-          <UnifiedView rows={rows} opts={opts} />
-        ) : (
+          ) : (
+            'Waiting for both inputs'
+          )
+        }
+        headerAction={
           <>
-            {/* Sticky A / B header with whole-content copy. */}
-            <div
-              className="sticky top-0 z-10 grid text-meta t-tertiary uppercase tracking-wider border-b hair"
-              style={{ gridTemplateColumns: '1fr 1fr', columnGap: 1, background: 'var(--bg-elev)' }}
+            <SegmentedControl
+              size="sm"
+              options={viewOptions as ReadonlyArray<{ value: View; label: string }>}
+              value={effectiveView}
+              onChange={(v) => setView(v)}
+              ariaLabel="Diff view"
+            />
+            <Toggle on={ignoreWhitespace} onClick={() => setIgnoreWhitespace((v) => !v)} title="Ignore whitespace differences">
+              Ignore WS
+            </Toggle>
+            <Toggle on={ignoreCase} onClick={() => setIgnoreCase((v) => !v)} title="Ignore case differences">
+              Ignore case
+            </Toggle>
+            <CopyButton text={unified} label="Copy diff" />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setInputsOpen((v) => !v)}
+              title={inputsOpen ? 'Hide input cards' : 'Show input cards'}
             >
-              <div className="flex items-center justify-between px-2 py-1">
-                <span>A · original</span>
-                <CopyButton text={aText} label="Copy" />
-              </div>
-              <div className="flex items-center justify-between px-2 py-1">
-                <span>B · changed</span>
-                <CopyButton text={bText} label="Copy" />
-              </div>
-            </div>
-            <SplitView rows={rows} opts={opts} />
+              {inputsOpen ? 'Hide inputs' : 'Edit inputs'}
+            </Button>
           </>
-        )}
-      </div>
+        }
+      >
+        <div className="flex-1 min-h-0 overflow-auto rounded-[var(--r-card-inner)] [background:var(--bg-elev)]">
+          {!both ? (
+            <EmptyState
+              glyph
+              icon={<CompareGlyph />}
+              className="h-full"
+              title="Paste text in both cards"
+              description="Valid JSON on both sides unlocks the structural Tree view. Click any line to copy it."
+            />
+          ) : effectiveView === 'tree' && jsonRoot ? (
+            <JsonTreeDiff root={jsonRoot} />
+          ) : effectiveView === 'unified' ? (
+            <UnifiedView rows={rows} opts={opts} />
+          ) : (
+            <>
+              {/* Sticky A / B header with whole-content copy. */}
+              <div
+                className="sticky top-0 z-10 grid text-meta t-tertiary uppercase tracking-wider"
+                style={{ gridTemplateColumns: '1fr 1fr', columnGap: 1, background: 'var(--bg-elev)' }}
+              >
+                <div className="flex items-center justify-between px-3 py-1.5">
+                  <span>A · original</span>
+                  <CopyButton text={aText} label="Copy" />
+                </div>
+                <div className="flex items-center justify-between px-3 py-1.5">
+                  <span>B · changed</span>
+                  <CopyButton text={bText} label="Copy" />
+                </div>
+              </div>
+              <SplitView rows={rows} opts={opts} />
+            </>
+          )}
+        </div>
+      </Card>
     </div>
   );
 }
+
+const CompareGlyph = () => (
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M5 3v14a2 2 0 0 0 2 2h4" />
+    <path d="M9 7h6" />
+    <path d="M19 21V7a2 2 0 0 0-2-2h-4" />
+    <path d="M15 17H9" />
+  </svg>
+);
 
 export default DiffTool;

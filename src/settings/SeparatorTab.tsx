@@ -180,7 +180,7 @@ export const SeparatorTab = () => {
 
   return (
     <SettingsTab>
-      <SettingsSection label="STEM SEPARATION + BPM">
+      <SettingsSection label="Stem separation + BPM">
         <SettingRow
           title="Status"
           description={
@@ -266,7 +266,7 @@ export const SeparatorTab = () => {
         />
       </SettingsSection>
       {(busy || installPhase) && (
-        <SettingsSection label="INSTALL" divided={false}>
+        <SettingsSection label="Install" divided={false}>
           <ol
             className="flex flex-col gap-1.5 text-meta"
             data-testid="separator-install-phases"
@@ -317,7 +317,7 @@ export const SeparatorTab = () => {
           </ol>
         </SettingsSection>
       )}
-      <SettingsSection label="MODELS" divided={false}>
+      <SettingsSection label="Models" divided={false}>
         <ul
           className="flex flex-col gap-2 text-meta"
           data-testid="separator-asset-list"

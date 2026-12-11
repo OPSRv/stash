@@ -14,9 +14,7 @@ import {
 } from '../modules/dev/pendingTool';
 import { looksLikeJwt, stripBearer } from '../modules/dev/tools/jwt/jwt';
 import { TabButton } from '../shared/ui/TabButton';
-import { Button } from '../shared/ui/Button';
 import { IconButton } from '../shared/ui/IconButton';
-import { accent } from '../shared/theme/accent';
 import { PinIcon } from '../shared/ui/icons';
 import { loadSettings, saveSetting } from '../settings/store';
 import { npmSetProjects } from '../settings/npmScriptsApi';
@@ -24,7 +22,7 @@ import { npmSetProjects } from '../settings/npmScriptsApi';
 const MIN_WIDTH = 1500;
 const MIN_HEIGHT = 840;
 
-import { TAB_ICONS, TAB_ICON_COLORS } from './tabIcons';
+import { TAB_ICONS } from './tabIcons';
 import { pushPlayerArtwork, pushPlayerIcons, pushTrayMenu } from './trayMenu';
 import {
   pruneHistory,
@@ -181,10 +179,26 @@ export const PopupShell = () => {
 
   // Keep the arrow state in sync when the window resizes — a wider popup may
   // fit every tab (arrows vanish), a narrower one re-introduces overflow.
+  // Also observe the strip itself: the active tab expands to icon + label,
+  // so the rail's content width changes on every switch, and the arrows
+  // appearing/disappearing changes its box — without this the arrow state
+  // could latch onto a transient overflow measured mid-relayout.
   useLayoutEffect(() => {
     updateRailScroll();
     window.addEventListener('resize', updateRailScroll);
-    return () => window.removeEventListener('resize', updateRailScroll);
+    const strip = stripRef.current;
+    const ro =
+      strip && typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => updateRailScroll())
+        : null;
+    if (strip && ro) {
+      ro.observe(strip);
+      for (const child of Array.from(strip.children)) ro.observe(child);
+    }
+    return () => {
+      window.removeEventListener('resize', updateRailScroll);
+      ro?.disconnect();
+    };
   }, [visibleModules, updateRailScroll]);
 
   // Restore persisted popup size on first mount. Tauri's window defaults to
@@ -661,122 +675,127 @@ export const PopupShell = () => {
           window.addEventListener('mouseup', restore);
           window.addEventListener('blur', restore);
         }}
-        className="relative flex items-center gap-1 px-2 py-1.5 border-b hair cursor-grab active:cursor-grabbing"
+        className="relative shrink-0 grid items-center gap-3 px-(--sp-canvas) pt-3 cursor-grab active:cursor-grabbing"
         style={{
+          // Three-column header: drag spacer | floating pill nav | actions.
+          // The side columns reserve room for the two round actions so the
+          // pill stays visually centred; the middle column shrinks (and the
+          // rail scrolls) only when the window is narrower than the tabs.
+          gridTemplateColumns: 'minmax(84px, 1fr) minmax(0, auto) minmax(84px, 1fr)',
           // Scope reflow caused by the active-tab pill sweep and rail
           // scrolling to the header itself, so panning the tabs never
           // re-lays out the tab content or native overlays below.
           contain: 'layout style',
         }}
       >
+        {/* Left drag spacer — balances the action cluster on the right. */}
+        <div data-tauri-drag-region className="h-full" />
         {/*
-          Left scroll arrow — shown only when the rail overflows, disabled
-          once scrolled to the start. Navigation is via these arrows (and
-          ⌘⌥n / hover), never a horizontal scrollbar.
+          Floating pill nav. A rounded-full `--bg-pane` container inset from
+          the window edges; inactive tabs are round icon buttons, the active
+          one expands to icon + label on the sliding lime pill. Its padding
+          is a drag region too, so the window can still be moved by grabbing
+          the bar between tabs.
         */}
-        {railOverflows && (
-          <IconButton
-            title="Scroll tabs left"
-            disabled={!railScroll.left}
-            stopPropagation={false}
-            onClick={() => scrollRail(-1)}
-          >
-            <TabChevron dir="left" />
-          </IconButton>
-        )}
-        {/*
-          Scrollable tab rail. `overflow-x-auto` + `.no-scrollbar` gives a
-          horizontally-pannable strip with no visible scrollbar; `min-w-0`
-          lets the flex child actually shrink so it can scroll instead of
-          pushing the arrows/actions off the header.
-
-          It's also a `data-tauri-drag-region`: since the strip is `flex-1`
-          it eats all the slack between the last tab and the right-hand
-          actions, so without this the only draggable surface left was the
-          header's thin padding — the window became hard to move. Mousedowns
-          land on the buttons (not the strip) as their exact target, so tab
-          clicks still select instead of dragging.
-        */}
-        <div
-          ref={stripRef}
+        <nav
+          aria-label="Modules"
           data-tauri-drag-region
-          onScroll={updateRailScroll}
-          className="no-scrollbar relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+          className="min-w-0 flex items-center gap-1 rounded-full p-1 [background:var(--bg-pane)]"
         >
-        {/*
-          Active-tab pill. Sits BEHIND the buttons (earlier in DOM →
-          lower paint order for absolute siblings) and echoes each
-          button's `rounded-md h-7` geometry, so the highlight matches
-          the popup's rounded-corner language instead of fighting it
-          with a stray bottom underline. The accent-tinted fill is
-          kept low-alpha so active label text (`t-primary`) stays
-          legible over vibrancy.
-        */}
-        <span
-          aria-hidden
-          className="pointer-events-none absolute top-0 h-7 rounded-md motion-reduce:!transition-none"
-          style={{
-            background: accent(0.14),
-            boxShadow: `inset 0 0 0 1px ${accent(0.22)}`,
-            left: 0,
-            // translate3d forces a dedicated compositor layer so the
-            // 260ms sweep paints on the GPU instead of re-rasterising
-            // the header background (vibrancy + hairline border) every
-            // frame. Big win on Intel iGPUs.
-            transform: `translate3d(${indicator.left}px, 0, 0)`,
-            width: indicator.width,
-            willChange: 'transform, width',
-            // Both transform (position) and width use CSS transitions so the
-            // pill sweeps and resizes smoothly between tabs of different
-            // widths. Avoiding a rAF-driven width means no per-frame layout
-            // reads on slow machines.
-            transition:
-              'transform 260ms var(--easing-emphasized), width 260ms var(--easing-emphasized), opacity 150ms ease',
-            opacity: indicator.width > 0 ? 1 : 0,
-          }}
-        />
-        {visibleModules.map((m) => (
-          <TabButton
-            key={m.id}
-            ref={(el) => {
-              if (el) tabRefs.current.set(m.id, el);
-              else tabRefs.current.delete(m.id);
-            }}
-            label={m.title}
-            icon={
-              TAB_ICONS[m.id] ? (
-                <span
-                  className="inline-flex"
-                  style={{ color: TAB_ICON_COLORS[m.id] ?? 'currentColor' }}
-                  data-playing={m.id === 'music' && nowPlaying?.playing ? 'true' : undefined}
-                >
-                  {TAB_ICONS[m.id]}
-                </span>
-              ) : undefined
-            }
-            active={m.id === activeId}
-            onClick={() => openTab(m.id)}
-            onHover={() => m.preloadPopup?.().catch(() => {})}
-          />
-        ))}
-        </div>
-        {/* Right scroll arrow — mirror of the left one. */}
-        {railOverflows && (
-          <IconButton
-            title="Scroll tabs right"
-            disabled={!railScroll.right}
-            stopPropagation={false}
-            onClick={() => scrollRail(1)}
+          {/*
+            Left scroll arrow — fallback only: shown when the rail overflows
+            (narrow window), disabled once scrolled to the start. Navigation
+            is via these arrows (and ⌘⌥n / hover), never a scrollbar.
+          */}
+          {railOverflows && (
+            <IconButton
+              title="Scroll tabs left"
+              disabled={!railScroll.left}
+              stopPropagation={false}
+              onClick={() => scrollRail(-1)}
+            >
+              <TabChevron dir="left" />
+            </IconButton>
+          )}
+          {/*
+            Scrollable tab rail. `overflow-x-auto` + `.no-scrollbar` gives a
+            horizontally-pannable strip with no visible scrollbar; `min-w-0`
+            lets the flex child shrink so it can scroll instead of pushing
+            the arrows out of the pill. Mousedowns land on the buttons (not
+            the strip) as their exact target, so tab clicks still select
+            instead of dragging.
+          */}
+          <div
+            ref={stripRef}
+            data-tauri-drag-region
+            onScroll={updateRailScroll}
+            className="no-scrollbar relative flex min-w-0 items-center gap-1 overflow-x-auto"
           >
-            <TabChevron dir="right" />
-          </IconButton>
-        )}
-        <div className="flex items-center gap-1 pl-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            shape="square"
+            {/*
+              Active-tab pill. Sits BEHIND the buttons (earlier in DOM →
+              lower paint order for absolute siblings) and echoes each
+              button's `rounded-full h-10` geometry. Solid accent fill; the
+              active tab switches its ink to `--accent-fg` (see TabButton).
+            */}
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-0 h-10 rounded-full motion-reduce:!transition-none"
+              style={{
+                background: 'var(--stash-accent)',
+                left: 0,
+                // translate3d forces a dedicated compositor layer so the
+                // sweep paints on the GPU instead of re-rasterising the
+                // header every frame. Big win on Intel iGPUs.
+                transform: `translate3d(${indicator.left}px, 0, 0)`,
+                width: indicator.width,
+                willChange: 'transform, width',
+                transition:
+                  'transform 260ms var(--easing-emphasized), width 260ms var(--easing-emphasized), opacity 150ms ease',
+                opacity: indicator.width > 0 ? 1 : 0,
+              }}
+            />
+            {visibleModules.map((m) => (
+              <TabButton
+                key={m.id}
+                ref={(el) => {
+                  if (el) tabRefs.current.set(m.id, el);
+                  else tabRefs.current.delete(m.id);
+                }}
+                label={m.title}
+                icon={
+                  TAB_ICONS[m.id] ? (
+                    <span
+                      className="inline-flex"
+                      data-playing={m.id === 'music' && nowPlaying?.playing ? 'true' : undefined}
+                    >
+                      {TAB_ICONS[m.id]}
+                    </span>
+                  ) : undefined
+                }
+                active={m.id === activeId}
+                onClick={() => openTab(m.id)}
+                onHover={() => m.preloadPopup?.().catch(() => {})}
+              />
+            ))}
+          </div>
+          {/* Right scroll arrow — mirror of the left one. */}
+          {railOverflows && (
+            <IconButton
+              title="Scroll tabs right"
+              disabled={!railScroll.right}
+              stopPropagation={false}
+              onClick={() => scrollRail(1)}
+            >
+              <TabChevron dir="right" />
+            </IconButton>
+          )}
+        </nav>
+        <div data-tauri-drag-region className="flex items-center justify-end gap-2">
+          <IconButton
+            size="lg"
+            title="Unload inactive tabs"
             disabled={visitedIds.size <= 1}
+            stopPropagation={false}
             onClick={() => {
               // Reset the visited set to just the active tab. Inactive tab
               // components unmount (their JS stays loaded, but all component
@@ -799,10 +818,8 @@ export const PopupShell = () => {
               }
               void webchatCloseAll(keep).catch(() => {});
             }}
-            title="Unload inactive tabs"
-            aria-label="Unload inactive tabs"
           >
-            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 14 14" aria-hidden="true">
               <path
                 d="M11.5 7 A4.5 4.5 0 1 1 7 2.5"
                 fill="none"
@@ -819,12 +836,12 @@ export const PopupShell = () => {
                 strokeLinejoin="round"
               />
             </svg>
-          </Button>
-          <Button
-            size="sm"
-            variant={pinned ? 'soft' : 'ghost'}
-            tone={pinned ? 'accent' : 'neutral'}
-            shape="square"
+          </IconButton>
+          <IconButton
+            size="lg"
+            active={pinned}
+            title={pinned ? 'Unpin window' : 'Pin window on top'}
+            stopPropagation={false}
             onClick={async () => {
               const next = !pinned;
               setPinned(next);
@@ -836,18 +853,15 @@ export const PopupShell = () => {
                 () => {},
               );
             }}
-            title={pinned ? 'Unpin window' : 'Pin window on top'}
-            aria-label={pinned ? 'Unpin window' : 'Pin window on top'}
-            aria-pressed={pinned}
           >
-            <PinIcon size={14} filled={pinned} />
-          </Button>
+            <PinIcon size={16} filled={pinned} />
+          </IconButton>
         </div>
       </header>
       {(translation ||
         (nowPlaying && nowPlaying.title && activeId !== 'music') ||
         (webchatNp && webchatNp.title && activeId !== 'web')) && (
-        <div className="flex flex-col gap-2 p-2">
+        <div className="shrink-0 flex flex-col gap-2 px-(--sp-canvas) pt-2">
           {translation && (
             <TranslationBanner
               original={translation.original}

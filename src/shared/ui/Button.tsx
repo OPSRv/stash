@@ -21,27 +21,32 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
   children?: ReactNode;
 };
 
-// Refresh-2026-04 size scale: every step is 4 px shorter than before so
-// chrome reads quieter. Was 20 / 28 / 32 / 36 → now 20 / 24 / 28 / 32. The
-// content padding is trimmed in lockstep so the inner labels still breathe.
+// Heights (bento redesign): 24 / 32 / 36 / 40. Every button is a pill.
+// `md` (36) is the default control height across the app; `lg` (40) is
+// for primary page/card actions; `sm` (32) for card-header and toolbar
+// controls; `xs` (24) only for chips inside dense rows.
 const sizeClass: Record<ButtonSize, string> = {
-  xs: 'h-5 text-[11px] px-1.5 py-0.5 gap-1',
-  sm: 'h-6 text-xs px-2 py-0.5 gap-1',
-  md: 'h-7 text-[12px] px-2.5 py-1 gap-1.5',
-  lg: 'h-8 text-[13px] px-3 py-1.5 gap-1.5',
+  xs: 'h-6 text-meta px-2.5 gap-1',
+  sm: 'h-8 text-meta font-medium px-3.5 gap-1.5',
+  md: 'h-9 text-body font-medium px-4 gap-2',
+  lg: 'h-10 text-body font-medium px-5 gap-2',
 };
 
+// `default` and `pill` both render as a pill (`default` is kept so existing
+// call sites stay valid); `square` is an icon-only circle. `stash-btn`
+// lets scoped skins (the Valeton pedal UI) restore their own radius — see
+// tokens.css.
 const shapeClass: Record<ButtonShape, string> = {
-  default: 'rounded-[var(--r-lg)]',
-  square: 'rounded-[var(--r-lg)] aspect-square justify-center !px-0',
-  pill: 'rounded-full',
+  default: 'stash-btn rounded-full',
+  square: 'stash-btn rounded-full aspect-square justify-center !px-0',
+  pill: 'stash-btn rounded-full',
 };
 
 // variant × tone class composition. Uses tokens from tokens.css where possible
 // (.btn-primary, .btn-danger), inline styles for new combos.
 const toneSolid: Record<ButtonTone, string> = {
   neutral:
-    '[background:var(--color-surface-raised)] hover:[background:var(--color-surface-muted)] text-[rgba(255,255,255,0.92)] border [border-color:var(--hairline)]',
+    'border-0 [background:var(--bg-elev)] hover:[background:var(--color-surface-muted)] t-primary',
   accent: 'btn-primary',
   success:
     'text-white border border-black/20 [background:rgb(var(--color-success-rgb))] hover:brightness-110',
@@ -53,7 +58,7 @@ const toneSolid: Record<ButtonTone, string> = {
 
 const toneSoft: Record<ButtonTone, string> = {
   neutral:
-    '[background:var(--color-surface-raised)] hover:bg-white/[0.14] text-[rgba(255,255,255,0.92)] border [border-color:var(--hairline)]',
+    '[background:var(--color-surface-raised)] hover:[background:var(--color-surface-muted)] t-primary border [border-color:var(--hairline)]',
   accent:
     '[color:rgb(var(--stash-accent-rgb))] border-0 [background:var(--accent-soft)] hover:[background:rgba(var(--stash-accent-rgb),0.26)]',
   success:
@@ -75,9 +80,9 @@ const toneGhost: Record<ButtonTone, string> = {
 
 const toneOutline: Record<ButtonTone, string> = {
   neutral:
-    'border [border-color:var(--hairline-strong)] hover:[background:var(--bg-hover)] text-[rgba(255,255,255,0.92)]',
+    'border [border-color:var(--hairline-strong)] hover:[background:var(--bg-hover)] t-primary',
   accent:
-    'text-[#4A8BEA] border [border-color:rgba(var(--stash-accent-rgb),0.45)] hover:[background:rgba(var(--stash-accent-rgb),0.10)]',
+    '[color:rgb(var(--stash-accent-rgb))] border [border-color:rgba(var(--stash-accent-rgb),0.45)] hover:[background:rgba(var(--stash-accent-rgb),0.10)]',
   success:
     'text-[color:var(--color-success-fg)] border border-[rgba(var(--color-success-rgb),0.45)] hover:[background:rgba(var(--color-success-rgb),0.10)]',
   warning:
@@ -133,7 +138,7 @@ export const Button = ({
     .filter(Boolean)
     .join(' ');
 
-  const lead = loading ? <Spinner size={size === 'xs' ? 10 : 12} /> : leadingIcon;
+  const lead = loading ? <Spinner size={size === 'xs' ? 10 : 14} /> : leadingIcon;
 
   return (
     <Tooltip label={title}>

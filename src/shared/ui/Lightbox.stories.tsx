@@ -28,7 +28,7 @@ const Demo = ({ src }: { src: string }) => {
       }}
     >
       <Button tone="accent" onClick={() => setOpen(true)}>
-        Відкрити Lightbox
+        Open Lightbox
       </Button>
       {open && <Lightbox src={src} alt="demo" onClose={() => setOpen(false)} />}
     </div>

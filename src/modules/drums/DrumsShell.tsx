@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { emit, listen } from '@tauri-apps/api/event';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { useTapTempo } from '../../shared/hooks/useTapTempo';
+import { Card } from '../../shared/ui/Card';
 import { useToast } from '../../shared/ui/Toast';
 import { revealFile } from '../../shared/util/revealFile';
 import { withPopupPinned } from '../../shared/util/withPopupPinned';
@@ -23,6 +24,7 @@ import {
 import { ExportModal } from './components/ExportModal';
 import { StepGrid } from './components/StepGrid';
 import { TransportBar } from './components/TransportBar';
+import { VoiceMixer } from './components/VoiceMixer';
 import { useDrumEngine } from './hooks/useDrumEngine';
 import {
   BPM_MAX,
@@ -251,29 +253,51 @@ export const DrumsShell = () => {
   const exportSeconds = loopSeconds(state, state.export_bars);
 
   return (
-    <div ref={rootRef} className="drums-root flex h-full min-h-0 flex-col gap-2.5">
-      <TransportBar
-        state={state}
-        isPlaying={engine.isPlaying}
-        onToggle={engine.toggle}
-        onPreset={loadPreset}
-        onPatch={patch}
-        onTap={tap}
-        onExport={openExport}
-      />
-      <StepGrid
-        state={state}
-        stepsPerBeat={grid.stepsPerBeat}
-        stepsPerBar={grid.stepsPerBar}
-        isPlaying={engine.isPlaying}
-        onCell={setCell}
-        onMix={setMix}
-        onPreview={engine.preview}
-        subscribeStep={engine.onStep}
-      />
-      <p className="t-tertiary text-meta shrink-0">
-        Click a step to add a hit · ⌥-click for an accent · drag to paint · click a name to preview
-      </p>
+    <div ref={rootRef} className="drums-root flex h-full min-h-0 flex-1 flex-col gap-(--sp-gap)">
+      {/* Top row: Tempo (hero) · Groove · Feel. */}
+      <div className="grid shrink-0 grid-cols-[minmax(0,1.05fr)_minmax(0,1.1fr)_minmax(0,1fr)] gap-(--sp-gap)">
+        <TransportBar
+          state={state}
+          isPlaying={engine.isPlaying}
+          onToggle={engine.toggle}
+          onPreset={loadPreset}
+          onPatch={patch}
+          onTap={tap}
+          onExport={openExport}
+        />
+      </div>
+      {/* Pattern + mixer — same card header height and row rhythm, so each
+          fader lines up with its lane. */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_300px] gap-(--sp-gap)">
+        <Card
+          rounded="card"
+          padding="lg"
+          className="flex min-h-0 min-w-0 flex-col"
+          ariaLabel="Pattern"
+          heading="Pattern"
+          subheading="Click a step to add a hit · ⌥-click for an accent · drag to paint · click a name to preview"
+        >
+          <StepGrid
+            state={state}
+            stepsPerBeat={grid.stepsPerBeat}
+            stepsPerBar={grid.stepsPerBar}
+            isPlaying={engine.isPlaying}
+            onCell={setCell}
+            onPreview={engine.preview}
+            subscribeStep={engine.onStep}
+          />
+        </Card>
+        <Card
+          rounded="card"
+          padding="lg"
+          className="flex min-h-0 min-w-0 flex-col"
+          ariaLabel="Mixer"
+          heading="Mixer"
+          subheading="Level and mute per voice"
+        >
+          <VoiceMixer mix={state.mix} onMix={setMix} />
+        </Card>
+      </div>
       <ExportModal
         open={exportOpen}
         onClose={() => setExportOpen(false)}

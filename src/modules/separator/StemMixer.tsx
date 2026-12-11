@@ -1006,8 +1006,7 @@ export function StemMixer({
   return (
     <div
       ref={rootRef}
-      className="rounded-md border [border-color:var(--hairline)] overflow-hidden"
-      style={{ background: 'rgba(255,255,255,0.02)' }}
+      className="flex flex-col gap-3"
       data-testid="stem-mixer"
     >
       <Transport
@@ -1039,73 +1038,78 @@ export function StemMixer({
         onToggleMono={toggleMono}
       />
       {loadError && (
-        <div className="px-3 py-2 text-meta" style={{ color: '#f87171' }}>
+        <div className="px-3 py-2 text-meta rounded-[var(--r-card-inner)] [color:var(--color-danger-fg)] [background:var(--color-danger-bg)]">
           {loadError}
         </div>
       )}
-      <ChordRibbon
-        chords={chords}
-        duration={duration}
-        viewStart={viewStart}
-        viewEnd={viewEnd}
-        onSeek={seek}
-        onDetect={onDetectChords}
-        busy={!!chordsBusy}
-        leftGutterPx={waveGutterPx}
-      />
-      <ViewportBar
-        duration={duration}
-        viewStart={viewStart}
-        viewEnd={viewEnd}
-        onPan={panBy}
-        onReset={resetZoom}
-        zoomed={zoomed}
-        leftGutterPx={waveGutterPx}
-      />
-      <ul className="divide-y [&>li]:[border-color:var(--hairline)]">
-        {stems.map((stem) => (
-          <StemLane
-            key={stem.name}
-            name={stem.name}
-            path={stem.path}
-            peaks={peaks[stem.name]}
-            duration={duration}
-            position={position}
-            lane={lanes[stem.name] ?? DEFAULT_LANE}
-            dimmed={anySolo && !(lanes[stem.name]?.solo ?? false)}
-            midiBusy={midiBusy === stem.name}
-            anyMidiBusy={midiBusy !== null}
-            registerPlayhead={(el) => {
-              if (el) playheadRefs.current.set(stem.name, el);
-              else playheadRefs.current.delete(stem.name);
-            }}
-            onMute={() => toggleMute(stem.name)}
-            onSolo={() => toggleSolo(stem.name)}
-            onVolume={(v) => setLane(stem.name, { volume: v })}
-            onSeek={seek}
-            onReveal={() => onReveal(stem.path)}
-            onCopyPath={() => onCopyPath(stem.path)}
-            onCopyEmbed={() => onCopyEmbed(stem.path, stem.name)}
-            onExtractMidi={() => onExtractMidi(stem.path, stem.name)}
-            onDelete={() => onDelete(stem.path, stem.name)}
-            beats={showBeats ? beats : undefined}
-            loop={loop}
-            loopDraft={loopDraft}
-            onSetLoopPoint={setLoopPoint}
-            dragSel={dragSel}
-            onDragStart={(t) => setDragSel({ a: t, b: t })}
-            onDragUpdate={(t) =>
-              setDragSel((prev) => (prev ? { ...prev, b: t } : null))
-            }
-            onSetLoopRange={setLoopRange}
-            onDragCancel={() => setDragSel(null)}
-            viewStart={viewStart}
-            viewEnd={viewEnd}
-            onZoom={zoomAt}
-            onPan={panBy}
-          />
-        ))}
-      </ul>
+      {/* Timeline well: chords, zoom bar and stem lanes share one recessed
+          surface. It starts at the mixer's left edge so the measured
+          `waveGutterPx` alignment above stays valid. */}
+      <div className="rounded-[var(--r-card-inner)] overflow-hidden [background:var(--bg-elev)]">
+        <ChordRibbon
+          chords={chords}
+          duration={duration}
+          viewStart={viewStart}
+          viewEnd={viewEnd}
+          onSeek={seek}
+          onDetect={onDetectChords}
+          busy={!!chordsBusy}
+          leftGutterPx={waveGutterPx}
+        />
+        <ViewportBar
+          duration={duration}
+          viewStart={viewStart}
+          viewEnd={viewEnd}
+          onPan={panBy}
+          onReset={resetZoom}
+          zoomed={zoomed}
+          leftGutterPx={waveGutterPx}
+        />
+        <ul className="divide-y [&>li]:[border-color:var(--hairline)]">
+          {stems.map((stem) => (
+            <StemLane
+              key={stem.name}
+              name={stem.name}
+              path={stem.path}
+              peaks={peaks[stem.name]}
+              duration={duration}
+              position={position}
+              lane={lanes[stem.name] ?? DEFAULT_LANE}
+              dimmed={anySolo && !(lanes[stem.name]?.solo ?? false)}
+              midiBusy={midiBusy === stem.name}
+              anyMidiBusy={midiBusy !== null}
+              registerPlayhead={(el) => {
+                if (el) playheadRefs.current.set(stem.name, el);
+                else playheadRefs.current.delete(stem.name);
+              }}
+              onMute={() => toggleMute(stem.name)}
+              onSolo={() => toggleSolo(stem.name)}
+              onVolume={(v) => setLane(stem.name, { volume: v })}
+              onSeek={seek}
+              onReveal={() => onReveal(stem.path)}
+              onCopyPath={() => onCopyPath(stem.path)}
+              onCopyEmbed={() => onCopyEmbed(stem.path, stem.name)}
+              onExtractMidi={() => onExtractMidi(stem.path, stem.name)}
+              onDelete={() => onDelete(stem.path, stem.name)}
+              beats={showBeats ? beats : undefined}
+              loop={loop}
+              loopDraft={loopDraft}
+              onSetLoopPoint={setLoopPoint}
+              dragSel={dragSel}
+              onDragStart={(t) => setDragSel({ a: t, b: t })}
+              onDragUpdate={(t) =>
+                setDragSel((prev) => (prev ? { ...prev, b: t } : null))
+              }
+              onSetLoopRange={setLoopRange}
+              onDragCancel={() => setDragSel(null)}
+              viewStart={viewStart}
+              viewEnd={viewEnd}
+              onZoom={zoomAt}
+              onPan={panBy}
+            />
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
@@ -1210,11 +1214,11 @@ function Transport({
       </span>
       {bpm != null && Number.isFinite(bpm) && (
         <span
-          className="text-meta font-mono tabular-nums shrink-0 select-none rounded px-1.5 py-0.5"
+          className="text-meta font-mono tabular-nums shrink-0 select-none rounded-full px-2 py-0.5"
           title={`Tempo · ${bpm.toFixed(1)} BPM (librosa beat track on drums stem)`}
           style={{
-            background: 'rgba(255,255,255,0.04)',
-            color: 'var(--text-secondary)',
+            background: 'var(--bg-elev)',
+            color: 'var(--fg-mute)',
             border: '1px solid var(--hairline)',
           }}
         >
@@ -1296,16 +1300,11 @@ function Transport({
         }}
         onDoubleClick={() => onPlaybackRate(1)}
         title={`Speed: ${playbackRate.toFixed(2)}× — click to cycle, double-click to reset (changes pitch too)`}
-        className="text-meta font-mono tabular-nums shrink-0 select-none rounded px-1.5 py-0.5 transition-colors"
+        className="text-meta font-mono tabular-nums shrink-0 select-none rounded-full px-2 py-0.5 transition-colors ring-focus"
         style={{
-          background:
-            playbackRate === 1 ? 'transparent' : 'rgba(var(--stash-accent-rgb), 0.12)',
-          color:
-            playbackRate === 1 ? 'var(--text-secondary)' : 'rgb(var(--stash-accent-rgb))',
-          border:
-            playbackRate === 1
-              ? '1px solid var(--hairline)'
-              : '1px solid rgba(var(--stash-accent-rgb), 0.32)',
+          background: playbackRate === 1 ? 'transparent' : 'var(--accent-soft)',
+          color: playbackRate === 1 ? 'var(--fg-mute)' : 'rgb(var(--stash-accent-rgb))',
+          border: playbackRate === 1 ? '1px solid var(--hairline)' : '1px solid transparent',
         }}
       >
         {playbackRate.toFixed(2)}×
@@ -1324,11 +1323,10 @@ function Transport({
           type="button"
           onClick={onClearLoop}
           title="Clear loop region"
-          className="text-meta font-mono tabular-nums shrink-0 select-none rounded px-1.5 py-0.5 transition-colors"
+          className="text-meta font-mono tabular-nums shrink-0 select-none rounded-full px-2 py-0.5 transition-colors ring-focus"
           style={{
-            background: 'rgba(var(--stash-accent-rgb), 0.12)',
+            background: 'var(--accent-soft)',
             color: 'rgb(var(--stash-accent-rgb))',
-            border: '1px solid rgba(var(--stash-accent-rgb), 0.32)',
           }}
         >
           {loop
@@ -1434,17 +1432,15 @@ function ViewportBar({
         onPointerUp={onPointerUp}
         onDoubleClick={onReset}
         className="relative flex-1 cursor-grab active:cursor-grabbing select-none"
-        style={{ background: 'rgba(255,255,255,0.04)', touchAction: 'none' }}
+        style={{ background: 'var(--bg-row-active)', touchAction: 'none' }}
         title="Scroll the zoomed view · double-click resets zoom"
       >
         <div
-          className="absolute top-0 bottom-0 rounded-sm pointer-events-none"
+          className="absolute top-0 bottom-0 rounded-full pointer-events-none"
           style={{
             left: `${left}%`,
             width: `${Math.max(2, width)}%`,
             background: 'rgba(var(--stash-accent-rgb), 0.55)',
-            boxShadow:
-              'inset 1px 0 0 rgba(var(--stash-accent-rgb), 0.95), inset -1px 0 0 rgba(var(--stash-accent-rgb), 0.95)',
           }}
         />
       </div>
@@ -1536,19 +1532,15 @@ function ChordRibbon({
   if (!chords) {
     return (
       <div className="flex items-center justify-end px-3 py-1 border-b [border-color:var(--hairline)]">
-        <button
-          type="button"
+        <Button
+          size="xs"
+          variant="soft"
+          tone="accent"
           onClick={onDetect}
           disabled={busy || !onDetect}
-          className="text-meta px-2 py-0.5 rounded transition-colors disabled:opacity-50"
-          style={{
-            background: 'rgba(var(--stash-accent-rgb), 0.10)',
-            color: 'rgb(var(--stash-accent-rgb))',
-            border: '1px solid rgba(var(--stash-accent-rgb), 0.30)',
-          }}
         >
           {busy ? 'Detecting chords…' : 'Detect chords'}
-        </button>
+        </Button>
       </div>
     );
   }
@@ -1563,7 +1555,7 @@ function ChordRibbon({
   return (
     <div
       className="relative h-8 border-b [border-color:var(--hairline)] flex"
-      style={{ background: 'rgba(0,0,0,0.25)' }}
+      style={{ background: 'var(--bg-row-active)' }}
     >
       {leftGutterPx > 0 && (
         <div
@@ -1603,7 +1595,7 @@ function ChordRibbon({
               width: `${Math.max(0.3, width)}%`,
               background: tint,
               color: 'rgb(var(--stash-accent-rgb))',
-              borderRight: '1px solid rgba(255,255,255,0.06)',
+              borderRight: '1px solid var(--hairline)',
               fontSize: 13,
               fontWeight: 600,
               overflow: 'hidden',
@@ -2020,7 +2012,7 @@ function StemLane({
 
   return (
     <li
-      className="group flex items-stretch gap-2 px-2 py-1.5 hover:[background:rgba(255,255,255,0.02)]"
+      className="group flex items-stretch gap-2 px-2 py-1.5 hover:[background:var(--bg-hover)]"
       data-testid={`mixer-lane-${name}`}
     >
       <div className="flex flex-col gap-1 w-28 shrink-0 justify-between">
@@ -2198,7 +2190,6 @@ function StemLane({
             left: playheadLeft,
             width: 1,
             background: `rgba(${rgb}, 0.95)`,
-            boxShadow: `0 0 6px rgba(${rgb}, 0.7)`,
             opacity: playheadVisible ? 1 : 0,
           }}
         />

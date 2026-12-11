@@ -17,7 +17,10 @@ import {
   IconTuningFork,
 } from './ui/icons';
 import { PedalSelect } from '../../../shared/ui/PedalSelect';
-import {MasterBar} from "./MasterBar.tsx";
+import { IconButton } from '../../../shared/ui/IconButton';
+import { SegmentedControl } from '../../../shared/ui/SegmentedControl';
+import { Tooltip } from '../../../shared/ui/Tooltip';
+import { MasterBar } from './MasterBar';
 import { InlineTuner } from './InlineTuner';
 import { useNotify } from './useNotify';
 
@@ -32,26 +35,12 @@ interface ToolbarProps {
   onToggleTuner: () => void;
 }
 
-// бренд-гліф: медіатор (guitar pick) — упізнаваний знак гітарного процесора.
-// LED стану зʼєднання живе окремо як `.status-led` поверх плитки.
-const BrandGlyph = () => (
-  <svg width="18" height="18" viewBox="0 0 32 32" aria-hidden="true">
-    <path
-      d="M16 5.5C20 5.5 26 7 26 13C26 18 20 26.5 16 26.5C12 26.5 6 18 6 13C6 7 12 5.5 16 5.5Z"
-      fill="#f3f7fb"
-    />
-    {/* симетричний блик угорі для обʼєму */}
-    <path
-      d="M16 8C19 8 22.5 9 22.5 12.5"
-      fill="none"
-      stroke="#ffffff"
-      strokeOpacity="0.7"
-      strokeWidth="1.3"
-      strokeLinecap="round"
-    />
-  </svg>
-);
+type View = 'chain' | 'live' | 'circle' | 'drums';
 
+/** Editor header — a floating row on the canvas (no edge-to-edge strip):
+ *  connection status pill · patch pill (prev / name / next) · master levels ·
+ *  action chips · view switch. The status pill doubles as the connect menu
+ *  while offline and carries the latest device status line in its tooltip. */
 export const Toolbar = ({
   onOpenPatch,
   onOpenSettings,
@@ -64,6 +53,7 @@ export const Toolbar = ({
   const connecting = useStore((s) => s.connecting);
   const transport = useStore((s) => s.transport);
   const deviceName = useStore((s) => s.deviceName);
+  const statusText = useStore((s) => s.statusText);
   const locked = useStore((s) => s.locked);
   const saveEnabled = useStore((s) => s.saveEnabled);
   const liveView = useStore((s) => s.liveView);
@@ -75,27 +65,33 @@ export const Toolbar = ({
 
   const deviceLabel = connected
     ? transport === 'ble'
-      ? deviceName
+      ? deviceName || 'GP-5 · BLE'
       : 'GP-5 · USB'
     : connecting
       ? 'Connecting…'
-      : 'Offline';
+      : 'Connect GP-5';
+
+  const view: View = drumsView ? 'drums' : circleView ? 'circle' : liveView ? 'live' : 'chain';
+  const setView = (v: View) =>
+    setState({ liveView: v === 'live', circleView: v === 'circle', drumsView: v === 'drums' });
+
+  const dotClass = connected ? 'on' : connecting ? 'connecting' : '';
+  const pill = 've-status-pill inline-flex h-12 min-w-0 items-center gap-2.5 rounded-full px-5 text-body font-medium whitespace-nowrap';
 
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      {/* ── Бренд-плитка = кнопка конекту: офлайн → дропдаун USB/BLE,
-             підключено / в процесі → статичний індикатор стану ── */}
+    <div className="relative z-30 flex shrink-0 items-center gap-3">
+      {/* ── Connection status pill (offline → USB / BLE connect menu) ── */}
       {!connected && !connecting ? (
         <Dropdown
           label={
             <>
-              <BrandGlyph />
-              <span className="status-led absolute -right-0.5 -bottom-0.5" />
+              <span className="status-led" />
+              <span className="truncate">{deviceLabel}</span>
             </>
           }
-          buttonClass="brand-tile relative h-8 w-8 shrink-0 cursor-pointer transition hover:brightness-110"
+          buttonClass={`${pill} ring-focus cursor-pointer`}
           dataId="btn_connect"
-          title="Connect GP-5 — choose Bluetooth or USB (MIDI). Use a Web Bluetooth + Web MIDI enabled browser."
+          title={statusText}
         >
           {(close) => (
             <>
@@ -121,64 +117,96 @@ export const Toolbar = ({
           )}
         </Dropdown>
       ) : (
-        <span
-          className="brand-tile relative h-8 w-8 shrink-0"
-          title={deviceLabel}
-        >
-          <BrandGlyph />
-          <span
-            className={`status-led absolute -right-0.5 -bottom-0.5 ${connected ? 'on' : 'connecting'}`}
-          />
-        </span>
+        <Tooltip label={statusText} side="bottom">
+          <span className={pill} data-id={connecting ? 'connecting_label' : 'device_status'}>
+            <span className={`status-led ${dotClass}`} />
+            <span className="max-w-[140px] truncate">{deviceLabel}</span>
+            {connected && (
+              <span className="-mr-3">
+                <IconButton
+                  data-testid="btn_disconnect"
+                  tone="danger"
+                  size="sm"
+                  title="Disconnect GP-5"
+                  disabled={locked}
+                  onClick={() => disconnect()}
+                >
+                  <IconDisconnect />
+                </IconButton>
+              </span>
+            )}
+          </span>
+        </Tooltip>
       )}
 
-      {/* ── Індикатор спроби підключення ── */}
-      {connecting && (
-        <span
-          className="text-meta font-medium text-ve-dim"
-          data-id="connecting_label"
-        >
-          Connecting…
-        </span>
-      )}
-
-      {/* ── Навігація по пресетах ── */}
-      <div className="flex min-w-[140px] flex-1 items-stretch gap-1 sm:max-w-[320px]">
-        <button
-          data-id="btn_previous"
-          className="btn btn-chrome px-2.5"
+      {/* ── Patch pill: prev · name (picker) · next ── */}
+      <div className="flex h-12 w-[280px] min-w-[200px] items-center gap-1 rounded-full px-1.5 [background:var(--bg-pane)]">
+        <IconButton
+          size="lg"
+          data-testid="btn_previous"
           disabled={locked}
-          type="button"
           title="Previous patch"
           onClick={() => prevPatch()}
         >
           <IconChevronLeft />
-        </button>
+        </IconButton>
         <PedalSelect
           dataId="listPatches"
+          size="lg"
           className="min-w-0 flex-1"
           disabled={locked}
           value={currentPatchNumber}
-          placeholder="—"
+          placeholder="No patch"
           options={patchNames.map((n, i) => ({
             value: i,
             label: `${String(i).padStart(2, '0')} · ${n}`,
           }))}
           onChange={(v) => selectPatch(v)}
         />
-        <button
-          data-id="btn_next"
-          className="btn btn-chrome px-2.5"
+        <IconButton
+          size="lg"
+          data-testid="btn_next"
           disabled={locked}
-          type="button"
           title="Next patch"
           onClick={() => nextPatch()}
         >
           <IconChevronRight />
-        </button>
+        </IconButton>
+      </div>
+
+      <MasterBar />
+
+      {/* ── Action chips ── */}
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {tunerLive && <InlineTuner onExpand={onOpenTuner} />}
+        <IconButton
+          size="lg"
+          data-testid="btn_show_tuner"
+          active={tunerLive}
+          title={tunerLive ? 'Stop live tuner' : 'Live tuner'}
+          onClick={onToggleTuner}
+        >
+          <IconTuningFork />
+        </IconButton>
+        <IconButton size="lg" data-testid="btn_preset_ai" title="AI preset generator" onClick={onOpenPresetAi}>
+          <IconMagic />
+        </IconButton>
+        {/* `ve-save-slot` keeps the accent ink on the save icon while the
+            patch has unsaved edits (the button is disabled otherwise). */}
+        <span className="ve-save-slot inline-flex">
+          <IconButton
+            size="lg"
+            data-testid="btn_save_patch"
+            disabled={!saveEnabled}
+            title="Save patch to device"
+            onClick={() => savePatchToDevice()}
+          >
+            <IconSave />
+          </IconButton>
+        </span>
         <Dropdown
           label={<IconDownload />}
-          buttonClass="btn btn-chrome h-full px-2.5"
+          buttonClass="icon-btn icon-btn-default icon-btn--lg ring-focus"
           disabled={locked}
           title="Export / import preset (file, JSON)"
           align="right"
@@ -224,117 +252,41 @@ export const Toolbar = ({
             </>
           )}
         </Dropdown>
+        <IconButton
+          size="lg"
+          data-testid="btn_show_patch"
+          disabled={locked}
+          title="Patch settings (CTL)"
+          onClick={onOpenPatch}
+        >
+          <IconSliders />
+        </IconButton>
+        <IconButton
+          size="lg"
+          data-testid="btn_show_settings"
+          disabled={locked}
+          title="Global device settings"
+          onClick={onOpenSettings}
+        >
+          <IconGear />
+        </IconButton>
       </div>
-      <MasterBar />
-      {/* ── Дії (іконки + tooltip — підписи у тултипах, щоб не переносити рядок) ── */}
-      <div className="ml-auto flex items-center gap-1.5">
-        <div className="seg-group">
-          <button
-            type="button"
-            data-id="btn_preset_ai"
-            className="seg-btn px-2"
-            title="AI preset generator"
-            onClick={onOpenPresetAi}
-          >
-            <IconMagic />
-          </button>
-          <button
-            type="button"
-            data-id="btn_show_tuner"
-            className={`seg-btn px-2 ${tunerLive ? 'active' : ''}`}
-            aria-pressed={tunerLive}
-            title={tunerLive ? 'Stop live tuner' : 'Live tuner'}
-            onClick={onToggleTuner}
-          >
-            <IconTuningFork />
-          </button>
-          {tunerLive && <InlineTuner onExpand={onOpenTuner} />}
-          <button
-            type="button"
-            data-id="btn_save_patch"
-            className={`seg-btn px-2 ${saveEnabled ? 'accent' : ''}`}
-            disabled={!saveEnabled}
-            title="Save patch to device"
-            onClick={() => savePatchToDevice()}
-          >
-            <IconSave />
-          </button>
-          <button
-            type="button"
-            data-id="btn_show_patch"
-            className="seg-btn px-2"
-            disabled={locked}
-            title="Patch settings (CTL)"
-            onClick={onOpenPatch}
-          >
-            <IconSliders />
-          </button>
-          <button
-            type="button"
-            data-id="btn_show_settings"
-            className="seg-btn px-2"
-            disabled={locked}
-            title="Global device settings"
-            onClick={onOpenSettings}
-          >
-            <IconGear />
-          </button>
-        </div>
 
-        <div className="seg-group">
-          <button
-            type="button"
-            data-id="live_switch"
-            className={`seg-btn px-3 ${liveView ? 'active' : ''}`}
-            disabled={locked}
-            aria-pressed={liveView}
-            title="Live performance view"
-            onClick={() => setState({ liveView: !liveView, circleView: false, drumsView: false })}
-          >
-            Live
-          </button>
-          {/* Circle of fifths is a standalone music-theory tool (its own
-              store + Rust command) with no dependency on the GP-5 — so it
-              stays reachable while the editor is `locked` (no device / still
-              connecting). Live, by contrast, mirrors the device's live state
-              and keeps the lock. */}
-          <button
-            type="button"
-            data-id="circle_switch"
-            className={`seg-btn px-3 ${circleView ? 'active' : ''}`}
-            aria-pressed={circleView}
-            title="Circle of fifths"
-            onClick={() => setState({ circleView: !circleView, liveView: false, drumsView: false })}
-          >
-            Circle
-          </button>
-          {/* Drum machine — standalone like Circle, so it stays reachable
-              without a connected GP-5. */}
-          <button
-            type="button"
-            data-id="drums_switch"
-            className={`seg-btn px-3 ${drumsView ? 'active' : ''}`}
-            aria-pressed={drumsView}
-            title="Drum machine"
-            onClick={() => setState({ drumsView: !drumsView, liveView: false, circleView: false })}
-          >
-            Drums
-          </button>
-        </div>
-
-        {connected && (
-          <button
-            type="button"
-            data-id="btn_disconnect"
-            className="btn btn-ghost px-2.5 text-ve-dim hover:text-ve-danger"
-            title="Disconnect GP-5"
-            disabled={locked}
-            onClick={() => disconnect()}
-          >
-            <IconDisconnect />
-          </button>
-        )}
-      </div>
+      {/* ── View switch. Circle / Drums are standalone tools with no GP-5
+             dependency, so they stay reachable while the editor is locked;
+             Live mirrors the device and keeps the lock. ── */}
+      <SegmentedControl<View>
+        ariaLabel="Editor view"
+        className="ve-view-switch shrink-0"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'chain', label: 'Chain', title: 'Signal chain editor' },
+          { value: 'live', label: 'Live', title: 'Live performance view', disabled: locked && !liveView },
+          { value: 'circle', label: 'Circle', title: 'Circle of fifths' },
+          { value: 'drums', label: 'Drums', title: 'Drum machine' },
+        ]}
+      />
     </div>
   );
 };

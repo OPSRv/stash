@@ -34,7 +34,7 @@ const Demo = ({ items }: { items: ContextMenuItem[] }) => {
         className="t-tertiary text-[12px]"
         style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}
       >
-        Клац правою кнопкою в межах цього прямокутника
+        Right-click anywhere inside this rectangle
       </p>
       {pos && (
         <ContextMenu
@@ -54,9 +54,9 @@ export const Basic: Story = {
   render: () => (
     <Demo
       items={[
-        { kind: 'action', label: 'Скопіювати', shortcut: '⌘C', icon: <CopyIcon size={12} />, onSelect: () => {} },
-        { kind: 'action', label: 'Відкрити у вкладці', icon: <ExternalIcon size={12} />, onSelect: () => {} },
-        { kind: 'action', label: 'Запінити', icon: <PinIcon size={12} />, onSelect: () => {} },
+        { kind: 'action', label: 'Copy', shortcut: '⌘C', icon: <CopyIcon size={12} />, onSelect: () => {} },
+        { kind: 'action', label: 'Open in tab', icon: <ExternalIcon size={12} />, onSelect: () => {} },
+        { kind: 'action', label: 'Pin', icon: <PinIcon size={12} />, onSelect: () => {} },
       ]}
     />
   ),
@@ -66,13 +66,13 @@ export const WithSeparatorAndDanger: Story = {
   render: () => (
     <Demo
       items={[
-        { kind: 'action', label: 'Скопіювати', shortcut: '⌘C', icon: <CopyIcon size={12} />, onSelect: () => {} },
-        { kind: 'action', label: 'Відкрити у вкладці', icon: <ExternalIcon size={12} />, onSelect: () => {} },
+        { kind: 'action', label: 'Copy', shortcut: '⌘C', icon: <CopyIcon size={12} />, onSelect: () => {} },
+        { kind: 'action', label: 'Open in tab', icon: <ExternalIcon size={12} />, onSelect: () => {} },
         { kind: 'separator' },
-        { kind: 'action', label: 'Заархівувати', onSelect: () => {} },
+        { kind: 'action', label: 'Archive', onSelect: () => {} },
         { kind: 'action', label: 'Disabled action', onSelect: () => {}, disabled: true },
         { kind: 'separator' },
-        { kind: 'action', label: 'Видалити', tone: 'danger', icon: <TrashIcon size={12} />, shortcut: '⌫', onSelect: () => {} },
+        { kind: 'action', label: 'Delete', tone: 'danger', icon: <TrashIcon size={12} />, shortcut: '⌫', onSelect: () => {} },
       ]}
     />
   ),

@@ -38,7 +38,7 @@ export const CodePreview = ({
     <div className={`flex flex-col gap-1.5 ${className ?? ''}`}>
       {filename && (
         <div
-          className="text-[11px] font-mono text-white/45 truncate"
+          className="text-[11px] font-mono t-tertiary truncate"
           title={filename}
         >
           {filename}

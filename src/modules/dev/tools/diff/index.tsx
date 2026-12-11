@@ -8,7 +8,6 @@ export const diffTool: DevTool = {
   id: 'diff',
   title: 'Compare',
   description: 'Diff two texts — code line-by-line or JSON as a structural tree.',
-  gradient: ['#34d399', '#0ea5e9'],
   icon: (
     <svg
       width="18"

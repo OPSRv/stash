@@ -21,7 +21,7 @@ export const GeneralTab = ({
   <SettingsTab>
     <WindowSection autostartOn={autostartOn} onToggleAutostart={onToggleAutostart} />
     <BrowserSection settings={settings} onChange={onChange} />
-    <SettingsSection label="INTEGRATIONS">
+    <SettingsSection label="Integrations">
       <StashCliRow />
     </SettingsSection>
     <OledSection />

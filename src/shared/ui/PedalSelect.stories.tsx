@@ -14,9 +14,6 @@ const meta = {
   title: 'Inputs/PedalSelect',
   component: PedalSelect,
   tags: ['autodocs'],
-  parameters: {
-    backgrounds: { default: 'dark' },
-  },
   args: {
     value: 0,
     onChange: () => {},
@@ -25,6 +22,7 @@ const meta = {
   argTypes: {
     disabled: { control: 'boolean' },
     placeholder: { control: 'text' },
+    size: { control: 'inline-radio', options: ['md', 'lg'] },
   },
 } satisfies Meta<typeof PedalSelect>;
 
@@ -49,6 +47,15 @@ export const Disabled: Story = {
   args: { disabled: true },
   render: (args) => (
     <div style={{ width: 240 }}>
+      <PedalSelect {...args} />
+    </div>
+  ),
+};
+
+export const Large: Story = {
+  args: { size: 'lg' },
+  render: (args) => (
+    <div style={{ width: 280 }}>
       <PedalSelect {...args} />
     </div>
   ),

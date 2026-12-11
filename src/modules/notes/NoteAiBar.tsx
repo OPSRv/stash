@@ -199,16 +199,9 @@ export const NoteAiBar = ({
 
   return (
     <div
-      className="floating-panel absolute flex flex-col gap-1.5 px-3 py-2 z-20"
-      style={{
-        // Refresh-2026-04: Cursor-style bar pinned 14 px above the bottom
-        // edge of the pane. Chrome (surface, border, shadow, radius) lives
-        // in the shared `.floating-panel` design-system utility so the AI
-        // bar, context menu, and any future popover stay in sync.
-        left: 14,
-        right: 14,
-        bottom: 14,
-      }}
+      // Bento: an inner surface docked at the bottom of the editor card
+      // (in flow, flat — no floating shadow).
+      className="flex flex-col gap-2 p-3 rounded-[var(--r-card-inner)] [background:var(--bg-elev)]"
       data-testid="note-ai-bar"
     >
       <div className="flex items-center gap-2 min-w-0">
@@ -316,11 +309,10 @@ export const NoteAiBar = ({
         disabled={!aiReady || isStreaming}
         rows={2}
         maxLength={8000}
-        className="w-full resize-none rounded-md px-2 py-1.5 text-body t-primary nice-scroll"
+        className="w-full resize-none rounded-[var(--r-card-inner)] px-3 py-2 text-body t-primary"
         style={{
-          // Dark recess matching Terminal's compose textarea.
-          background: 'rgba(0, 0, 0, 0.28)',
-          border: '1px solid var(--color-border-hair, rgba(255,255,255,0.08))',
+          // Recessed compose field on the elevated AI surface.
+          background: 'var(--bg-pane)',
           minHeight: 48,
           maxHeight: 160,
         }}

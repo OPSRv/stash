@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { PanelUnavailable } from './PanelUnavailable';
 
 import { Button } from '../../../shared/ui/Button';
 import { NumberInput } from '../../../shared/ui/NumberInput';
@@ -74,7 +75,9 @@ export function NotificationsPanel() {
     }
   };
 
-  if (!settings) return null;
+  if (!settings) {
+    return error ? <PanelUnavailable title="Telegram unavailable" error={error} /> : null;
+  }
 
   return (
     <>

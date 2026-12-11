@@ -159,6 +159,7 @@ export const Surfaces: Story = {
       <Grid cols={2}>
         <Swatch name="Hover" cssVar="--bg-hover" hint="rgba(0,0,0,0.04) on dark" />
         <Swatch name="Row active" cssVar="--bg-row-active" />
+        <Swatch name="Track" cssVar="--bg-track" hint="unfilled gauges, sliders, progress" />
       </Grid>
     </div>
   ),
@@ -404,6 +405,7 @@ export const Radii: Story = {
         <RadiusBox token="--r-xl" label="AI bar, attachments" px={10} />
         <RadiusBox token="--r-2xl" label="modals" px={12} />
         <RadiusBox token="--r-window" label="popup window" px={11} />
+        <RadiusBox token="--r-card" label="soft data cards" px={18} />
       </Grid>
     </div>
   ),

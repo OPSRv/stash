@@ -4,6 +4,7 @@ import { IconButton } from '../../../shared/ui/IconButton';
 import { Input } from '../../../shared/ui/Input';
 import {
   FolderIcon,
+  MicIcon,
   PencilIcon,
   PlayIcon,
   StarIcon,
@@ -93,8 +94,13 @@ export const RecordingRow = ({
   };
 
   const row = (
-    <div className="recorder-row-inner group relative flex flex-col gap-1.5 rounded-[8px] px-2 py-2 hover:bg-[var(--bg-hover)]">
-      <div className="flex items-center gap-2">
+    <div className="recorder-row-inner recorder-take group relative flex flex-col gap-2 p-3">
+      <div className="flex items-center gap-3">
+        {!rec.has_video && (
+          <span className="recorder-take-icon" aria-hidden>
+            <MicIcon size={16} />
+          </span>
+        )}
         {rec.has_video && (
           // Mouse shortcut into the player; the Play button below is the
           // accessible control, so the poster itself stays out of the a11y tree.
@@ -111,10 +117,10 @@ export const RecordingRow = ({
                 <VideoIcon size={16} />
               </div>
             )}
-            <div className="take-thumb-play absolute inset-0 flex items-center justify-center bg-black/35 text-white">
+            <div className="take-thumb-play recorder-scrim absolute inset-0 flex items-center justify-center">
               <PlayIcon size={14} />
             </div>
-            <span className="absolute bottom-0.5 right-0.5 rounded-[3px] bg-black/65 px-1 text-meta leading-tight tabular-nums text-white">
+            <span className="absolute bottom-0.5 right-0.5 recorder-scrim rounded-full px-1 text-meta leading-tight tabular-nums">
               {formatDuration(rec.duration_ms, { unit: 'ms', includeHours: 'never' })}
             </span>
           </div>
@@ -143,9 +149,7 @@ export const RecordingRow = ({
             />
           ) : (
             <div className="select-none">
-              <div className="truncate text-body t-primary" title={rec.name}>
-                {rec.name}
-              </div>
+              <div className="truncate text-body font-medium t-primary">{rec.name}</div>
               <div className="flex items-center gap-1 truncate text-meta t-tertiary">
                 {formatWhen(rec.created_at)}
                 {rec.device ? ` · ${shortDeviceLabel(rec.device)}` : ''}
@@ -170,7 +174,8 @@ export const RecordingRow = ({
         </IconButton>
 
         {!editing && (
-          <div className="flex items-center">
+          // Secondary actions reveal on hover / keyboard focus of the tile.
+          <div className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none">
             <IconButton onClick={() => setEditing(true)} title="Rename">
               <PencilIcon size={13} />
             </IconButton>

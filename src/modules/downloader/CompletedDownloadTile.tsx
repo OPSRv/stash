@@ -15,6 +15,7 @@ import {
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { ContextMenu, type ContextMenuItem } from '../../shared/ui/ContextMenu';
 import { Spinner } from '../../shared/ui/Spinner';
+import { IconButton } from '../../shared/ui/IconButton';
 import { Tooltip } from '../../shared/ui/Tooltip';
 import { TranscriptArea } from '../../shared/ui/TranscriptArea';
 import { useTranscription, type TranscriptionHandlers } from '../../shared/hooks/useTranscription';
@@ -63,10 +64,10 @@ const ChipButton = ({ onClick, label, title, icon, pressed }: ChipButtonProps) =
       type="button"
       onClick={onClick}
       aria-pressed={pressed}
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-meta border [border-color:var(--hairline)] transition-colors ${
+      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-meta ring-focus transition-colors ${
         pressed
-          ? 't-primary [background:var(--bg-active,rgba(255,255,255,0.08))]'
-          : 't-secondary [background:rgba(255,255,255,0.025)] hover:t-primary hover:[background:rgba(255,255,255,0.06)]'
+          ? 'accent-fg [background:var(--accent-soft)]'
+          : 't-secondary [background:var(--bg-pane)] hover:t-primary hover:[background:var(--bg-window)]'
       }`}
     >
       {icon}
@@ -392,12 +393,12 @@ const CompletedDownloadTileImpl = ({
 
   return (
     <div
-      className={`group relative rounded-lg overflow-hidden [background:var(--bg-hover)] border [border-color:var(--hairline)] transition-shadow hover:shadow-lg hover:shadow-black/30 ${failed ? 'cursor-default' : 'cursor-pointer'}`}
+      className={`group relative rounded-[var(--r-card-inner)] overflow-hidden [background:var(--bg-elev)] transition-colors ${failed ? 'cursor-default' : 'cursor-pointer'}`}
       onClick={onTileClick}
       onContextMenu={onContextMenu}
     >
       <div
-        className="aspect-video relative bg-black/60"
+        className="aspect-video relative [background:var(--bg-track)]"
         title={failed ? job.error ?? 'Download failed' : undefined}
       >
         {job.thumbnail_url ? (
@@ -445,21 +446,17 @@ const CompletedDownloadTileImpl = ({
             </button>
           </Tooltip>
         )}
-        <Tooltip label="Delete">
-          <button
-            onClick={openDelete}
-            className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md items-center justify-center hidden group-hover:flex bg-black/[0.55] backdrop-blur-sm ring-1 ring-white/15"
-            aria-label="Delete"
-          >
-            <CloseIcon className="text-white" size={12} />
-          </button>
-        </Tooltip>
+        <div className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity motion-reduce:transition-none">
+          <IconButton size="lg" title="Delete" tone="danger" onClick={(e) => openDelete(e as React.MouseEvent)}>
+            <CloseIcon size={12} />
+          </IconButton>
+        </div>
       </div>
 
       {/* Info section — title above, compact action chips below. The
           chips replace the old full-width Transcribe/Stems buttons that
           made the card visually bottom-heavy. */}
-      <div className="px-2.5 py-2 flex flex-col gap-1.5">
+      <div className="px-3 py-2.5 flex flex-col gap-2">
         <div
           className="text-body t-primary font-medium leading-snug line-clamp-2"
           title={titleText}
@@ -479,7 +476,7 @@ const CompletedDownloadTileImpl = ({
               icon={<ExternalIcon size={11} />}
             />
             {showTranscript && transcribing && (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-meta t-secondary [background:var(--bg-hover-strong,rgba(255,255,255,0.05))] border [border-color:var(--hairline)]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-meta t-secondary [background:var(--bg-pane)]">
                 <Spinner size={10} />
                 Transcribing…
               </span>
@@ -488,7 +485,7 @@ const CompletedDownloadTileImpl = ({
               <Tooltip label="Retry transcription">
                 <button
                   onClick={transcribe}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-meta text-amber-300/90 [background:rgba(251,191,36,0.08)] border [border-color:rgba(251,191,36,0.25)] hover:[background:rgba(251,191,36,0.14)] transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-meta ring-focus [color:var(--color-warning-fg)] [background:var(--color-warning-bg)] border [border-color:var(--color-warning-border)] hover:brightness-110 transition-colors"
                 >
                   <ReuseIcon size={11} />
                   Transcription failed
@@ -533,7 +530,7 @@ const CompletedDownloadTileImpl = ({
                   onClick={() => onExtractSubtitles!(job)}
                   disabled={extractingSubtitles}
                   aria-label="Save subtitles to Notes"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-meta border [border-color:var(--hairline)] transition-colors t-secondary [background:rgba(255,255,255,0.025)] hover:t-primary hover:[background:rgba(255,255,255,0.06)] disabled:opacity-50"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-meta ring-focus transition-colors t-secondary [background:var(--bg-pane)] hover:t-primary hover:[background:var(--bg-window)] disabled:opacity-50"
                 >
                   <NoteIcon size={11} />
                   <span>CC</span>

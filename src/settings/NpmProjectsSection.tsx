@@ -83,7 +83,7 @@ export const NpmProjectsSection = ({ projects, onChange }: NpmProjectsSectionPro
   };
 
   return (
-    <SettingsSection label="NPM SCRIPTS" divided={false}>
+    <SettingsSection label="npm scripts" divided={false}>
       <SettingRow
         title="Project folders"
         description="Each folder's package.json scripts appear as a submenu in the tray menu. Picking one opens a new Terminal tab in that folder and runs it."

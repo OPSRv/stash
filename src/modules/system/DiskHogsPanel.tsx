@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Badge } from '../../shared/ui/Badge';
 import { Button } from '../../shared/ui/Button';
 import { CenterSpinner } from '../../shared/ui/CenterSpinner';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
@@ -44,7 +45,7 @@ const ScreenshotsTab = ({ onPending }: { onPending: (p: Pending) => void }) => {
   if (list.length === 0)
     return <EmptyState title="No screenshots found on Desktop" />;
   return (
-    <ul className="divide-y hair">
+    <ul className="flex flex-col gap-0.5 py-1">
       {list.map((s) => (
         <ListItemRow
           key={s.path}
@@ -80,7 +81,7 @@ const IosTab = ({ onPending }: { onPending: (p: Pending) => void }) => {
   if (!list) return <CenterSpinner />;
   if (list.length === 0) return <EmptyState title="No iOS backups found" />;
   return (
-    <ul className="divide-y hair">
+    <ul className="flex flex-col gap-0.5 py-1">
       {list.map((b) => (
         <ListItemRow
           key={b.path}
@@ -120,7 +121,7 @@ const MailTab = ({ onPending }: { onPending: (p: Pending) => void }) => {
   if (!list) return <CenterSpinner />;
   if (list.length === 0) return <EmptyState title="No Mail data found" />;
   return (
-    <ul className="divide-y hair">
+    <ul className="flex flex-col gap-0.5 py-1">
       {list.map((m) => (
         <ListItemRow
           key={m.path}
@@ -172,7 +173,7 @@ const XcodeTab = ({ onPending }: { onPending: (p: Pending) => void }) => {
         </Button>
       </div>
       {list.length === 0 && <EmptyState title="No simulators found" />}
-      <ul className="divide-y hair">
+      <ul className="flex flex-col gap-0.5 py-1">
         {list.map((s) => (
           <ListItemRow
             key={s.path}
@@ -180,9 +181,7 @@ const XcodeTab = ({ onPending }: { onPending: (p: Pending) => void }) => {
               <span className="flex items-center gap-1.5">
                 <span className="truncate">{s.name}</span>
                 {!s.available && (
-                  <span className="text-[10px] px-1 py-px rounded [background:var(--bg-hover)] t-tertiary font-normal">
-                    unavailable
-                  </span>
+                  <Badge tone="neutral" className="font-normal">unavailable</Badge>
                 )}
               </span>
             }
@@ -219,7 +218,7 @@ const TmTab = ({ onPending }: { onPending: (p: Pending) => void }) => {
   if (list.length === 0)
     return <EmptyState title="No local TM snapshots found" description="tmutil returned nothing — disk is clean." />;
   return (
-    <ul className="divide-y hair">
+    <ul className="flex flex-col gap-0.5 py-1">
       {list.map((s) => (
         <ListItemRow
           key={s.name}
@@ -299,7 +298,6 @@ export const DiskHogsPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#ffd86b', '#ff3a6f']}
         icon={
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <circle cx="12" cy="12" r="9" />

@@ -25,14 +25,14 @@ export const DragGhost = ({
       pointerEvents: 'none',
       zIndex: 5000,
       padding: '4px 8px',
-      borderRadius: 6,
+      borderRadius: 999,
       fontSize: 11,
       background: hasTarget
         ? 'var(--stash-accent)'
-        : 'var(--color-bg-elev, #2a2a30)',
+        : 'var(--bg-elev)',
       color: hasTarget
-        ? 'var(--color-text-on-accent, #fff)'
-        : 'var(--color-text-primary, #e7e7ea)',
+        ? 'var(--accent-fg)'
+        : 'var(--fg)',
       boxShadow: '0 6px 18px rgba(0,0,0,0.35)',
       whiteSpace: 'nowrap',
     }}

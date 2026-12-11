@@ -129,8 +129,8 @@ export const PaneHeader = ({
 
   return (
     <div
-      className="flex items-center gap-1 px-2 py-1 shrink-0 border-b hair"
-      style={{ minHeight: 28, overflow: 'visible' }}
+      className="flex items-center gap-1 px-2 pt-1.5 pb-1 shrink-0"
+      style={{ minHeight: 36, overflow: 'visible' }}
     >
       <Tooltip label="Drag to a tab or another pane to compose layouts">
         <span
@@ -144,11 +144,11 @@ export const PaneHeader = ({
             width: 22,
             height: 24,
             flexShrink: 0,
-            borderRadius: 4,
+            borderRadius: 999,
           }}
           onMouseEnter={(e) => {
             (e.currentTarget as HTMLSpanElement).style.background =
-              'rgba(255,255,255,0.06)';
+              'var(--bg-hover)';
           }}
           onMouseLeave={(e) => {
             (e.currentTarget as HTMLSpanElement).style.background = 'transparent';

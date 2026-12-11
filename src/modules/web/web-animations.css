@@ -1,6 +1,10 @@
 @keyframes stash-web-progress {
-  0% { background-position: -40% 0; }
-  100% { background-position: 140% 0; }
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [role='progressbar'] > [style*='stash-web-progress'] { animation: none !important; transform: none; }
 }
 
 @keyframes stash-web-pulse {

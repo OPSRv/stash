@@ -14,21 +14,21 @@ type IconButtonProps = {
    *  most icon buttons live near the top of a scroll container, and a
    *  top-placed tooltip would clip behind the tabs bar above. */
   tooltipSide?: 'top' | 'bottom' | 'left' | 'right';
+  /** `sm` 28 px — dense inline rows. `md` 32 px (default) — hover-reveal
+   *  row actions and toolbars, transparent until hovered. `lg` 36 px —
+   *  filled round chip on `--bg-elev`: card-header actions, shell actions;
+   *  `active` turns it into a solid accent chip. */
+  size?: 'sm' | 'md' | 'lg';
   'data-testid'?: string;
 };
 
-/** Refresh-2026-04 chrome:
- *  - 28 × 28 (was 24) — denser hit-target without bumping into icon-only `Button`.
- *  - Radius `--r-lg` (7 px) instead of Tailwind `rounded-md` (12 px).
- *  - Default state: fully transparent. Hover lifts to `var(--bg-hover)` and
- *    foreground bumps from `--fg-mute` to `--fg`.
- *  - `active` (toggle-on): `var(--accent-fog)` background + accent foreground.
- *  - `tone="danger"`: only colours on hover (red foreground); no red background.
- *
- *  Inline styles are used for the bg / colour swaps because the new tokens
- *  live as CSS variables — Tailwind arbitrary classes for `var(...)` would
- *  read worse. Hover/focus visuals stay in classNames so :hover / :focus
- *  pseudo-classes work without extra JS state.
+/** Round icon-only button. Always pass `title` — it feeds both
+ *  `aria-label` and the shared Tooltip.
+ *  - Default state: transparent (`sm`/`md`) or a filled `--bg-elev` chip
+ *    (`lg`). Hover lifts the background and bumps foreground to `--fg`.
+ *  - `active` (toggle-on): accent-soft fill + accent glyph; on `lg` a solid
+ *    accent chip with `--accent-fg` glyph.
+ *  - `tone="danger"`: only colours on hover (red foreground).
  */
 export const IconButton = ({
   onClick,
@@ -39,8 +39,10 @@ export const IconButton = ({
   stopPropagation = true,
   disabled = false,
   tooltipSide = 'bottom',
+  size = 'md',
   'data-testid': dataTestId,
 }: IconButtonProps) => {
+  const sizeClass = size === 'sm' ? ' icon-btn--sm' : size === 'lg' ? ' icon-btn--lg' : '';
   const stateClass = active
     ? 'icon-btn-active'
     : tone === 'danger'
@@ -58,7 +60,7 @@ export const IconButton = ({
           onClick(e);
         }}
         data-testid={dataTestId}
-        className={`icon-btn ring-focus ${stateClass}`}
+        className={`icon-btn ring-focus ${stateClass}${sizeClass}`}
       >
         {children}
       </button>

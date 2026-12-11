@@ -18,7 +18,7 @@ const Stage = ({ children }: { children: React.ReactNode }) => (
 export const PlainText: Story = {
   render: () => (
     <Stage>
-      <LinkifiedText content="Просто текст без посилань. Кілька рядків, з переносами\n— друга лінія тут." />
+      <LinkifiedText content="Plain text without links. Several lines, with line breaks\n— second line here." />
     </Stage>
   ),
 };
@@ -26,7 +26,7 @@ export const PlainText: Story = {
 export const SingleUrl: Story = {
   render: () => (
     <Stage>
-      <LinkifiedText content="Документація тут: https://tauri.app/v2/guide — відкривається в браузері." />
+      <LinkifiedText content="Docs here: https://tauri.app/v2/guide — opens in the browser." />
     </Stage>
   ),
 };
@@ -35,7 +35,7 @@ export const MultipleUrls: Story = {
   render: () => (
     <Stage>
       <LinkifiedText
-        content={`Корисні ресурси:\n- https://react.dev\n- www.tauri.app/reference\n- https://vitest.dev/guide/cli.html?query=run#run.`}
+        content={`Useful resources:\n- https://react.dev\n- www.tauri.app/reference\n- https://vitest.dev/guide/cli.html?query=run#run.`}
       />
     </Stage>
   ),
@@ -44,7 +44,7 @@ export const MultipleUrls: Story = {
 export const MessyPunctuation: Story = {
   render: () => (
     <Stage>
-      <LinkifiedText content="Глянь (https://example.com/path), або www.stash.dev." />
+      <LinkifiedText content="Take a look (https://example.com/path), or www.stash.dev." />
     </Stage>
   ),
 };

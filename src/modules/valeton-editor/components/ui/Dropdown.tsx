@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Tooltip } from '../../../../shared/ui/Tooltip';
 
 interface Props {
   label: ReactNode;
@@ -36,20 +37,25 @@ export const Dropdown = ({
 
   return (
     <div className="relative" ref={ref}>
-      <button
-        type="button"
-        data-id={dataId}
-        className={buttonClass}
-        disabled={disabled}
-        title={title}
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        {label}
-      </button>
+      {/* Shared CSS Tooltip instead of the native `title=` — the label also
+          doubles as the accessible name for icon-only triggers. */}
+      <Tooltip label={open ? undefined : title} side="bottom">
+        <button
+          type="button"
+          data-id={dataId}
+          className={buttonClass}
+          disabled={disabled}
+          aria-label={title}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {label}
+        </button>
+      </Tooltip>
       {open && (
         <ul
-          className={`ve-menu absolute z-40 mt-1 w-max min-w-[13rem] rounded-lg p-1 ${
+          className={`ve-menu absolute z-40 mt-1 w-max min-w-[13rem] rounded-xl p-1 ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
@@ -71,7 +77,7 @@ export const DropdownItem = ({ onClick, dataId, children }: ItemProps) => (
     <button
       type="button"
       data-id={dataId}
-      className="block w-full cursor-pointer rounded-md px-3 py-1.5 text-left text-sm whitespace-nowrap text-ve-text hover:bg-white/10 hover:text-white"
+      className="block w-full cursor-pointer rounded-lg px-3 py-1.5 text-left text-body whitespace-nowrap text-ve-text hover:bg-[var(--bg-hover)]"
       onClick={onClick}
     >
       {children}

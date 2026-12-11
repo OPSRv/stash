@@ -4,10 +4,10 @@ import { listen } from '@tauri-apps/api/event';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { IconButton } from '../../shared/ui/IconButton';
 import { Button } from '../../shared/ui/Button';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
 import { CopyIcon, DownloadIcon, PlusIcon, CloseIcon } from '../../shared/ui/icons';
 import { useToast } from '../../shared/ui/Toast';
 import { ContextMenu, type ContextMenuItem } from '../../shared/ui/ContextMenu';
-import { accent } from '../../shared/theme/accent';
 import { CanvasStage, type CanvasStageHandle, type ContextMenuInfo } from './CanvasStage';
 import { ToolRail } from './ToolRail';
 import { LayersPanel } from './LayersPanel';
@@ -350,65 +350,75 @@ export const CanvasShell = () => {
   return (
     <div
       ref={rootRef}
-      className="flex h-full w-full flex-col"
+      className="h-full w-full min-h-0"
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
     >
-      {/* project tabs + actions */}
-      <div className="flex items-center gap-1 border-b hair px-1.5 py-1">
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {state.projects.map((p) => {
-            const active = p.id === project.id;
-            return (
-              <div
-                key={p.id}
-                className="group flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-body"
-                style={active ? { background: accent(0.14), boxShadow: `inset 0 0 0 1px ${accent(0.24)}` } : undefined}
-              >
-                {renaming === p.id ? (
-                  <input
-                    autoFocus
-                    defaultValue={p.title}
-                    onBlur={(e) => {
-                      canvasStore.renameProject(p.id, e.target.value || p.title);
-                      setRenaming(null);
-                    }}
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                      if (e.key === 'Escape') setRenaming(null);
-                    }}
-                    className="w-24 bg-transparent outline-none"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => canvasStore.setActive(p.id)}
-                    onDoubleClick={() => setRenaming(p.id)}
-                    className={active ? 't-primary' : 't-tertiary'}
+      <PageCanvas scroll={false} ariaLabel="Canvas editor">
+      {/* Floating pill row on the canvas: project tabs left, actions right. */}
+      <div className="flex shrink-0 items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-1 rounded-full p-1 [background:var(--bg-pane)]">
+          <div className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
+            {state.projects.map((p) => {
+              const active = p.id === project.id;
+              return (
+                <div
+                  key={p.id}
+                  className={`group flex h-9 shrink-0 items-center gap-0.5 rounded-full pl-4 pr-1 text-body font-medium transition-colors ${
+                    active ? '[background:var(--bg-elev)]' : 'hover:[background:var(--bg-hover)]'
+                  }`}
+                >
+                  {renaming === p.id ? (
+                    <input
+                      autoFocus
+                      defaultValue={p.title}
+                      onBlur={(e) => {
+                        canvasStore.renameProject(p.id, e.target.value || p.title);
+                        setRenaming(null);
+                      }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                        if (e.key === 'Escape') setRenaming(null);
+                      }}
+                      className="w-28 bg-transparent outline-none t-primary"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => canvasStore.setActive(p.id)}
+                      onDoubleClick={() => setRenaming(p.id)}
+                      className={`ring-focus rounded-full ${active ? 't-primary' : 't-tertiary'}`}
+                    >
+                      {p.title}
+                    </button>
+                  )}
+                  <span
+                    className={`transition-opacity ${
+                      active ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+                    }`}
                   >
-                    {p.title}
-                  </button>
-                )}
-                <IconButton title="Close tab" onClick={() => onClose(p.id)} tooltipSide="bottom">
-                  <CloseIcon />
-                </IconButton>
-              </div>
-            );
-          })}
-          <IconButton title="New canvas" onClick={() => canvasStore.newProject()}>
+                    <IconButton title="Close tab" onClick={() => onClose(p.id)} tooltipSide="bottom" size="sm">
+                      <CloseIcon />
+                    </IconButton>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <IconButton title="New canvas" onClick={() => canvasStore.newProject()} size="lg">
             <PlusIcon />
           </IconButton>
         </div>
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1 rounded-full p-1 [background:var(--bg-pane)]">
           <IconButton title="Capture region → annotate (⌘⇧S)" onClick={() => void onCaptureImage()}>
             <CaptureImgIcon />
           </IconButton>
           <IconButton title="Capture region → OCR text (⌘⇧O)" onClick={() => void onCaptureText()}>
             <CaptureTextIcon />
           </IconButton>
-          <span className="mx-0.5 h-4 w-px bg-[var(--color-border-hair,rgba(128,128,128,0.2))]" />
+          <span aria-hidden className="mx-1 h-5 w-px [background:var(--hairline-strong)]" />
           <IconButton title="Undo (⌘Z)" disabled={!canvasStore.canUndo(project.id)} onClick={() => canvasStore.undo(project.id)}>
             <UndoIcon />
           </IconButton>
@@ -418,42 +428,57 @@ export const CanvasShell = () => {
           <IconButton title="Fit to view" onClick={() => stageRef.current?.fit()}>
             <FitIcon />
           </IconButton>
+          <span aria-hidden className="mx-1 h-5 w-px [background:var(--hairline-strong)]" />
           <IconButton title="Paste image / layers (⌘V)" onClick={() => void onPaste()}>
             <PasteIcon />
           </IconButton>
           <IconButton title="Save PNG (⌘S)" onClick={() => void onSave()}>
             <DownloadIcon />
           </IconButton>
-          <Button size="sm" variant="soft" leadingIcon={<CopyIcon />} onClick={() => void onCopyVisible()}>
+          <Button size="sm" variant="solid" tone="accent" leadingIcon={<CopyIcon />} onClick={() => void onCopyVisible()}>
             Copy visible
           </Button>
-          <IconButton title={panelOpen ? 'Hide panels' : 'Show panels'} active={panelOpen} onClick={() => setPanelOpen((v) => !v)}>
+          <IconButton
+            title={panelOpen ? 'Hide panels' : 'Show panels'}
+            active={panelOpen}
+            onClick={() => setPanelOpen((v) => !v)}
+            size="lg"
+          >
             <PanelIcon />
           </IconButton>
         </div>
       </div>
 
-      {/* editor body */}
-      <div className="flex min-h-0 flex-1">
+      {/* editor body: floating tool pill · stage card · side cards */}
+      <div className="flex min-h-0 flex-1 gap-(--sp-gap)">
         <ToolRail tool={ui.tool} onPick={(t) => canvasStore.setTool(project.id, t)} />
-        <div className="relative min-w-0 flex-1 bg-[var(--color-bg-canvas)]">
-          <CanvasStage
-            ref={stageRef}
-            project={project}
-            tool={ui.tool}
-            selectedIds={ui.selectedIds}
-            editingId={ui.editingId}
-            onContextMenu={setMenu}
-            onCopyRegion={(url) => void onCopyRegion(url)}
-          />
+        <div className="flex min-w-0 flex-1 flex-col rounded-[var(--r-card)] p-2 [background:var(--bg-pane)]">
+          {/* The measured box: CanvasStage's own `h-full w-full` container
+              is observed by its ResizeObserver, so this wrapper must keep a
+              definite flex size. */}
+          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[var(--r-card-inner)] [background:var(--bg-window)]">
+            <CanvasStage
+              ref={stageRef}
+              project={project}
+              tool={ui.tool}
+              selectedIds={ui.selectedIds}
+              editingId={ui.editingId}
+              onContextMenu={setMenu}
+              onCopyRegion={(url) => void onCopyRegion(url)}
+            />
+          </div>
         </div>
         {panelOpen && (
-          <div className="flex w-64 shrink-0 flex-col border-l hair">
-            {/* Layers is an accordion: open, it takes the flexible space and
-                scrolls internally while the Inspector keeps a fixed share;
-                collapsed, it shrinks to its header so the Inspector claims the
-                whole column and its settings stop needing to scroll. */}
-            <div className={`border-b hair ${layersOpen ? 'min-h-0 flex-1' : 'shrink-0'}`}>
+          <div className="flex w-72 shrink-0 flex-col gap-(--sp-gap)">
+            {/* Layers is an accordion card: open, it takes the flexible
+                space and scrolls internally while the Inspector card keeps a
+                fixed share; collapsed, it shrinks to its header so the
+                Inspector card claims the whole column. */}
+            <div
+              className={`overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)] ${
+                layersOpen ? 'min-h-0 flex-1' : 'shrink-0'
+              }`}
+            >
               <LayersPanel
                 project={project}
                 selectedIds={ui.selectedIds}
@@ -462,14 +487,17 @@ export const CanvasShell = () => {
               />
             </div>
             <div
-              className={`no-scrollbar overflow-y-auto ${layersOpen ? 'shrink-0' : 'min-h-0 flex-1'}`}
-              style={layersOpen ? { height: '42%' } : undefined}
+              className={`no-scrollbar overflow-y-auto rounded-[var(--r-card)] [background:var(--bg-pane)] ${
+                layersOpen ? 'shrink-0' : 'min-h-0 flex-1'
+              }`}
+              style={layersOpen ? { height: '46%' } : undefined}
             >
               <Inspector project={project} selectedIds={ui.selectedIds} />
             </div>
           </div>
         )}
       </div>
+      </PageCanvas>
 
       <ContextMenu
         open={!!menu}

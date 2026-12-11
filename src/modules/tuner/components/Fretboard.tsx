@@ -7,18 +7,16 @@ import {
   type Tuning,
 } from '../tuner.constants';
 
-/* Chromatic fretboard for the big tuner. Two stacked elements:
+/* Chromatic fretboard for the big tuner, drawn flat. Two stacked elements:
  *
- *   1. A chromatic ribbon — the detected note centred between its neighbours,
- *      so the player sees what's a semitone either side at a glance.
+ *   1. A chromatic ribbon — the detected note centred between its neighbours.
  *   2. A horizontal neck — the selected tuning's open strings labelled at the
- *      nut (the *targets*), with the detected note lit at every fret position
- *      it lives on. This is what frees the tuner from a single tuning: it names
- *      and places any note you play, while the tuning is just the overlay of
- *      where you're aiming.
+ *      nut (the *targets*), with the detected note marked at every fret
+ *      position it lives on. Strings, frets and inlays are `--bg-track`
+ *      lines/dots; the detected note is a solid accent dot (success once in
+ *      tune). No halos, no wood, no metal.
  *
- * Pure presentational SVG (mirrors `TunerMeter`'s approach) driven by the live
- * reading. */
+ * Pure presentational SVG driven by the live reading. */
 
 type Props = {
   tuning: Tuning;
@@ -29,9 +27,11 @@ type Props = {
   inTune: boolean;
 };
 
-const GREEN = '#3ddc97';
-const AMBER = '#f5a623';
-const DIM = '#41506280';
+const SUCCESS = 'var(--color-success-fg)';
+const ACCENT = 'var(--stash-accent)';
+const LABEL = 'var(--fg-mute)';
+const FAINT = 'var(--fg-faint)';
+const LINE = 'var(--bg-track)';
 
 // Neck geometry (SVG user units; the element scales to its container width).
 const VIEW_W = 520;
@@ -39,7 +39,7 @@ const PAD_L = 30; // open-string label gutter, left of the nut
 const PAD_R = 14;
 const PAD_T = 12;
 const PAD_B = 16; // fret-number strip
-const STRING_GAP = 15;
+const STRING_GAP = 16;
 
 const RIBBON_SPAN = 3; // cells either side of the centre → 7 total
 
@@ -49,7 +49,7 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
   const neckW = VIEW_W - PAD_L - PAD_R;
   const neckH = (n - 1) * STRING_GAP;
   const viewH = PAD_T + neckH + PAD_B;
-  const tone = inTune ? GREEN : AMBER;
+  const tone = inTune ? SUCCESS : ACCENT;
 
   // Lowest string sits at the bottom (tab convention: high string on top).
   const rowY = (stringIndex: number) => PAD_T + (n - 1 - stringIndex) * STRING_GAP;
@@ -72,7 +72,7 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
           return (
             <span
               key={k}
-              className="tuner-ribbon-cell"
+              className="tuner-ribbon-cell tabular-nums"
               data-cur={cur || undefined}
               data-tuned={(cur && inTune) || undefined}
             >
@@ -98,8 +98,8 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
               y1={PAD_T - 3}
               x2={x}
               y2={PAD_T + neckH + 3}
-              stroke="rgba(255,255,255,0.08)"
-              strokeWidth={1}
+              stroke={LINE}
+              strokeWidth={2}
             />
           );
         })}
@@ -108,8 +108,8 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
           y1={PAD_T - 4}
           x2={PAD_L}
           y2={PAD_T + neckH + 4}
-          stroke="#5d7088"
-          strokeWidth={2.5}
+          stroke={LINE}
+          strokeWidth={4}
           strokeLinecap="round"
         />
 
@@ -120,12 +120,12 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
           if (fret === FRETBOARD_FRETS) {
             return (
               <g key={fret}>
-                <circle cx={x} cy={cy - STRING_GAP} r={2.2} fill="#2b3744" />
-                <circle cx={x} cy={cy + STRING_GAP} r={2.2} fill="#2b3744" />
+                <circle cx={x} cy={cy - STRING_GAP} r={3} fill={LINE} />
+                <circle cx={x} cy={cy + STRING_GAP} r={3} fill={LINE} />
               </g>
             );
           }
-          return <circle key={fret} cx={x} cy={cy} r={2.4} fill="#2b3744" />;
+          return <circle key={fret} cx={x} cy={cy} r={3} fill={LINE} />;
         })}
 
         {/* String lines + open-string note labels (the tuning's targets). */}
@@ -134,7 +134,7 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
           const letter = s.name.replace(/\d+$/, '');
           // Highlight the target whose open note is exactly what we hear.
           const targetHit = lit && s.midi === reading.midi;
-          const labelColor = targetHit ? tone : DIM;
+          const labelColor = targetHit ? tone : LABEL;
           return (
             <g key={s.midi}>
               <line
@@ -142,18 +142,16 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
                 y1={y}
                 x2={PAD_L + neckW}
                 y2={y}
-                stroke="rgba(255,255,255,0.12)"
-                strokeWidth={0.9 + (i / Math.max(1, n - 1)) * 0.8}
+                stroke={LINE}
+                strokeWidth={1.5 + (i / Math.max(1, n - 1)) * 1.5}
               />
               <text
                 x={PAD_L - 15}
                 y={y + 4}
                 fill={labelColor}
                 fontSize={12}
-                fontWeight={700}
-                fontFamily="var(--font-mono)"
+                fontWeight={600}
                 textAnchor="middle"
-                style={targetHit ? { filter: `drop-shadow(0 0 5px ${tone})` } : undefined}
               >
                 {letter}
               </text>
@@ -169,9 +167,8 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
               key={fret}
               x={x}
               y={viewH - 4}
-              fill="#3a4452"
+              fill={FAINT}
               fontSize={9}
-              fontFamily="var(--font-mono)"
               textAnchor="middle"
             >
               {fret}
@@ -185,23 +182,13 @@ export const Fretboard = ({ tuning, reading, hasPitch, inTune }: Props) => {
           const y = rowY(stringIndex);
           return (
             <g key={`${stringIndex}-${fret}`}>
-              <circle cx={x} cy={y} r={7.5} fill={tone} opacity={0.22} />
-              <circle
-                cx={x}
-                cy={y}
-                r={5.5}
-                fill={tone}
-                stroke="#0e1218"
-                strokeWidth={0.8}
-                style={{ filter: `drop-shadow(0 0 5px ${tone})` }}
-              />
+              <circle cx={x} cy={y} r={7} fill={tone} />
               <text
                 x={x}
                 y={y + 3}
-                fill="#0e1218"
+                fill={inTune ? 'var(--bg-window)' : 'var(--accent-fg)'}
                 fontSize={8}
-                fontWeight={800}
-                fontFamily="var(--font-mono)"
+                fontWeight={700}
                 textAnchor="middle"
               >
                 {litLetter(reading.midi)}

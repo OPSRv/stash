@@ -26,13 +26,9 @@ export const MessageBubble = ({ message, showStoppedHint = true }: Props) => {
   return (
     <div className={`flex w-full ${isUser ? 'justify-end' : 'justify-start'}`}>
       <div
-        className={`relative group max-w-[85%] min-w-0 rounded-2xl px-3 py-2 text-body ${
-          isUser ? 't-primary' : 't-primary'
-        }`}
+        className="relative group max-w-[78%] min-w-0 rounded-[var(--r-card-inner)] px-4 py-3 text-body t-primary"
         style={{
-          background: isUser
-            ? accent(0.14)
-            : 'var(--color-surface-muted)',
+          background: isUser ? accent(0.16) : 'var(--bg-elev)',
           // Break long URLs and unbroken tokens so bubbles in narrow
           // sidebars (notes chat @ 340-400 px) don't push content past
           // their own rounded edge.

@@ -6,13 +6,15 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Kbd } from '../../shared/ui/Kbd';
 import { IconButton } from '../../shared/ui/IconButton';
 import { Button } from '../../shared/ui/Button';
-import { Card } from '../../shared/ui/Card';
+import { Card, CardHeader } from '../../shared/ui/Card';
+import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Row } from '../../shared/ui/Row';
 import { SearchInput } from '../../shared/ui/SearchInput';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { AskAiButton } from '../../shared/ui/AskAiButton';
 import { SendToTranslatorButton } from '../../shared/ui/SendToTranslatorButton';
 import {
+  CloseIcon,
   CopyIcon,
   ExternalIcon,
   EyeIcon,
@@ -66,7 +68,6 @@ import { PreviewDialog } from './PreviewDialog';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { ContextMenu, type ContextMenuItem } from '../../shared/ui/ContextMenu';
 import { Lightbox } from '../../shared/ui/Lightbox';
-import { accent } from '../../shared/theme/accent';
 import { copyText } from '../../shared/util/clipboard';
 
 const iso = (ts: number) => {
@@ -813,7 +814,7 @@ export const ClipboardPopup = () => {
         kind: 'action',
         label: 'Paste',
         shortcut: '↵',
-        icon: <ExternalIcon size={12} />,
+        icon: <ExternalIcon size={14} />,
         onSelect: () => {
           if (idx >= 0) pasteAt(idx);
         },
@@ -822,7 +823,7 @@ export const ClipboardPopup = () => {
         kind: 'action',
         label: 'Copy',
         shortcut: '⇧↵',
-        icon: <CopyIcon size={12} />,
+        icon: <CopyIcon size={14} />,
         onSelect: () => {
           if (idx >= 0) copyAt(idx);
         },
@@ -843,13 +844,13 @@ export const ClipboardPopup = () => {
           out.push({
             kind: 'action',
             label: 'Open with default app',
-            icon: <ExternalIcon size={12} />,
+            icon: <ExternalIcon size={14} />,
             onSelect: () => openFile(first.path),
           });
           out.push({
             kind: 'action',
             label: 'Copy first file path',
-            icon: <CopyIcon size={12} />,
+            icon: <CopyIcon size={14} />,
             onSelect: () => {
               void copyText(first.path);
               toast({ title: 'Path copied', variant: 'success', durationMs: 1400 });
@@ -859,7 +860,7 @@ export const ClipboardPopup = () => {
             out.push({
               kind: 'action',
               label: `Copy all ${files.length} paths`,
-              icon: <CopyIcon size={12} />,
+              icon: <CopyIcon size={14} />,
               onSelect: () => {
                 void copyText(files.map((f) => f.path).join('\n'));
                 toast({ title: 'Paths copied', variant: 'success', durationMs: 1400 });
@@ -874,7 +875,7 @@ export const ClipboardPopup = () => {
           out.push({
             kind: 'action',
             label: 'Open in Canvas',
-            icon: <ExternalIcon size={12} />,
+            icon: <ExternalIcon size={14} />,
             onSelect: () => {
               // Copy to the OS clipboard, jump to Canvas, then ping it to
               // paste — twice, so a first-time lazy mount still catches it.
@@ -888,7 +889,7 @@ export const ClipboardPopup = () => {
           out.push({
             kind: 'action',
             label: 'Open in Preview',
-            icon: <ExternalIcon size={12} />,
+            icon: <ExternalIcon size={14} />,
             onSelect: () => openImageInViewer(meta.path),
           });
           out.push({
@@ -900,7 +901,7 @@ export const ClipboardPopup = () => {
           out.push({
             kind: 'action',
             label: 'Copy PNG path',
-            icon: <CopyIcon size={12} />,
+            icon: <CopyIcon size={14} />,
             onSelect: () => {
               void copyText(meta.path);
               toast({ title: 'Path copied', variant: 'success', durationMs: 1400 });
@@ -973,7 +974,7 @@ export const ClipboardPopup = () => {
           out.push({
             kind: 'action',
             label: revealedSecrets.has(item.id) ? 'Hide secret' : 'Reveal secret',
-            icon: revealedSecrets.has(item.id) ? <LockIcon /> : <EyeIcon size={12} />,
+            icon: revealedSecrets.has(item.id) ? <LockIcon /> : <EyeIcon size={14} />,
             onSelect: () => toggleReveal(item.id),
           });
         }
@@ -982,7 +983,7 @@ export const ClipboardPopup = () => {
           out.push({
             kind: 'action',
             label: 'Open in browser',
-            icon: <ExternalIcon size={12} />,
+            icon: <ExternalIcon size={14} />,
             onSelect: () => openExternal(item.content.trim()),
           });
         }
@@ -992,7 +993,7 @@ export const ClipboardPopup = () => {
             kind: 'action',
             label: 'Preview…',
             shortcut: 'Space',
-            icon: <EyeIcon size={12} />,
+            icon: <EyeIcon size={14} />,
             onSelect: () => setPreviewId(item.id),
           });
         }
@@ -1004,7 +1005,7 @@ export const ClipboardPopup = () => {
         kind: 'action',
         label: item.pinned ? 'Unpin' : 'Pin',
         shortcut: '⌘P',
-        icon: <PinIcon size={12} filled={item.pinned} />,
+        icon: <PinIcon size={14} filled={item.pinned} />,
         onSelect: () => handleTogglePin(item.id),
       });
       out.push({
@@ -1012,7 +1013,7 @@ export const ClipboardPopup = () => {
         label: 'Delete',
         shortcut: '⌫',
         tone: 'danger',
-        icon: <TrashIcon size={12} />,
+        icon: <TrashIcon size={14} />,
         onSelect: () => handleDelete(item.id),
       });
       return out;
@@ -1051,7 +1052,7 @@ export const ClipboardPopup = () => {
             iconColor={typeTint.file.fg}
             actions={
               <IconButton onClick={() => handleDelete(item.id)} title="Delete" tone="danger">
-                <TrashIcon size={12} />
+                <TrashIcon size={14} />
               </IconButton>
             }
             meta={
@@ -1080,7 +1081,7 @@ export const ClipboardPopup = () => {
       });
       const useCollage = files.length > 1 && imageFiles.length >= 2 && imageFiles.length <= 4;
       const icon = useCollage ? (
-        <div className="w-7 h-7 rounded-md overflow-hidden grid grid-cols-2 grid-rows-2 gap-[1px] [background:var(--color-surface-raised)]">
+        <div className="w-9 h-9 rounded-xl overflow-hidden grid grid-cols-2 grid-rows-2 gap-[1px] [background:var(--bg-elev)]">
           {imageFiles.slice(0, 4).map((f) => (
             <img
               key={f.path}
@@ -1095,7 +1096,7 @@ export const ClipboardPopup = () => {
         <img
           src={convertFileSrc(first.path)}
           alt=""
-          className="w-7 h-7 rounded-md object-cover"
+          className="w-9 h-9 rounded-xl object-cover"
           loading="lazy"
         />
       ) : (
@@ -1116,26 +1117,26 @@ export const ClipboardPopup = () => {
                   onClick={() => revealInFinder(first.path)}
                   title="Reveal in Finder"
                 >
-                  <EyeIcon size={12} />
+                  <EyeIcon size={14} />
                 </IconButton>
                 <IconButton
                   onClick={() => openFile(first.path)}
                   title="Open with default app"
                 >
-                  <ExternalIcon size={12} />
+                  <ExternalIcon size={14} />
                 </IconButton>
                 <IconButton
                   onClick={() => handleTogglePin(item.id)}
                   title={item.pinned ? 'Unpin' : 'Pin'}
                 >
-                  <PinIcon size={12} filled={item.pinned} />
+                  <PinIcon size={14} filled={item.pinned} />
                 </IconButton>
                 <IconButton
                   onClick={() => handleDelete(item.id)}
                   title="Delete"
                   tone="danger"
                 >
-                  <TrashIcon size={12} />
+                  <TrashIcon size={14} />
                 </IconButton>
               </>
             }
@@ -1143,7 +1144,7 @@ export const ClipboardPopup = () => {
               <>
                 {extraCount > 0 && (
                   <span
-                    className="font-medium tabular-nums px-1.5 py-px rounded"
+                    className="font-medium tabular-nums px-1.5 py-px rounded-full"
                     style={{ background: tint.bg, color: tint.fg, font: 'var(--t-time)' }}
                     title={`${files.length} files copied together`}
                   >
@@ -1219,7 +1220,7 @@ export const ClipboardPopup = () => {
         }}
         title="Open image in viewer"
         aria-label="Open image in viewer"
-        className="block w-7 h-7 rounded-md overflow-hidden ring-focus cursor-zoom-in"
+        className="block w-9 h-9 rounded-xl overflow-hidden ring-focus cursor-zoom-in"
       >
         <img
           src={convertFileSrc(imageMeta.path)}
@@ -1229,7 +1230,7 @@ export const ClipboardPopup = () => {
       </button>
     ) : hexSwatchColor ? (
       <span
-        className="w-7 h-7 rounded-md block border [border-color:var(--hairline-strong)]"
+        className="w-9 h-9 rounded-xl block border [border-color:var(--hairline-strong)]"
         style={{ background: hexSwatchColor }}
         aria-hidden
       />
@@ -1259,7 +1260,7 @@ export const ClipboardPopup = () => {
                 onClick={() => toggleReveal(item.id)}
                 title={showSecret ? 'Hide secret' : 'Reveal secret'}
               >
-                <EyeIcon size={12} />
+                <EyeIcon size={14} />
               </IconButton>
             )}
             {item.kind === 'text' && item.subtype === 'email' && (
@@ -1267,7 +1268,7 @@ export const ClipboardPopup = () => {
                 onClick={() => openExternal(`mailto:${item.content.trim()}`)}
                 title="Send email"
               >
-                <ExternalIcon size={12} />
+                <ExternalIcon size={14} />
               </IconButton>
             )}
             {item.kind === 'text' && item.subtype === 'phone' && (
@@ -1277,7 +1278,7 @@ export const ClipboardPopup = () => {
                 }
                 title="Call / FaceTime"
               >
-                <ExternalIcon size={12} />
+                <ExternalIcon size={14} />
               </IconButton>
             )}
             {item.kind === 'text' && item.subtype === 'file-path' && (
@@ -1285,7 +1286,7 @@ export const ClipboardPopup = () => {
                 onClick={() => revealInFinder(item.content.trim())}
                 title="Reveal in Finder"
               >
-                <EyeIcon size={12} />
+                <EyeIcon size={14} />
               </IconButton>
             )}
             {item.kind === 'text' && !isSecret && isLongText(item.content) && (
@@ -1293,7 +1294,7 @@ export const ClipboardPopup = () => {
                 onClick={() => setPreviewId(item.id)}
                 title="Preview (Space)"
               >
-                <EyeIcon size={12} />
+                <EyeIcon size={14} />
               </IconButton>
             )}
             {imageMeta && (
@@ -1301,7 +1302,7 @@ export const ClipboardPopup = () => {
                 onClick={() => setLightboxPath(imageMeta.path)}
                 title="Open in image viewer"
               >
-                <ExternalIcon size={12} />
+                <ExternalIcon size={14} />
               </IconButton>
             )}
             {item.kind === 'text' && !isSecret && (
@@ -1309,15 +1310,15 @@ export const ClipboardPopup = () => {
                 <SendToTranslatorButton text={item.content} />
                 <AskAiButton text={item.content} />
                 <IconButton onClick={() => handleRowSaveToNote(item.id)} title="Save to notes">
-                  <NoteIcon size={12} />
+                  <NoteIcon size={14} />
                 </IconButton>
               </>
             )}
             <IconButton onClick={() => handleTogglePin(item.id)} title={item.pinned ? 'Unpin' : 'Pin'}>
-              <PinIcon size={12} filled={item.pinned} />
+              <PinIcon size={14} filled={item.pinned} />
             </IconButton>
             <IconButton onClick={() => handleDelete(item.id)} title="Delete" tone="danger">
-              <TrashIcon size={12} />
+              <TrashIcon size={14} />
             </IconButton>
           </>
         }
@@ -1343,30 +1344,10 @@ export const ClipboardPopup = () => {
 
   return (
     <div
-      className={`flex flex-col h-full relative${copyFlash ? ' clip-flash' : ''}`}
+      className={`flex flex-col h-full min-h-0 relative gap-(--sp-gap) p-(--sp-canvas)${copyFlash ? ' clip-flash' : ''}`}
     >
-      {selectionCount > 0 && (
-        <div
-          className="px-3 py-2 flex items-center justify-between border-b hair"
-          style={{ background: accent(0.08) }}
-        >
-          <span className="t-primary text-meta font-medium">
-            {selectionCount} selected
-          </span>
-          <div className="flex items-center gap-2">
-            <Button size="xs" onClick={bulkPin}>
-              Pin
-            </Button>
-            <Button size="xs" variant="soft" tone="danger" onClick={bulkDelete}>
-              Delete
-            </Button>
-            <Button size="xs" variant="ghost" onClick={clearSelection}>
-              Clear
-            </Button>
-          </div>
-        </div>
-      )}
       <SearchInput
+        variant="pill"
         value={query}
         onChange={setQuery}
         placeholder="Search clipboard"
@@ -1375,25 +1356,25 @@ export const ClipboardPopup = () => {
       />
 
       {videoBanner && (
-        <Card tone="accent" padding="sm" rounded="lg" className="mx-2 mt-2 flex items-center gap-2">
-          <div className="w-10 h-7 rounded overflow-hidden shrink-0 bg-black/50">
+        <Card tone="accent" padding="md" rounded="card" className="shrink-0 flex items-center gap-4">
+          <div className="w-16 h-10 rounded-xl overflow-hidden shrink-0 [background:var(--bg-elev)]">
             {videoBanner.info.thumbnail && (
               <img src={videoBanner.info.thumbnail} alt="" className="w-full h-full object-cover" />
             )}
           </div>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 mb-0.5">
+            <div className="flex items-center gap-2 mb-0.5">
               <PlatformBadge platform={videoBanner.platform} />
-              <span className="t-primary text-meta font-medium truncate">Download this video</span>
+              <span className="t-primary text-body font-medium truncate">Download this video</span>
             </div>
             <div className="t-tertiary text-meta truncate">{videoBanner.info.title}</div>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {videoBanner.qualities.slice(0, 3).map((q) => (
               <Button
                 key={q.format_id}
                 size="sm"
-                variant="soft"
+                variant="solid"
                 tone="accent"
                 onClick={() => downloadFromBanner(q.kind, q.format_id, q.height)}
               >
@@ -1401,60 +1382,85 @@ export const ClipboardPopup = () => {
               </Button>
             ))}
           </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            shape="square"
-            aria-label="Dismiss"
+          <IconButton
+            title="Dismiss"
             onClick={() => {
               setVideoBanner(null);
               setVideoBannerUrl(null);
             }}
           >
-            ×
-          </Button>
+            <CloseIcon size={14} />
+          </IconButton>
         </Card>
       )}
 
-      <ClipboardVirtualList
-        empty={isEmpty}
-        query={query}
-        pinned={pinned}
-        recent={recent}
-        renderRow={renderRow}
-      />
-
-      <footer
-        className="flex items-center justify-between px-3 py-2 border-t hair"
-        style={{ background: 'var(--color-scrim-soft)' }}
+      {/*
+        History card: header row (title + count, filter pills, Clear) and the
+        list itself. When rows are selected the header swaps to the bulk
+        actions, so selection never pushes the list down.
+      */}
+      <section
+        aria-label="Clipboard history"
+        className="flex-1 min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden"
       >
-        <div className="flex items-center gap-1">
-          {filters.map((f) => (
-            <Button
-              key={f.id}
-              size="sm"
-              variant={filter === f.id ? 'soft' : 'ghost'}
-              onClick={() => setFilter(f.id)}
-              leadingIcon={<Kbd>{f.hint}</Kbd>}
-              className={`font-medium text-meta ${
-                filter === f.id
-                  ? 't-primary !bg-[var(--color-surface-raised)]'
-                  : 't-secondary'
-              }`}
-            >
-              {f.label}
-            </Button>
-          ))}
+        <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-3">
+          {selectionCount > 0 ? (
+            <CardHeader
+              title={`${selectionCount} selected`}
+              subtitle="Bulk actions apply to every selected item"
+              action={
+                <>
+                  <Button size="sm" variant="solid" onClick={bulkPin}>
+                    Pin
+                  </Button>
+                  <Button size="sm" variant="soft" tone="danger" onClick={bulkDelete}>
+                    Delete
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={clearSelection}>
+                    Clear
+                  </Button>
+                </>
+              }
+            />
+          ) : (
+            <CardHeader
+              title="History"
+              subtitle={`${typed.length} items · ${formatBytes(totalBytes)}`}
+              action={
+                <>
+                  <SegmentedControl
+                    size="sm"
+                    ariaLabel="Filter by type"
+                    value={filter}
+                    onChange={setFilter}
+                    options={filters.map((f) => ({
+                      value: f.id,
+                      label: f.label,
+                      title: `${f.label} (${f.hint})`,
+                    }))}
+                  />
+                  <Button
+                    size="sm"
+                    variant="solid"
+                    onClick={handleClearAll}
+                    title="Clear all unpinned items"
+                  >
+                    Clear
+                  </Button>
+                </>
+              }
+            />
+          )}
         </div>
-        <div className="flex items-center gap-3">
-          <span className="t-tertiary text-meta">
-            {typed.length} items · {formatBytes(totalBytes)}
-          </span>
-          <Button size="xs" onClick={handleClearAll} title="Clear all unpinned items">
-            Clear
-          </Button>
-        </div>
-      </footer>
+
+        <ClipboardVirtualList
+          empty={isEmpty}
+          query={query}
+          pinned={pinned}
+          recent={recent}
+          renderRow={renderRow}
+        />
+      </section>
       <ConfirmDialog
         open={clearConfirmOpen}
         title="Clear clipboard history?"

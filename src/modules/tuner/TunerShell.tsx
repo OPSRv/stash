@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { emit, listen } from '@tauri-apps/api/event';
 import { MicIcon } from '../../shared/ui/icons';
-import { Footswitch } from '../../shared/ui/pedal/Footswitch';
-import { PedalEnclosure } from '../../shared/ui/pedal/PedalEnclosure';
-import '../../shared/ui/pedal/pedal.css';
+import { Button } from '../../shared/ui/Button';
+import { CardHeader } from '../../shared/ui/Card';
 import './tuner.css';
 import { tunerGetState, tunerSaveState } from './api';
 import { DeviceSelect } from './components/DeviceSelect';
@@ -90,91 +89,83 @@ export const TunerShell = () => {
   const inTune = hasPitch && Math.abs(reading.cents) <= IN_TUNE_CENTS;
   const noteLetter = reading.note?.replace(/\d+$/, '') ?? '–';
   const noteOctave = reading.note?.match(/\d+$/)?.[0] ?? '';
-  const centsLabel = !hasPitch
-    ? '––'
-    : inTune
-      ? 'IN TUNE'
-      : `${reading.cents > 0 ? '+' : ''}${Math.round(reading.cents)}¢`;
   const flat = hasPitch && !inTune && reading.cents < 0;
-  const sharp = hasPitch && !inTune && reading.cents > 0;
+  const status = !listening ? 'Mic muted' : !hasPitch ? 'Play a note' : inTune ? 'In tune' : flat ? 'Flat' : 'Sharp';
+  const centsLabel = hasPitch ? `${reading.cents > 0 ? '+' : ''}${Math.round(reading.cents)}` : '––';
 
+  // Rendered inside a modal surface (`--bg-pane`), so the "cards" here are
+  // the bento inner surfaces: `--bg-elev` at `--r-card-inner`, split by gaps.
   return (
-    <PedalEnclosure
-      className="flex w-full flex-col gap-3 px-4 pb-4 pt-4"
-      radius={16}
-      playing={listening}
-      boltAngles={[22, -18, -40, 14]}
-    >
-      {/* Engraved brand strip — the unit's identity, like a real pedal face. */}
-      <div className="tuner-brand">
-        <span className="tuner-brand-name">CHROMATIC TUNER</span>
-        <span className="tuner-brand-model">ST-1 · A={A4_HZ}</span>
-      </div>
+    <div className="flex w-full flex-col gap-3" data-testid="tuner-shell">
+      {/* Hero — note name, cents and the flat meter. */}
+      <section className="tuner-surface" aria-label="Tuner reading">
+        <CardHeader
+          title="Chromatic"
+          subtitle={
+            error ? (
+              <span className="tuner-error">{error}</span>
+            ) : (
+              `A4 = ${A4_HZ} Hz · ${tuning.label}`
+            )
+          }
+          action={
+            <Button
+              size="sm"
+              variant={listening ? 'soft' : 'solid'}
+              tone="accent"
+              leadingIcon={<MicIcon size={14} />}
+              onClick={toggle}
+              aria-pressed={listening}
+              aria-label={listening ? 'Mute tuner microphone' : 'Engage tuner microphone'}
+              data-testid="tuner-mic"
+            >
+              {listening ? 'Listening' : 'Listen'}
+            </Button>
+          }
+        />
 
-      {/* Display window — big note + cents over the LED cents meter. */}
-      <div className="pedal-window flex flex-col gap-1 px-4 pb-2 pt-3" data-playing={hasPitch}>
-        <div className="flex items-center justify-between">
-          {/* flat-side arrow lights when the note is flat */}
-          <span className="tuner-dir" data-on={flat || undefined}>◀</span>
-          <div className="flex items-baseline gap-2">
-            <div className="tuner-note" data-tuned={inTune || undefined}>
-              {noteLetter}
-              <span className="tuner-note-oct">{noteOctave}</span>
-            </div>
-            <div
-              className="tuner-cents tabular-nums"
+        <div className="mt-4 flex items-end justify-between gap-4">
+          <div className="tuner-note t-primary" data-tuned={inTune || undefined}>
+            {noteLetter}
+            <span className="tuner-note-oct text-title t-tertiary">{noteOctave}</span>
+          </div>
+          <div className="flex flex-col items-end pb-1">
+            <span
+              className="tuner-cents text-heading font-light tabular-nums"
               data-tuned={inTune || undefined}
               data-off={hasPitch && !inTune ? true : undefined}
             >
               {centsLabel}
-            </div>
+              <span className="text-meta t-tertiary"> ¢</span>
+            </span>
+            <span className="text-meta t-secondary tabular-nums">
+              {status}
+              {hasPitch ? ` · ${reading.freq.toFixed(1)} Hz` : ''}
+            </span>
           </div>
-          <span className="tuner-dir" data-on={sharp || undefined}>▶</span>
         </div>
 
-        <TunerMeter cents={reading.cents} active={hasPitch} inTune={inTune} />
-
-        <div className="pedal-readout text-meta flex items-center justify-center gap-2">
-          {error ? (
-            <span className="tuner-error">{error}</span>
-          ) : (
-            <>
-              <span>{tuning.label}</span>
-              <span className="pedal-readout-dim">·</span>
-              <span className="tabular-nums">
-                {hasPitch ? `${reading.freq.toFixed(1)} Hz` : listening ? 'Listening…' : 'Muted'}
-              </span>
-            </>
-          )}
+        <div className="mt-3">
+          <TunerMeter cents={reading.cents} active={hasPitch} inTune={inTune} windowCents={IN_TUNE_CENTS} />
         </div>
-      </div>
+      </section>
 
       {/* Chromatic note placed on the neck; the tuning labels the targets. */}
-      <Fretboard tuning={tuning} reading={reading} hasPitch={hasPitch} inTune={inTune} />
+      <section className="tuner-surface" aria-label="Fretboard">
+        <Fretboard tuning={tuning} reading={reading} hasPitch={hasPitch} inTune={inTune} />
+      </section>
 
-      {/* Tuning + input pickers, with the mic footswitch alongside. */}
-      <div className="flex items-end gap-3 pt-1">
-        <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="field-label">Tuning</span>
-            <TuningSelect value={tuning} onChange={setTuning} />
-          </label>
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="field-label">Input</span>
-            <DeviceSelect value={deviceId} devices={devices} onChange={setDeviceId} />
-          </label>
-        </div>
-        <Footswitch
-          onClick={toggle}
-          ariaLabel={listening ? 'Mute tuner microphone' : 'Engage tuner microphone'}
-          caption={listening ? 'LIVE' : 'MUTED'}
-          lit={listening}
-          active={listening}
-          testId="tuner-mic"
-        >
-          <MicIcon size={16} />
-        </Footswitch>
-      </div>
-    </PedalEnclosure>
+      {/* Tuning + input pickers. */}
+      <section className="tuner-surface grid grid-cols-2 gap-3" aria-label="Tuner setup">
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-meta t-secondary">Tuning</span>
+          <TuningSelect value={tuning} onChange={setTuning} />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-meta t-secondary">Input</span>
+          <DeviceSelect value={deviceId} devices={devices} onChange={setDeviceId} />
+        </label>
+      </section>
+    </div>
   );
 };

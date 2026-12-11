@@ -6,14 +6,14 @@ export interface TranscribeButtonProps {
   status: 'idle' | 'running' | 'error';
   hasTranscript: boolean;
   onClick: () => void;
-  /** Tooltip/aria override; defaults to localised 'Транскрибувати' / 'Перетранскрибувати'. */
+  /** Tooltip/aria override; defaults to 'Transcribe' / 'Re-transcribe'. */
   title?: string;
   'data-testid'?: string;
 }
 
 /// Small icon button for inline use inside rows, e.g. next to an audio
 /// player. Renders a microphone icon in idle/error state and a spinner
-/// while running. The tooltip flips to "Перетранскрибувати" once a
+/// while running. The tooltip flips to "Re-transcribe" once a
 /// transcript exists.
 export const TranscribeButton = ({
   status,
@@ -22,7 +22,7 @@ export const TranscribeButton = ({
   title,
   'data-testid': dataTestId,
 }: TranscribeButtonProps) => {
-  const defaultTitle = hasTranscript ? 'Перетранскрибувати' : 'Транскрибувати';
+  const defaultTitle = hasTranscript ? 'Re-transcribe' : 'Transcribe';
   const resolvedTitle = title ?? defaultTitle;
 
   return (

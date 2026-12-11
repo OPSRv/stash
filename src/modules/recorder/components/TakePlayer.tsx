@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../../shared/ui/Button';
+import { Card } from '../../../shared/ui/Card';
 import { CenterSpinner } from '../../../shared/ui/CenterSpinner';
 import { ConfirmDialog } from '../../../shared/ui/ConfirmDialog';
 import { IconButton } from '../../../shared/ui/IconButton';
@@ -691,10 +692,10 @@ export const TakePlayer = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Video take: ${rec.name}`}
-      className="take-player stash-fade-in fixed inset-0 z-[60] flex flex-col gap-2 p-3"
+      className="take-player stash-fade-in fixed inset-0 z-[60] flex flex-col gap-(--sp-gap) p-(--sp-canvas)"
     >
-      {/* Header */}
-      <div className="flex h-8 shrink-0 items-center gap-2">
+      {/* Header — floating row on the canvas: take name + meta, round actions. */}
+      <div className="flex h-10 shrink-0 items-center gap-2 px-1">
         <div className="min-w-0 flex-1">
           {renaming ? (
             <Input
@@ -716,44 +717,43 @@ export const TakePlayer = ({
               }}
             />
           ) : (
-            <div className="flex items-baseline gap-2">
-              <span className="truncate text-title t-primary" title={rec.name}>
-                {rec.name}
-              </span>
-              <span className="shrink-0 truncate text-meta t-tertiary">{meta}</span>
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate text-title font-medium t-primary">{rec.name}</span>
+              <span className="truncate text-meta t-tertiary">{meta}</span>
             </div>
           )}
         </div>
-        <IconButton onClick={() => onPrev?.()} disabled={!onPrev} title="Previous video take (↑)">
+        <IconButton size="lg" onClick={() => onPrev?.()} disabled={!onPrev} title="Previous video take (↑)">
           <ArrowUpIcon size={14} />
         </IconButton>
-        <IconButton onClick={() => onNext?.()} disabled={!onNext} title="Next video take (↓)">
+        <IconButton size="lg" onClick={() => onNext?.()} disabled={!onNext} title="Next video take (↓)">
           <ArrowDownIcon size={14} />
         </IconButton>
         <IconButton
+          size="lg"
           onClick={onToggleFavorite}
           active={rec.favorite}
           title={rec.favorite ? 'Unfavorite' : 'Favorite'}
         >
           <StarIcon size={14} filled={rec.favorite} />
         </IconButton>
-        <IconButton onClick={startRename} title="Rename">
+        <IconButton size="lg" onClick={startRename} title="Rename">
           <PencilIcon size={13} />
         </IconButton>
-        <IconButton onClick={() => void revealFile(rec.file_path)} title="Reveal in Finder">
+        <IconButton size="lg" onClick={() => void revealFile(rec.file_path)} title="Reveal in Finder">
           <FolderIcon size={14} />
         </IconButton>
-        <IconButton onClick={onClose} title="Close (Esc)" tooltipSide="left">
+        <IconButton size="lg" onClick={onClose} title="Close (Esc)" tooltipSide="left">
           <CloseIcon size={14} />
         </IconButton>
       </div>
 
       {/* Stage + side panel */}
-      <div className="flex min-h-0 flex-1 gap-3">
+      <div className="flex min-h-0 flex-1 gap-(--sp-gap)">
         <div
           ref={stageRef}
           tabIndex={-1}
-          className="take-stage relative min-w-0 flex-1 overflow-hidden rounded-[10px] outline-none"
+          className="take-stage relative min-w-0 flex-1 overflow-hidden rounded-(--r-card) outline-none"
         >
           {loadError ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-meta text-[color:var(--color-danger-fg)]">
@@ -794,23 +794,21 @@ export const TakePlayer = ({
               className="take-stage-glyph pointer-events-none absolute inset-0 flex items-center justify-center"
               aria-hidden
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/50 text-white">
+              <span className="recorder-scrim flex h-12 w-12 items-center justify-center rounded-full">
                 <PlayIcon size={20} />
               </span>
             </div>
           )}
           {(trimBusy || syncBusy) && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+            <div className="recorder-scrim absolute inset-0 flex items-center justify-center">
               <CenterSpinner />
             </div>
           )}
         </div>
 
-        <aside className="flex w-[212px] shrink-0 flex-col gap-3 overflow-y-auto" aria-label="Take tools">
-          <section className="take-card flex flex-col gap-1.5">
-            <div className="text-meta font-medium uppercase tracking-wider t-tertiary">
-              Loop &amp; trim
-            </div>
+        <aside className="flex w-[280px] shrink-0 flex-col gap-(--sp-gap) overflow-y-auto" aria-label="Take tools">
+          <Card rounded="card" padding="lg" heading="Loop & trim" className="shrink-0">
+            <div className="flex flex-col gap-3">
             <div className="flex items-center gap-1">
               <Button size="sm" variant="soft" onClick={setIn} title="Set in at playhead (I)">
                 Set in
@@ -851,22 +849,28 @@ export const TakePlayer = ({
                 Couldn&rsquo;t trim: {trimError}
               </p>
             )}
-          </section>
+            </div>
+          </Card>
 
-          <section className="take-card flex flex-col gap-1.5" aria-label="Crop">
-            <div className="flex items-center justify-between">
-              <span className="text-meta font-medium uppercase tracking-wider t-tertiary">
-                Crop
-              </span>
+          <Card
+            rounded="card"
+            padding="lg"
+            className="shrink-0"
+            ariaLabel="Crop"
+            heading="Crop"
+            headerAction={
               <IconButton
+                size="lg"
                 onClick={toggleCrop}
                 active={cropOn}
                 title={cropOn ? 'Hide crop frame (C)' : 'Show crop frame (C)'}
                 tooltipSide="left"
               >
-                <CropIcon size={14} />
+                <CropIcon size={16} />
               </IconButton>
-            </div>
+            }
+          >
+            <div className="flex flex-col gap-3">
             {cropOn ? (
               <>
                 <SegmentedControl
@@ -925,7 +929,7 @@ export const TakePlayer = ({
                 )}
                 {cropDone && (
                   <div className="flex items-center gap-1" role="status">
-                    <span className="min-w-0 flex-1 truncate text-meta t-secondary" title={cropDone.name}>
+                    <span className="min-w-0 flex-1 truncate text-meta t-secondary">
                       Saved &ldquo;{cropDone.name}&rdquo;
                     </span>
                     <Button size="xs" variant="soft" onClick={() => onOpenTake(cropDone.id)}>
@@ -939,24 +943,21 @@ export const TakePlayer = ({
                 Reframe for Shorts, Reels or a square post. Saves a new take — the original stays.
               </p>
             )}
-          </section>
-
-          <section className="take-card flex flex-col gap-1.5" aria-label="Audio / video sync">
-            <div className="flex items-center justify-between">
-              <span className="text-meta font-medium uppercase tracking-wider t-tertiary">
-                A/V sync
-              </span>
-              {previewing && (
-                <span className="take-badge text-meta" title="Previewing the pending offset">
-                  Preview
-                </span>
-              )}
             </div>
-            <div className="text-body tabular-nums t-primary" aria-live="polite">
+          </Card>
+
+          <Card
+            rounded="card"
+            padding="lg"
+            className="shrink-0"
+            ariaLabel="Audio / video sync"
+            heading="A/V sync"
+            subheading={previewing ? `Previewing · saved ${formatAvOffset(applied)}` : 'Audio offset'}
+            headerAction={previewing ? <span className="take-badge text-meta">Preview</span> : undefined}
+          >
+            <div className="flex flex-col gap-3">
+            <div className="text-display tabular-nums t-primary" aria-live="polite">
               {formatAvOffset(pending)}
-              {previewing && (
-                <span className="text-meta t-tertiary"> · saved {formatAvOffset(applied)}</span>
-              )}
             </div>
             <div className="grid grid-cols-4 gap-1">
               <Button
@@ -1042,11 +1043,13 @@ export const TakePlayer = ({
                 Couldn&rsquo;t apply: {syncError}
               </p>
             )}
-          </section>
+            </div>
+          </Card>
         </aside>
       </div>
 
-      {/* Timeline */}
+      {/* Timeline + transport share one card under the stage. */}
+      <div className="take-deck shrink-0 flex flex-col gap-2 rounded-(--r-card) px-(--sp-card) py-3">
       <TakeTimeline
         duration={duration}
         current={current}
@@ -1057,9 +1060,14 @@ export const TakePlayer = ({
       />
 
       {/* Transport */}
-      <div className="take-transport flex h-8 shrink-0 items-center gap-1">
-        <IconButton onClick={togglePlay} title={playing ? 'Pause (Space)' : 'Play (Space)'} tooltipSide="top">
-          {playing ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+      <div className="take-transport flex h-10 shrink-0 items-center gap-1.5">
+        <IconButton
+          size="lg"
+          onClick={togglePlay}
+          title={playing ? 'Pause (Space)' : 'Play (Space)'}
+          tooltipSide="top"
+        >
+          {playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
         </IconButton>
         <IconButton onClick={() => stepFrame(-1)} title="Previous frame (,)" tooltipSide="top">
           <ChevronLeftIcon size={14} />
@@ -1123,6 +1131,7 @@ export const TakePlayer = ({
             <FullscreenIcon size={14} />
           </IconButton>
         </div>
+      </div>
       </div>
 
       <ConfirmDialog

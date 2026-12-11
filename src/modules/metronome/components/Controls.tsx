@@ -42,10 +42,21 @@ const soundOptions: SegmentOption[] = SOUND_PRESETS.map((p) => ({
   title: p.label,
 }));
 
-/** Signature · Division · Sound — the core sound shape of the metronome,
- *  rendered as three hair-lined rows in the setup sheet. Returns a fragment so
- *  the rows are direct siblings of the Levels / Trainer / Presets rows and the
- *  dividers line up across components. */
+/** Subdivision pills — surfaced on the metronome card itself (the most-used
+ *  live control after tempo), not in the setup sheet. */
+export const SubdivisionPicker = ({ state, onPatch }: ControlsProps) => (
+  <SegmentedControl
+    ariaLabel="Subdivision"
+    size="sm"
+    value={String(state.subdivision)}
+    onChange={(v) => onPatch({ subdivision: Number(v) as 1 | 2 | 3 | 4 })}
+    options={subdivisionOptions}
+  />
+);
+
+/** Signature · Sound — the setup-sheet rows that shape the click. Returns a
+ *  fragment so the rows stack beside the Levels / Trainer / Presets rows
+ *  under one parent. */
 export const Controls = ({ state, onPatch }: ControlsProps) => (
   <>
     <SetupRow label="Signature">
@@ -58,7 +69,7 @@ export const Controls = ({ state, onPatch }: ControlsProps) => (
         incLabel="Increase numerator"
         valueWidth={22}
       />
-      <span className="metro-sig-slash" aria-hidden="true">
+      <span className="text-body t-tertiary select-none" aria-hidden="true">
         /
       </span>
       <SegmentedControl
@@ -67,16 +78,6 @@ export const Controls = ({ state, onPatch }: ControlsProps) => (
         value={String(state.denominator)}
         onChange={(v) => onPatch({ denominator: Number(v) })}
         options={denominatorOptions}
-      />
-    </SetupRow>
-
-    <SetupRow label="Division">
-      <SegmentedControl
-        ariaLabel="Subdivision"
-        size="sm"
-        value={String(state.subdivision)}
-        onChange={(v) => onPatch({ subdivision: Number(v) as 1 | 2 | 3 | 4 })}
-        options={subdivisionOptions}
       />
     </SetupRow>
 

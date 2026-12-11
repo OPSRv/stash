@@ -72,7 +72,7 @@ export const ReadOnly: Story = {
     <Stage>
       <TranscriptArea
         {...args}
-        transcript="Привіт, включи метроном на 120 ударів за хвилину."
+        transcript="Hey, turn on the metronome at 120 beats per minute."
       />
     </Stage>
   ),
@@ -83,7 +83,7 @@ export const Editable: Story = {
     <Stage>
       <TranscriptArea
         {...args}
-        transcript="Привіт, включи метроном на 120 ударів за хвилину."
+        transcript="Hey, turn on the metronome at 120 beats per minute."
         onEdit={() => {}}
       />
     </Stage>

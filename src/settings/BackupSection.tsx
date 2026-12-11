@@ -8,7 +8,7 @@ import { Toggle } from '../shared/ui/Toggle';
 import { useToast } from '../shared/ui/Toast';
 import { formatBytes } from '../shared/format/bytes';
 import { SettingRow } from './SettingRow';
-import { SettingsSectionHeader } from './SettingsSectionHeader';
+import { SettingsSection } from './SettingsLayout';
 import {
   describeBackup,
   exportBackup,
@@ -145,12 +145,11 @@ export const BackupSection = () => {
   };
 
   return (
-    <section>
-      <SettingsSectionHeader label="BACKUP" />
+    <SettingsSection label="Backup" divided={false}>
       <div className="space-y-4">
-        <div className="rounded-md hair border p-3 space-y-2">
+        <div className="rounded-[var(--r-card-inner)] p-4 space-y-3 [background:var(--bg-elev)]">
           <div className="flex items-center justify-between">
-            <div className="screen-label">INCLUDE</div>
+            <div className="stash-section-label">Include</div>
             <div className="flex gap-1.5">
               <Button size="xs" variant="ghost" onClick={selectAll}>
                 All
@@ -222,6 +221,6 @@ export const BackupSection = () => {
         onConfirm={confirmImport}
         onCancel={() => setImportPreview(null)}
       />
-    </section>
+    </SettingsSection>
   );
 };

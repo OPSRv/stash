@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { accent } from '../theme/accent';
 import { useFocusTrap } from './useFocusTrap';
 
 type SearchHit = {
@@ -12,9 +11,9 @@ type SearchHit = {
 };
 
 const kindBadge: Record<SearchHit['kind'], { label: string; bg: string }> = {
-  clipboard: { label: 'CLIP', bg: accent(0.18) },
-  download: { label: 'DL', bg: 'rgba(34,197,94,0.18)' },
-  note: { label: 'NOTE', bg: 'rgba(236,72,153,0.18)' },
+  clipboard: { label: 'CLIP', bg: 'var(--color-surface-muted)' },
+  download: { label: 'DL', bg: 'var(--color-surface-muted)' },
+  note: { label: 'NOTE', bg: 'var(--color-surface-muted)' },
 };
 
 const kindToTab: Record<SearchHit['kind'], string> = {
@@ -99,7 +98,7 @@ export const GlobalSearch = ({
   return (
     <div
       className="absolute inset-0 z-[60] flex items-start justify-center pt-10 px-6"
-      style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(8px)' }}
+      style={{ background: 'var(--color-scrim-strong)', backdropFilter: 'blur(8px)' }}
       onClick={onClose}
     >
       <div
@@ -109,8 +108,8 @@ export const GlobalSearch = ({
         aria-label="Global search"
         className="rounded-xl w-full max-w-[560px] overflow-hidden"
         style={{
-          background: 'rgba(30,30,30,0.96)',
-          border: '1px solid rgba(255,255,255,0.04)',
+          background: 'var(--bg-elev)',
+          border: '1px solid var(--hairline)',
         }}
         onClick={(e) => e.stopPropagation()}
       >

@@ -6,17 +6,23 @@ import { TabButton } from './TabButton';
 const ICON = <span data-testid="icon" />;
 
 describe('TabButton', () => {
-  it('always renders the label, even with an icon and inactive', () => {
-    // Labels never collapse to icon-only any more — the rail scrolls with
-    // arrows instead, so every tab shows its text at all times.
+  it('renders an inactive tab with an icon as icon-only, label as accessible name', () => {
+    // Floating pill nav: inactive tabs collapse to a round icon button; the
+    // title stays reachable via aria-label and the hover tooltip.
     render(<TabButton label="Clipboard" icon={ICON} active={false} onClick={() => {}} />);
-    expect(screen.getByText('Clipboard')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Clipboard' })).toBeInTheDocument();
     expect(screen.getByTestId('icon')).toBeInTheDocument();
+    expect(screen.queryByText('Clipboard', { selector: 'button span' })).not.toBeInTheDocument();
+  });
+
+  it('shows the label for an inactive tab without an icon', () => {
+    render(<TabButton label="Clipboard" active={false} onClick={() => {}} />);
+    expect(screen.getByText('Clipboard', { selector: 'button span' })).toBeVisible();
   });
 
   it('renders the label for an active tab', () => {
     render(<TabButton label="Clipboard" icon={ICON} active onClick={() => {}} />);
-    expect(screen.getByText('Clipboard')).toBeVisible();
+    expect(screen.getByText('Clipboard', { selector: 'button span' })).toBeVisible();
   });
 
   it('calls onClick when clicked', async () => {

@@ -1,5 +1,4 @@
 import { IconButton } from '../../shared/ui/IconButton';
-import { accent } from '../../shared/theme/accent';
 import { TOOLS } from './tools';
 import type { ToolKind } from './types';
 
@@ -8,27 +7,27 @@ interface Props {
   onPick: (t: ToolKind) => void;
 }
 
-/** Vertical tool palette. Every control is an IconButton with a title, so the
- *  Tooltip explains each glyph and the active tool reads via aria-pressed. */
+/** Vertical tool palette — a floating pill on the page canvas beside the
+ *  stage card. Every control is an IconButton with a title, so the Tooltip
+ *  explains each glyph and the active tool reads via aria-pressed (accent
+ *  chip). Scrolls (bar hidden) if the popup is ever too short for all tools. */
 export const ToolRail = ({ tool, onPick }: Props) => (
-  <div className="flex flex-col items-center gap-0.5 border-r hair p-1.5">
-    {TOOLS.map((t) => {
-      const active = t.kind === tool;
-      return (
-        <div
-          key={t.kind}
-          className="rounded-md"
-          style={active ? { background: accent(0.16), boxShadow: `inset 0 0 0 1px ${accent(0.28)}` } : undefined}
-        >
-          <IconButton
-            title={`${t.title} (${t.hotkey.toUpperCase()})`}
-            active={active}
-            onClick={() => onPick(t.kind)}
-          >
-            {t.icon}
-          </IconButton>
-        </div>
-      );
-    })}
+  <div
+    role="toolbar"
+    aria-label="Canvas tools"
+    aria-orientation="vertical"
+    className="no-scrollbar flex max-h-full shrink-0 flex-col items-center gap-1 self-start overflow-y-auto rounded-full p-1 [background:var(--bg-pane)]"
+  >
+    {TOOLS.map((t) => (
+      <IconButton
+        key={t.kind}
+        title={`${t.title} (${t.hotkey.toUpperCase()})`}
+        active={t.kind === tool}
+        onClick={() => onPick(t.kind)}
+        tooltipSide="right"
+      >
+        {t.icon}
+      </IconButton>
+    ))}
   </div>
 );

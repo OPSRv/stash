@@ -65,7 +65,7 @@ const LinkRowImpl = ({
       src={preview.image ?? undefined}
       alt=""
       onError={() => setIsImageBroken(true)}
-      className="w-7 h-7 rounded-md object-cover"
+      className="w-9 h-9 rounded-xl object-cover"
     />
   ) : hasFavicon ? (
     <img
@@ -97,17 +97,17 @@ const LinkRowImpl = ({
             }}
             title="Open in browser"
           >
-            <ExternalIcon size={12} />
+            <ExternalIcon size={14} />
           </IconButton>
           <AskAiButton text={item.content} />
           <IconButton onClick={() => onSaveToNote(item.id)} title="Save to notes">
-            <NoteIcon size={12} />
+            <NoteIcon size={14} />
           </IconButton>
           <IconButton onClick={() => onTogglePin(item.id)} title={item.pinned ? 'Unpin' : 'Pin'}>
-            <PinIcon size={12} filled={item.pinned} />
+            <PinIcon size={14} filled={item.pinned} />
           </IconButton>
           <IconButton onClick={() => onDelete(item.id)} title="Delete" tone="danger">
-            <TrashIcon size={12} />
+            <TrashIcon size={14} />
           </IconButton>
         </>
       }

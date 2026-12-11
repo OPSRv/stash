@@ -3,7 +3,8 @@ import { listen } from '@tauri-apps/api/event';
 import { Button } from '../../shared/ui/Button';
 import { ProgressBar } from '../../shared/ui/ProgressBar';
 import { Badge } from '../../shared/ui/Badge';
-import { TrashIcon } from '../../shared/ui/icons';
+import { EmptyState } from '../../shared/ui/EmptyState';
+import { TrashIcon, WaveformIcon } from '../../shared/ui/icons';
 import { useToast } from '../../shared/ui/Toast';
 import {
   type DownloadEvent,
@@ -53,6 +54,7 @@ export const WhisperModelList = ({ active = true }: Props) => {
   const [downloading, setDownloading] = useState<
     Record<string, { received: number; total: number } | undefined>
   >({});
+  const [loadFailed, setLoadFailed] = useState(false);
   const { toast } = useToast();
 
   const reload = useCallback(async () => {
@@ -62,9 +64,12 @@ export const WhisperModelList = ({ active = true }: Props) => {
 
   useEffect(() => {
     if (!active) return;
-    reload().catch((e) =>
-      toast({ title: 'Couldn\u2019t list models', description: String(e), variant: 'error' }),
-    );
+    reload()
+      .then(() => setLoadFailed(false))
+      .catch((e) => {
+        setLoadFailed(true);
+        toast({ title: 'Couldn\u2019t list models', description: String(e), variant: 'error' });
+      });
   }, [active, reload, toast]);
 
   useEffect(() => {
@@ -123,106 +128,150 @@ export const WhisperModelList = ({ active = true }: Props) => {
     }
   };
 
-  const grouped = useMemo(() => {
-    const multi = rows.filter((r) => r.language !== 'en').sort((a, b) => a.size_bytes - b.size_bytes);
-    const en = rows.filter((r) => r.language === 'en').sort((a, b) => a.size_bytes - b.size_bytes);
-    return [...multi, ...en];
+  const { multi, english } = useMemo(() => {
+    const bySize = (a: ModelRow, b: ModelRow) => a.size_bytes - b.size_bytes;
+    return {
+      multi: rows.filter((r) => r.language !== 'en').sort(bySize),
+      english: rows.filter((r) => r.language === 'en').sort(bySize),
+    };
   }, [rows]);
-  const firstEnglishId = useMemo(() => grouped.find((r) => r.language === 'en')?.id, [grouped]);
+  const activeRow = rows.find((r) => r.active) ?? null;
+  const downloadedRows = rows.filter((r) => r.downloaded);
+  const diskBytes = downloadedRows.reduce((sum, r) => sum + r.size_bytes, 0);
+
+  const renderRow = (row: ModelRow) => {
+    const prog = downloading[row.id];
+    const inFlight = Boolean(prog);
+    const progress = prog && prog.total > 0 ? prog.received / prog.total : 0;
+    return (
+      <li
+        key={row.id}
+        className={`px-4 py-3.5 rounded-[var(--r-card-inner)] flex items-center gap-4 ${
+          row.active
+            ? '[background:var(--accent-soft)]'
+            : '[background:var(--bg-elev)]'
+        }`}
+        data-testid={`model-row-${row.id}`}
+      >
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="t-primary text-body font-semibold">{row.label}</span>
+            {row.recommended_intel && <Badge tone="accent">Recommended</Badge>}
+            {row.active && <Badge tone="success">Active</Badge>}
+            {row.quantized && <Badge tone="neutral">q5</Badge>}
+          </div>
+          <div className="t-tertiary text-meta mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <span className="t-secondary font-medium tabular-nums">{formatMB(row.size_bytes)}</span>
+            <span>RAM ~{(row.ram_mb / 1024).toFixed(1)} GB</span>
+            <span>
+              {speedLabel(row.realtime_intel_2018)} ({speedDetail(row.realtime_intel_2018)})
+            </span>
+            <span>Accuracy: {accuracyLabel(row.accuracy)}</span>
+          </div>
+          {inFlight && (
+            <div className="mt-2.5">
+              <ProgressBar value={progress} size="sm" ariaLabel={`Downloading ${row.label}`} />
+              <span className="t-tertiary text-meta mt-1 block tabular-nums">
+                {formatMB(prog!.received)} / {formatMB(prog!.total || row.size_bytes)}
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="shrink-0 flex items-center gap-1.5">
+          {row.downloaded ? (
+            <>
+              {!row.active && (
+                <Button
+                  size="sm"
+                  variant="solid"
+                  tone="accent"
+                  onClick={() => useModel(row.id)}
+                  data-testid={`model-use-${row.id}`}
+                >
+                  Use
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                tone="danger"
+                onClick={() => remove(row.id)}
+                leadingIcon={<TrashIcon size={12} />}
+                data-testid={`model-delete-${row.id}`}
+              >
+                Delete
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="soft"
+              tone="accent"
+              onClick={() => download(row.id)}
+              disabled={inFlight}
+              data-testid={`model-download-${row.id}`}
+            >
+              {inFlight ? 'Downloading…' : 'Download'}
+            </Button>
+          )}
+        </div>
+      </li>
+    );
+  };
+
+  if (rows.length === 0) {
+    return (
+      <div className="rounded-[var(--r-card-inner)] [background:var(--bg-elev)]">
+        <EmptyState
+          variant="compact"
+          glyph
+          icon={<WaveformIcon size={24} />}
+          title={loadFailed ? 'Models unavailable' : 'Loading models…'}
+          description={
+            loadFailed ? 'The Whisper model catalog could not be read.' : undefined
+          }
+        />
+      </div>
+    );
+  }
 
   return (
-    <div className="rounded-md" style={{ border: '1px solid rgba(255,255,255,0.06)' }}>
-      {grouped.map((row) => {
-        const prog = downloading[row.id];
-        const inFlight = Boolean(prog);
-        const progress = prog && prog.total > 0 ? prog.received / prog.total : 0;
-        const showEnglishHeader = row.id === firstEnglishId;
-        return (
-          <div key={row.id}>
-            {showEnglishHeader && (
-              <div className="px-4 pt-3 pb-1 t-tertiary text-meta uppercase tracking-wider">
-                English-only — won't transcribe Ukrainian
-              </div>
-            )}
-            <div
-              className={`px-4 py-3 border-t hair first:border-t-0 flex items-center gap-3 ${
-                row.active ? '[background:var(--bg-hover)]' : ''
-              }`}
-              data-testid={`model-row-${row.id}`}
-            >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="t-primary text-body font-medium">{row.label}</span>
-                  {row.recommended_intel && <Badge tone="accent">Recommended</Badge>}
-                  {row.active && <Badge tone="success">Active</Badge>}
-                  {row.quantized && <Badge tone="neutral">q5</Badge>}
-                </div>
-                <div className="t-tertiary text-meta mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                  <span>{formatMB(row.size_bytes)}</span>
-                  <span>· RAM ~{(row.ram_mb / 1024).toFixed(1)} GB</span>
-                  <span>
-                    · {speedLabel(row.realtime_intel_2018)} ({speedDetail(row.realtime_intel_2018)})
-                  </span>
-                  <span>· Accuracy: {accuracyLabel(row.accuracy)}</span>
-                  <span>· {row.language === 'en' ? 'English-only' : 'Multilingual'}</span>
-                </div>
-                {inFlight && (
-                  <div className="mt-2">
-                    <ProgressBar
-                      value={progress}
-                      size="sm"
-                      ariaLabel={`Downloading ${row.label}`}
-                    />
-                    <span className="t-tertiary text-meta mt-1 block">
-                      {formatMB(prog!.received)} / {formatMB(prog!.total || row.size_bytes)}
-                    </span>
-                  </div>
-                )}
-              </div>
-              <div className="shrink-0 flex items-center gap-1.5">
-                {row.downloaded ? (
-                  <>
-                    {!row.active && (
-                      <Button
-                        size="sm"
-                        variant="soft"
-                        tone="accent"
-                        onClick={() => useModel(row.id)}
-                        data-testid={`model-use-${row.id}`}
-                      >
-                        Use
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      tone="danger"
-                      onClick={() => remove(row.id)}
-                      leadingIcon={<TrashIcon size={12} />}
-                      data-testid={`model-delete-${row.id}`}
-                    >
-                      Delete
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="soft"
-                    tone="accent"
-                    onClick={() => download(row.id)}
-                    disabled={inFlight}
-                    data-testid={`model-download-${row.id}`}
-                  >
-                    {inFlight ? 'Downloading…' : 'Download'}
-                  </Button>
-                )}
-              </div>
-            </div>
+    <div className="flex flex-col gap-4">
+      {/* Summary tiles: what is in use and what it costs on disk. */}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="px-4 py-3.5 rounded-[var(--r-card-inner)] [background:var(--bg-elev)] min-w-0">
+          <div className="t-tertiary text-meta">Active model</div>
+          <div className="mt-1 t-primary text-heading font-semibold truncate">
+            {activeRow ? activeRow.label : 'None'}
           </div>
-        );
-      })}
-      {grouped.length === 0 && (
-        <div className="p-8 t-tertiary text-meta text-center">Loading models…</div>
+          <div className="t-tertiary text-meta truncate">
+            {activeRow
+              ? `${activeRow.language === 'en' ? 'English-only' : 'Multilingual'} · ${speedLabel(activeRow.realtime_intel_2018)}`
+              : 'Download a model, then press Use'}
+          </div>
+        </div>
+        <div className="px-4 py-3.5 rounded-[var(--r-card-inner)] [background:var(--bg-elev)]">
+          <div className="t-tertiary text-meta">On disk</div>
+          <div className="t-primary text-display tabular-nums">
+            {diskBytes > 0 ? formatMB(diskBytes) : '0 MB'}
+          </div>
+          <div className="t-tertiary text-meta">
+            {downloadedRows.length} of {rows.length} models downloaded
+          </div>
+        </div>
+      </div>
+
+      {multi.length > 0 && (
+        <section aria-label="Multilingual models" className="flex flex-col gap-2">
+          <div className="stash-section-label px-1">Multilingual</div>
+          <ul className="flex flex-col gap-2">{multi.map(renderRow)}</ul>
+        </section>
+      )}
+      {english.length > 0 && (
+        <section aria-label="English-only models" className="flex flex-col gap-2">
+          <div className="stash-section-label px-1">English-only — won't transcribe Ukrainian</div>
+          <ul className="flex flex-col gap-2">{english.map(renderRow)}</ul>
+        </section>
       )}
     </div>
   );

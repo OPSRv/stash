@@ -29,7 +29,7 @@ const Stage = () => {
       }}
     >
       <Button tone="accent" onClick={() => setOpen(true)}>
-        Відкрити глобальний пошук
+        Open global search
       </Button>
       <GlobalSearch
         open={open}

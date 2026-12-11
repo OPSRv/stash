@@ -359,26 +359,14 @@ export function modelsFor(
   return block.models;
 }
 
-/* Усі SVG моделей/блоків зібрані у бандл через Vite glob (eager → лише URL-и,
-   не інлайняться). Ключ — шлях відносно lib/, значення — фінальний asset-URL.
-   Замінює рантайм-фетч `img/...` із vanilla-версії. */
-const ICON_URLS = import.meta.glob('../img/**/*.svg', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-}) as Record<string, string>;
-
-const asset = (rel: string): string => ICON_URLS[`../img/${rel}`] ?? '';
-
-/** Дефолтна іконка блока (fallback, коли немає per-model арту). */
-export function fallbackIcon(key: string): string {
-  return asset(`${key}.svg`);
-}
-
-/** URL іконки моделі (порт iconpicker.iconSrc) — резолвиться через бандл. */
-export function iconSrc(block: BlockConfig, value: number): string {
-  const rel = block.defaultIcon
-    ? `${block.key}.svg`
-    : `blocks/${block.key}/${value}.svg`;
-  return asset(rel) || fallbackIcon(block.key);
+/** Display name of the model a block currently runs (falls back to the slot
+ *  label when the device hasn't reported the list yet, e.g. empty NAM slots). */
+export function modelName(
+  block: BlockConfig,
+  value: number,
+  cabModels: string[],
+  nsModels: string[],
+): string {
+  const m = modelsFor(block, cabModels, nsModels).find((o) => o.value === value);
+  return m?.text.trim() || block.label;
 }

@@ -1,3 +1,4 @@
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { useEffect, useRef, useState } from 'react';
 import { IconButton } from '../../shared/ui/IconButton';
 import { EyeIcon, TrashIcon } from '../../shared/ui/icons';
@@ -75,23 +76,31 @@ export const LayersPanel = ({ project, selectedIds, open, onToggle }: Props) => 
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-left text-meta t-tertiary transition-colors hover:t-secondary"
+        className="ring-focus flex shrink-0 items-center gap-2 rounded-[var(--r-card)] px-5 pt-4 pb-3 text-left"
       >
         <span
-          className="transition-transform"
+          className="t-tertiary transition-transform"
           style={{ transform: open ? 'rotate(90deg)' : undefined }}
         >
           <Chevron />
         </span>
-        <span>Layers</span>
-        {rows.length > 0 && <span className="t-quaternary">{rows.length}</span>}
+        <span className="t-primary text-title font-medium">Layers</span>
+        {rows.length > 0 && (
+          <span className="ml-auto rounded-full px-2 py-0.5 text-meta t-secondary [background:var(--bg-elev)] tabular-nums">
+            {rows.length}
+          </span>
+        )}
       </button>
       {open && (
-      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {rows.length === 0 && (
-          <div className="px-1.5 py-2 text-meta t-quaternary">
-            No layers — draw or paste to add one
-          </div>
+          <EmptyState
+            variant="compact"
+            glyph
+            icon={<LayersGlyph />}
+            title="No layers"
+            description="Draw with a tool or paste an image to add one."
+          />
         )}
         {rows.map((n) => {
           const selected = selectedIds.includes(n.id);
@@ -99,7 +108,7 @@ export const LayersPanel = ({ project, selectedIds, open, onToggle }: Props) => 
             <div
               key={n.id}
               data-layer-id={n.id}
-              className="group flex items-center gap-1 rounded-md px-1 py-1"
+              className="group flex items-center gap-1 rounded-full px-2 py-1 hover:[background:var(--bg-hover)]"
               style={{
                 background: selected ? accent(0.14) : undefined,
                 boxShadow: overId === n.id && dragId && dragId !== n.id ? `inset 0 2px 0 ${accent(0.9)}` : undefined,
@@ -151,3 +160,10 @@ export const LayersPanel = ({ project, selectedIds, open, onToggle }: Props) => 
     </div>
   );
 };
+
+const LayersGlyph = () => (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="m12 3 9 5-9 5-9-5 9-5z" />
+    <path d="m3 13 9 5 9-5" />
+  </svg>
+);

@@ -13,6 +13,7 @@ import { useSetSelection } from '../../shared/hooks/useSetSelection';
 import { cancelScan, scanNodeModules, trashPath, type NodeModulesEntry } from './api';
 import { pickFolder } from './pickFolder';
 import { formatBytes } from './format';
+import { PanelError } from './PanelError';
 
 const formatDate = (secs: number): string => {
   if (!secs) return '—';
@@ -116,7 +117,6 @@ export const NodeModulesPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#5ee2c4', '#17b26a']}
         icon={
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M3 7l9-4 9 4v10l-9 4-9-4z" />
@@ -192,7 +192,7 @@ export const NodeModulesPanel = () => {
       )}
 
       <div className="flex-1 min-h-0 overflow-auto">
-        {error && <div className="p-4 t-danger text-body">Error: {error}</div>}
+        {error && <PanelError error={error} />}
         {!error && scanning && (
           <div className="flex flex-col items-center justify-center h-full gap-2">
             <Spinner />
@@ -209,7 +209,7 @@ export const NodeModulesPanel = () => {
           <EmptyState title="No node_modules found" />
         )}
         {!error && entries && entries.length > 0 && (
-          <ul className="divide-y hair">
+          <ul className="flex flex-col gap-0.5 py-1">
             {entries.map((e) => {
               const checked = selected.has(e.path);
               return (

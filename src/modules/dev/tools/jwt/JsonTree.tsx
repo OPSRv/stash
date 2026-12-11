@@ -250,7 +250,7 @@ const PrimitiveRow = ({ v, depth, keyLabel, inArray }: PrimitiveRowProps) => {
       {/* Inline confirmation pill — slides in when flash fires. Sits
           before the copy icon so the eye lands on it instantly. */}
       <span
-        className={`shrink-0 text-meta px-1.5 py-0.5 rounded-md font-medium pointer-events-none transition-opacity duration-150 ${
+        className={`shrink-0 text-meta px-1.5 py-0.5 rounded-full font-medium pointer-events-none transition-opacity duration-150 ${
           flash ? 'opacity-100' : 'opacity-0'
         }`}
         style={{
@@ -326,7 +326,7 @@ const ContainerRow = ({
         <span className="t-tertiary text-meta shrink-0">{summary}</span>
         {embedded !== null && (
           <span
-            className="text-meta t-tertiary px-1.5 rounded shrink-0 border hair"
+            className="text-meta t-tertiary px-1.5 rounded-full shrink-0 border hair"
             title="String value containing embedded JSON"
           >
             json

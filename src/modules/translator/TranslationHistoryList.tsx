@@ -39,7 +39,7 @@ export const TranslationHistoryList = ({
     <div className="flex-1 overflow-y-auto nice-scroll pb-2">
       {grouped.map((group) => (
         <div key={group.group}>
-          <div className="px-4 pt-3 pb-0.5">
+          <div className="px-(--sp-card) pt-3 pb-1">
             <SectionLabel>{group.label}</SectionLabel>
           </div>
           {group.rows.map((row) => (

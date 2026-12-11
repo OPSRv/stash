@@ -1,19 +1,22 @@
 import { useState } from 'react';
+import { Card } from '../../../shared/ui/Card';
+import { EmptyState } from '../../../shared/ui/EmptyState';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { CopyIcon, PasteIcon, SendToAiIcon } from '../../../shared/ui/icons';
+import { PedalSelect } from '../../../shared/ui/PedalSelect';
+import { Toggle } from '../../../shared/ui/Toggle';
 import { changeModel, changeParam, toggleBlock } from '../lib/actions';
 import { copyBlock, pasteBlock } from '../lib/blockClipboard';
-import { type BlockConfig, modelsFor } from '../lib/blocks';
+import { type BlockConfig, modelName, modelsFor } from '../lib/blocks';
 import type { ParamDef } from '../lib/constants';
 import { paramDefs } from '../lib/protocol';
 import { useStore } from '../store/store';
-import { IconPicker } from './IconPicker';
+import { BLOCK_ROLE, BlockGlyph } from './BlockGlyph';
 import { SendBlockModal } from './modals/SendBlockModal';
 import { useNotify } from './useNotify';
 import { TempoBar } from './TempoBar';
 import { Knob } from './ui/Knob';
 import { ParamToggle } from './ui/ParamToggle';
-import { ToggleSwitch } from './ui/ToggleSwitch';
 
 const isBinary = (def: ParamDef) =>
   def[3] === 0 && def[4] === 1 && def[5] === 1;
@@ -41,7 +44,9 @@ const enumParts = (label: string) => {
   return { name, options: [first, ...parts.slice(1)] };
 };
 
-/** Картка одного блока ефекту: перемикач, пікер моделей, ручки/перемикачі параметрів. */
+/** Parameter card of the open block: model name as the title, copy / paste /
+    send in the header, an on/off + model picker row, then the parameters as
+    a grid of large flat knobs / switches that uses the card's full width. */
 export const EffectCard = ({ block }: { block: BlockConfig }) => {
   const { index, key } = block;
   const locked = useStore((s) => s.locked);
@@ -61,7 +66,7 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
   const hasNav = block.hasPicker && models.length > 1;
 
   // Циклічний крок по моделях (за краєм → інший кінець). Раніше жив у
-  // IconPicker; піднятий сюди, щоб стрілки стояли в рядку з назвою блока.
+  // IconPicker; now drives the prev/next arrows around the model select.
   const stepModel = (dir: 1 | -1) => {
     if (models.length <= 1) return;
     const i = models.findIndex((m) => m.value === selected);
@@ -70,29 +75,22 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
     changeModel(key, models[next].value);
   };
 
+  const name = modelName(block, selected, cabModels, nsModels);
+
   return (
-    <div
-      className="card relative overflow-hidden p-4 lg:flex lg:h-full lg:flex-col"
-      data-id={`${key}_card`}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <ToggleSwitch
-            checked={enabled}
-            disabled={locked}
-            dataId={`${key}_switch`}
-            label={`${block.label} on/off`}
-            tone="on"
-            size={34}
-            onChange={(on) => toggleBlock(key, on)}
-          />
-          <span className="text-sm font-semibold tracking-wide text-ve-text">
-            {block.label}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          {/* Перенесення налаштувань блока між пресетами (⌘C / ⌘V на картці). */}
+    <Card
+      rounded="card"
+      padding="lg"
+      className="flex h-full min-h-0 flex-col"
+      ariaLabel={`${block.label} parameters`}
+      heading={<span data-id={`${key}_card`}>{name}</span>}
+      subheading={`${block.label} · ${BLOCK_ROLE[key]}`}
+      headerIcon={<BlockGlyph blockKey={key} size={18} />}
+      headerAction={
+        <>
+          {/* Move a block's settings between patches (⌘C / ⌘V). */}
           <IconButton
+            size="lg"
             title={`Copy ${block.label} settings (⌘C)`}
             disabled={locked}
             data-testid={`${key}_copy`}
@@ -101,6 +99,7 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
             <CopyIcon />
           </IconButton>
           <IconButton
+            size="lg"
             title={
               canPaste
                 ? `Paste ${block.label} settings (⌘V)`
@@ -115,6 +114,7 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
             <PasteIcon />
           </IconButton>
           <IconButton
+            size="lg"
             title={`Copy ${block.label} to another patch…`}
             disabled={locked}
             data-testid={`${key}_send`}
@@ -122,54 +122,59 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
           >
             <SendToAiIcon />
           </IconButton>
-        {hasNav && (
-          <div className="ml-1 flex gap-1">
-            <button
-              type="button"
-              className="icon-nav"
-              data-id={`${key}_prev`}
-              disabled={locked}
-              aria-label="Previous model"
-              onClick={() => stepModel(-1)}
-            >
-              <Arrow dir="prev" />
-            </button>
-            <button
-              type="button"
-              className="icon-nav"
-              data-id={`${key}_next`}
-              disabled={locked}
-              aria-label="Next model"
-              onClick={() => stepModel(1)}
-            >
-              <Arrow dir="next" />
-            </button>
+        </>
+      }
+    >
+      {sendOpen && <SendBlockModal block={block} open onClose={() => setSendOpen(false)} />}
+
+      {/* On/off + model row. */}
+      <div className="flex shrink-0 items-center gap-2">
+        <Toggle
+          checked={enabled}
+          disabled={locked}
+          dataId={`${key}_switch`}
+          label={`${block.label} on/off`}
+          onChange={(on) => toggleBlock(key, on)}
+        />
+        <span className="mr-2 w-7 text-body t-secondary">{enabled ? 'On' : 'Off'}</span>
+        {block.hasPicker && (
+          <div className="flex min-w-0 flex-1 items-center gap-1 rounded-full p-1 [background:var(--bg-elev)]">
+            {hasNav && (
+              <IconButton
+                data-testid={`${key}_prev`}
+                disabled={locked}
+                title="Previous model"
+                onClick={() => stepModel(-1)}
+              >
+                <Arrow dir="prev" />
+              </IconButton>
+            )}
+            <PedalSelect
+              dataId={`${key}_icon_strip`}
+              className="min-w-0 flex-1"
+              disabled={locked || models.length === 0}
+              value={selected}
+              placeholder={block.label}
+              options={models.map((m) => ({ value: m.value, label: m.text }))}
+              onChange={(v) => changeModel(key, v)}
+            />
+            {hasNav && (
+              <IconButton
+                data-testid={`${key}_next`}
+                disabled={locked}
+                title="Next model"
+                onClick={() => stepModel(1)}
+              >
+                <Arrow dir="next" />
+              </IconButton>
+            )}
           </div>
         )}
-        </div>
       </div>
 
-      {sendOpen && (
-        <SendBlockModal block={block} open onClose={() => setSendOpen(false)} />
-      )}
-
-      {block.hasPicker && (
-        <div className="mt-3 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-          {/* всі блоки (включно з N>S / NAM-профілями) — сітка плиток + prev/next.
-             Для defaultIcon-блоків кожна плитка ділить один арт (ns.svg = NAM-кубик),
-             а підписом служить назва профілю. */}
-          <IconPicker
-            block={block}
-            models={models}
-            selected={selected}
-            disabled={locked}
-          />
-        </div>
-      )}
-
-      {hasParams && (
-        <div className="ve-well mt-4 rounded-xl p-4">
-          <div className="flex flex-wrap justify-center gap-x-4 gap-y-5">
+      {hasParams ? (
+        <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
+          <div className="flex flex-wrap justify-center gap-y-6 pb-1 [&>*]:w-1/3">
             {defs.map((def, i) => {
               if (!def[0]) return null;
               const value = params?.[i] ?? def[2];
@@ -180,7 +185,7 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
                   <Knob
                     key={i}
                     label={en.name}
-                    display={(en.options[idx] ?? '').toUpperCase()}
+                    display={en.options[idx] ?? ''}
                     value={value}
                     min={def[3]}
                     max={def[4]}
@@ -216,10 +221,14 @@ export const EffectCard = ({ block }: { block: BlockConfig }) => {
             })}
           </div>
         </div>
+      ) : (
+        <div className="min-h-0 flex-1">
+          <EmptyState variant="compact" title="No parameters" description="This block has no adjustable parameters." />
+        </div>
       )}
 
-      {/* Темпо delay-блока: division/BPM керують часом затримки */}
+      {/* Delay tempo: division / BPM drive the delay time. */}
       {key === 'dly' && <TempoBar />}
-    </div>
+    </Card>
   );
 };

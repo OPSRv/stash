@@ -103,7 +103,7 @@ describe('useVoiceRecorder', () => {
     });
 
     expect(result.current.phase).toBe('error');
-    expect(result.current.error).toMatch(/мікрофон/i);
+    expect(result.current.error).toMatch(/microphone/i);
     expect(invokeMock).not.toHaveBeenCalled();
   });
 });

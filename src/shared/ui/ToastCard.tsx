@@ -48,8 +48,8 @@ export const ToastCard = ({ toast, onDismiss }: ToastCardProps) => {
             toast.action?.onClick();
             onDismiss();
           }}
-          className="shrink-0 text-meta px-2 py-0.5 rounded-md"
-          style={{ background: 'rgba(255,255,255,0.12)' }}
+          className="shrink-0 text-meta px-2.5 py-0.5 rounded-full"
+          style={{ background: 'var(--color-surface-muted)' }}
         >
           {toast.action.label}
         </button>

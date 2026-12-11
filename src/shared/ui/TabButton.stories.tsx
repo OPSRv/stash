@@ -39,10 +39,9 @@ export const Row: Story = {
   },
 };
 
-// With icons present, every tab shows icon + label at all times (active or
-// not). This is the mode used by the popup header; when the tabs overflow,
-// the header pans horizontally via flanking arrow buttons rather than
-// collapsing labels or showing a scrollbar.
+// With icons present, inactive tabs are icon-only round buttons (title in
+// the hover tooltip) and the active tab expands to icon + label. This is
+// the floating pill nav used by the popup header.
 export const WithIcons: Story = {
   render: () => {
     const Demo = () => {
@@ -68,6 +67,25 @@ export const WithIcons: Story = {
     };
     return <Demo />;
   },
+};
+
+// As rendered in the popup header: the active tab sits on the solid accent
+// pill that PopupShell slides between tabs, with `--accent-fg` ink.
+export const OnActivePill: Story = {
+  render: () => (
+    <div role="tablist" className="sb-row rounded-full p-1.5 [background:var(--bg-pane)]">
+      <TabButton label="Notes" icon={<NoteIcon size={12} />} active={false} onClick={() => {}} />
+      <span className="inline-flex rounded-full [background:var(--stash-accent)]">
+        <TabButton label="Search" icon={<SearchIcon size={12} />} active onClick={() => {}} />
+      </span>
+      <TabButton
+        label="Translator"
+        icon={<TranslateIcon size={12} />}
+        active={false}
+        onClick={() => {}}
+      />
+    </div>
+  ),
 };
 
 // Text-only tabs — no icon, just the label.

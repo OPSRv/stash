@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { TransportButton } from './TransportButton';
-import { PauseIcon, PlayIcon } from './icons';
+import { PauseIcon, PlayIcon, StopCircleIcon } from './icons';
 
 const meta: Meta<typeof TransportButton> = {
   title: 'shared/TransportButton',
@@ -30,7 +30,7 @@ type Story = StoryObj<typeof TransportButton>;
 
 export const Idle: Story = {};
 
-export const PlayingPulse: Story = {
+export const Playing: Story = {
   args: {
     active: true,
     title: 'Pause',
@@ -49,11 +49,19 @@ export const Disabled: Story = {
   args: { disabled: true },
 };
 
+export const Small: Story = {
+  args: { size: 'sm', children: <PlayIcon size={12} /> },
+};
+
+export const Neutral: Story = {
+  args: { tone: 'neutral', title: 'Rewind' },
+};
+
 export const Danger: Story = {
   args: {
     tone: 'danger',
     title: 'Stop',
-    children: <span style={{ fontSize: 9, fontWeight: 700 }}>■</span>,
+    children: <StopCircleIcon size={14} />,
   },
 };
 

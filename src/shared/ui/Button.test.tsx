@@ -53,10 +53,10 @@ describe('Button', () => {
 
   it('applies size class', () => {
     const { rerender } = render(<Button size="xs">x</Button>);
-    expect(screen.getByRole('button').className).toContain('h-5');
+    expect(screen.getByRole('button').className).toContain('h-6');
     rerender(<Button size="lg">x</Button>);
-    // Refresh-2026-04: lg shrinks 36 → 32 px.
-    expect(screen.getByRole('button').className).toContain('h-8');
+    // Bento redesign: xs 24 / sm 32 / md 36 / lg 40 px.
+    expect(screen.getByRole('button').className).toContain('h-10');
   });
 
   it('applies shape pill', () => {

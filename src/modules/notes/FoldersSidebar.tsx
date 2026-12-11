@@ -212,8 +212,8 @@ const FolderRow = ({
         data-active={active}
         data-drop-target={showNoteDropHighlight}
         data-dragging={isDragging}
-        className="list-row group flex items-center gap-[7px] pl-2 pr-1.5 text-[12px] mx-1.5 ring-focus"
-        style={{ height: 26 }}
+        className="list-row group flex items-center gap-2 pl-2 pr-1.5 text-body mx-1.5 ring-focus"
+        style={{ height: 30 }}
       >
         <span
           className={active ? 'accent-fg shrink-0' : 't-tertiary group-hover:t-secondary shrink-0'}
@@ -242,8 +242,8 @@ const FolderRow = ({
               * crowd the controls. */}
             {count != null && (
               <span
-                className="t-ghost shrink-0 tabular-nums opacity-100 group-hover:opacity-0 transition-opacity"
-                style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}
+                className="t-ghost text-meta shrink-0 tabular-nums opacity-100 group-hover:opacity-0 transition-opacity"
+                style={{ fontFamily: 'var(--font-mono)' }}
                 data-testid={`folder-count-${zone === 'all' ? 'all' : zone === 'unfiled' ? 'unfiled' : folder?.id ?? 'unknown'}`}
               >
                 {count}

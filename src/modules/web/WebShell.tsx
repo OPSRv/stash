@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 import { saveSetting, type WebChatService } from '../../settings/store';
+import { Button } from '../../shared/ui/Button';
+import { Card, CardHeader } from '../../shared/ui/Card';
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { IconButton } from '../../shared/ui/IconButton';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
+import { PlusIcon } from '../../shared/ui/icons';
 import { Input } from '../../shared/ui/Input';
 import { Tooltip } from '../../shared/ui/Tooltip';
 import { useToast } from '../../shared/ui/Toast';
@@ -472,7 +477,7 @@ export const WebShell = () => {
   const pinnedServices = useMemo(() => services.filter((s) => s.pinned), [services]);
   const unpinnedServices = useMemo(() => services.filter((s) => !s.pinned), [services]);
 
-  const sidebarWidth = collapsed ? 44 : 168;
+  const sidebarWidth = collapsed ? 60 : 208;
 
   const isStale = useCallback(
     (svc: WebChatService): boolean => {
@@ -549,8 +554,8 @@ export const WebShell = () => {
           e.stopPropagation();
           setContextMenu({ id: s.id, x: e.clientX, y: e.clientY });
         }}
-        className={`group relative flex items-center rounded-md transition-all ${
-          active ? '[background:var(--color-surface-raised)]' : 'hover:[background:var(--bg-hover)]'
+        className={`group relative flex items-center rounded-full transition-all ${
+          active ? '[background:var(--bg-elev)]' : 'hover:[background:var(--bg-hover)]'
         } ${beingDragged ? 'opacity-50' : ''} ${stale && !active ? 'opacity-60' : ''}`}
       >
         {isRenaming && !collapsed ? (
@@ -571,7 +576,7 @@ export const WebShell = () => {
                 setRenaming(null);
               }
             }}
-            className="h-7 flex-1 mx-1 text-meta"
+            className="h-8 flex-1 mx-1 text-body"
           />
         ) : (
           <Tooltip label={labelTitle} side="right">
@@ -583,9 +588,9 @@ export const WebShell = () => {
             onDoubleClick={() => {
               if (!collapsed) startRename(s);
             }}
-            className={`flex items-center min-w-0 flex-1 rounded-md text-meta ${
-              collapsed ? 'justify-center py-2' : 'gap-2 pl-2 pr-1 py-1.5'
-            } ${active ? 't-primary' : 't-secondary'}`}
+            className={`flex items-center min-w-0 flex-1 rounded-full text-body ring-focus ${
+              collapsed ? 'justify-center h-10' : 'gap-2.5 pl-3 pr-1 h-9'
+            } ${active ? 't-primary font-medium' : 't-secondary'}`}
             aria-label={collapsed ? s.label : undefined}
           >
             <span className="relative shrink-0 inline-flex items-center justify-center w-[14px] h-[14px]">
@@ -653,7 +658,6 @@ export const WebShell = () => {
             className="absolute left-1 right-1 h-0.5 rounded-full pointer-events-none"
             style={{
               background: accent(0.95),
-              boxShadow: `0 0 6px ${accent(0.6)}`,
               top: indicatorSide === 'before' ? -1 : undefined,
               bottom: indicatorSide === 'after' ? -1 : undefined,
             }}
@@ -668,13 +672,15 @@ export const WebShell = () => {
     : null;
 
   return (
-    <div ref={rootRef} className="flex flex-row h-full w-full" style={{ background: 'var(--color-scrim)' }}>
+    <div ref={rootRef} className="h-full w-full">
+      <PageCanvas scroll={false}>
+      <div className="flex-1 min-h-0 flex gap-(--sp-gap)">
       <aside
         aria-label="Web services"
-        className={`relative flex flex-col shrink-0 py-2 gap-0.5 border-r hair transition-[width,background] ${
-          collapsed ? 'px-1' : 'px-1.5'
-        } ${dragOver ? '[background:var(--bg-hover)]' : ''}`}
-        style={{ width: sidebarWidth, background: 'var(--color-bg)' }}
+        className={`relative flex flex-col shrink-0 h-full min-h-0 p-2.5 gap-0.5 rounded-[var(--r-card)] overflow-y-auto transition-[width] duration-200 ease-out motion-reduce:transition-none ${
+          dragOver ? '[background:var(--bg-elev)]' : '[background:var(--bg-pane)]'
+        }`}
+        style={{ width: sidebarWidth }}
         onDragOver={(e) => {
           const types = Array.from(e.dataTransfer.types);
           if (types.includes(TAB_DRAG_MIME)) return;
@@ -697,11 +703,11 @@ export const WebShell = () => {
           role="tab"
           aria-selected={storedActive === ''}
           onClick={() => setActive('')}
-          className={`flex items-center rounded-md text-meta transition-colors ${
-            collapsed ? 'justify-center py-2' : 'gap-2 px-2 py-1.5'
+          className={`flex items-center rounded-full text-body ring-focus transition-colors ${
+            collapsed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
           } ${
             storedActive === ''
-              ? 't-primary [background:var(--bg-row-active)]'
+              ? 't-primary font-medium [background:var(--bg-elev)]'
               : 't-secondary hover:t-primary hover:[background:var(--bg-hover)]'
           }`}
           aria-label="Home"
@@ -726,16 +732,10 @@ export const WebShell = () => {
         {pinnedServices.length > 0 && (
           <>
             {!collapsed && (
-              <div className="mt-2 mb-1 px-2 text-[10px] uppercase tracking-wider t-tertiary">
-                Pinned
-              </div>
+              <div className="stash-section-label mt-3 mb-1 px-3">Pinned</div>
             )}
             {collapsed && (
-              <div
-                aria-hidden="true"
-                className="h-px mx-2 mt-2 mb-1"
-                style={{ background: 'var(--color-hairline)' }}
-              />
+              <div aria-hidden="true" className="h-2" />
             )}
             <div role="tablist" aria-label="Pinned tabs" className="flex flex-col gap-0.5">
               {pinnedServices.map(renderTab)}
@@ -746,18 +746,10 @@ export const WebShell = () => {
         {unpinnedServices.length > 0 && (
           <>
             {!collapsed && (
-              <div
-                className={`${pinnedServices.length > 0 ? 'mt-2' : 'mt-2'} mb-1 px-2 text-[10px] uppercase tracking-wider t-tertiary`}
-              >
-                Tabs
-              </div>
+              <div className="stash-section-label mt-3 mb-1 px-3">Tabs</div>
             )}
             {collapsed && pinnedServices.length === 0 && (
-              <div
-                aria-hidden="true"
-                className="h-px mx-2 mt-2 mb-1"
-                style={{ background: 'var(--color-hairline)' }}
-              />
+              <div aria-hidden="true" className="h-2" />
             )}
             <div role="tablist" aria-label="Unpinned tabs" className="flex flex-col gap-0.5">
               {unpinnedServices.map(renderTab)}
@@ -771,8 +763,8 @@ export const WebShell = () => {
         <button
           type="button"
           onClick={() => openAddDialog('')}
-          className={`flex items-center rounded-md text-meta t-secondary hover:t-primary hover:[background:var(--bg-hover)] transition-colors ${
-            collapsed ? 'justify-center py-2' : 'gap-2 px-2 py-1.5'
+          className={`flex items-center rounded-full text-body ring-focus t-secondary hover:t-primary hover:[background:var(--bg-hover)] transition-colors ${
+            collapsed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
           }`}
           aria-label="Add web tab"
         >
@@ -795,8 +787,8 @@ export const WebShell = () => {
         <button
           type="button"
           onClick={toggleCollapsed}
-          className={`flex items-center rounded-md text-meta t-tertiary hover:t-primary hover:[background:var(--bg-hover)] transition-colors ${
-            collapsed ? 'justify-center py-2' : 'gap-2 px-2 py-1.5'
+          className={`flex items-center rounded-full text-body ring-focus t-tertiary hover:t-primary hover:[background:var(--bg-hover)] transition-colors ${
+            collapsed ? 'justify-center h-10' : 'gap-2.5 px-3 h-9'
           }`}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-pressed={collapsed}
@@ -832,8 +824,12 @@ export const WebShell = () => {
         )}
       </aside>
 
-      <main className="flex-1 min-w-0 flex flex-col" style={{ background: 'var(--color-bg)' }}>
-        {activeService ? (
+      {activeService ? (
+        <Card
+          rounded="card"
+          padding="sm"
+          className="flex-1 min-w-0 min-h-0 flex flex-col"
+        >
           <EmbeddedWebChat
             key={activeService.id}
             service={activeService}
@@ -846,14 +842,47 @@ export const WebShell = () => {
             }}
             suspended={addOpen}
           />
-        ) : (
-          <div className="flex-1 overflow-y-auto nice-scroll p-6">
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 max-w-[720px] mx-auto">
-              {services.length === 0 && (
-                <div className="col-span-full t-tertiary text-meta text-center py-8">
-                  No web tabs yet. Click + or drop a URL onto the sidebar.
-                </div>
-              )}
+        </Card>
+      ) : (
+        <Card
+          rounded="card"
+          padding="lg"
+          className="flex-1 min-w-0 min-h-0 flex flex-col"
+        >
+          <CardHeader
+            className="shrink-0 mb-4"
+            title="Web tabs"
+            subtitle={
+              services.length === 0
+                ? 'Embedded sites with their own sessions'
+                : `${services.length} ${services.length === 1 ? 'site' : 'sites'} · drag to reorder, right-click for actions`
+            }
+            action={
+              <Button size="sm" variant="soft" leadingIcon={<PlusIcon />} onClick={() => openAddDialog('')}>
+                New tab
+              </Button>
+            }
+          />
+          {services.length === 0 ? (
+            <div className="flex-1 min-h-0 flex items-center justify-center">
+              <EmptyState
+                glyph
+                icon={<GlobeGlyph />}
+                title="No web tabs yet"
+                description="Add a site, or drop a URL onto the sidebar. Each tab keeps its own login and zoom."
+                action={
+                  <Button size="sm" onClick={() => openAddDialog('')}>
+                    Add web tab
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              <div
+                className="grid gap-(--sp-gap)"
+                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}
+              >
               {services.map((s) => {
                 const nav = navMap[s.id];
                 const effectiveUrl = nav?.url || s.url;
@@ -914,10 +943,9 @@ export const WebShell = () => {
                       e.preventDefault();
                       handleReorder(from, s.id, side).catch(() => {});
                     }}
-                    className={`group relative flex flex-col items-center gap-2 p-4 rounded-xl border hair hover:[background:var(--bg-hover)] transition-colors text-center ${
+                    className={`group relative flex flex-col items-center justify-center gap-2 p-5 min-h-[148px] rounded-[var(--r-card-inner)] [background:var(--bg-elev)] hover:[background:var(--bg-hover)] ring-focus transition-colors text-center ${
                       beingDragged ? 'opacity-50' : ''
                     }`}
-                    style={{ background: 'var(--color-surface)' }}
                   >
                     <Favicon url={effectiveUrl} label={s.label} size={40} className="!rounded-md" />
                     <div className="t-primary text-body font-medium">{s.label}</div>
@@ -928,7 +956,6 @@ export const WebShell = () => {
                         className="absolute top-1 bottom-1 w-0.5 rounded-full pointer-events-none"
                         style={{
                           background: accent(0.95),
-                          boxShadow: `0 0 6px ${accent(0.6)}`,
                           left: indicatorSide === 'before' ? -2 : undefined,
                           right: indicatorSide === 'after' ? -2 : undefined,
                         }}
@@ -937,21 +964,24 @@ export const WebShell = () => {
                   </button>
                 );
               })}
+              </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
+        </Card>
+      )}
+      </div>
+      </PageCanvas>
 
       {contextMenu && contextService && (
         <div
           ref={menuRef}
           role="menu"
           aria-label={`Actions for ${contextService.label}`}
-          className="fixed z-30 min-w-[180px] rounded-md border hair py-1 shadow-lg"
+          className="fixed z-30 min-w-[200px] rounded-2xl border hair p-1 shadow-lg"
           style={{
             left: Math.min(contextMenu.x, window.innerWidth - 200),
             top: Math.min(contextMenu.y, window.innerHeight - 280),
-            background: 'var(--color-surface)',
+            background: 'var(--bg-elev)',
           }}
         >
           <ContextMenuItem
@@ -984,7 +1014,7 @@ export const WebShell = () => {
               setContextMenu(null);
             }}
           >
-            Copy URL <span className="t-tertiary text-[10.5px] font-mono ml-2">⌘⇧C</span>
+            Copy URL <span className="t-tertiary text-meta font-mono ml-2">⌘⇧C</span>
           </ContextMenuItem>
           <div className="h-px my-1 mx-1" style={{ background: 'var(--color-hairline)' }} />
           <ContextMenuItem
@@ -1031,6 +1061,25 @@ export const WebShell = () => {
   );
 };
 
+const GlobeGlyph = () => (
+  <svg
+    width="28"
+    height="28"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18" />
+    <path d="M12 3a14 14 0 0 1 0 18" />
+    <path d="M12 3a14 14 0 0 0 0 18" />
+  </svg>
+);
+
 const ContextMenuItem = ({
   onClick,
   danger,
@@ -1047,9 +1096,9 @@ const ContextMenuItem = ({
     role="menuitem"
     disabled={disabled}
     onClick={onClick}
-    className={`w-full text-left px-3 py-1.5 text-meta transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+    className={`w-full text-left px-3 h-8 rounded-xl text-body transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
       danger
-        ? 't-secondary hover:text-red-400 hover:[background:var(--bg-hover)]'
+        ? 't-secondary hover:[color:var(--color-danger-fg)] hover:[background:var(--bg-hover)]'
         : 't-secondary hover:t-primary hover:[background:var(--bg-hover)]'
     }`}
   >

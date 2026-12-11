@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSettings } from '../../settings/store';
 import { userAgentFor } from '../../shared/browserUA';
+import { Button } from '../../shared/ui/Button';
+import { Card } from '../../shared/ui/Card';
+import { EmptyState } from '../../shared/ui/EmptyState';
+import { IconButton } from '../../shared/ui/IconButton';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
+import { Spinner } from '../../shared/ui/Spinner';
 import { RefreshIcon, TrashIcon } from '../../shared/ui/icons';
 import {
   musicClose,
@@ -10,15 +16,7 @@ import {
   musicStatus,
 } from './api';
 
-const toolbarStyle = {
-  background: 'var(--color-scrim)',
-} as const;
-
-const placeholderStyle = {
-  background: 'var(--color-scrim)',
-} as const;
-
-/// Renders a thin toolbar plus an invisible sizer that the native child
+/// Renders a bento card (header + actions) around an inset sizer that the native child
 /// webview positions itself over. `ResizeObserver` keeps the webview in
 /// lockstep when the popup repaints; `requestAnimationFrame` also re-runs
 /// on every mount so tab switches reposition even when the sizer rect
@@ -134,55 +132,96 @@ export const MusicShell = () => {
     }
   }, [syncBounds]);
 
+  const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
   return (
-    <div className="h-full flex flex-col">
-      <div
-        className="px-3 py-2 flex items-center gap-2 border-b hair"
-        style={toolbarStyle}
+    <PageCanvas scroll={false} ariaLabel="YouTube Music">
+      <Card
+        rounded="card"
+        padding="lg"
+        className="flex-1 min-h-0 flex flex-col"
+        heading="YouTube Music"
+        subheading="music.youtube.com"
+        headerIcon={<MusicNoteIcon />}
+        headerAction={
+          <>
+            {/* Tooltips open to the LEFT: a bottom bubble would land on the
+                native WKWebView below the header, which paints over all
+                DOM and would hide it. */}
+            <IconButton size="lg" onClick={reload} title="Reload" tooltipSide="left">
+              <RefreshIcon />
+            </IconButton>
+            <IconButton
+              size="lg"
+              tone="danger"
+              onClick={hardClose}
+              title="Sign out & reset"
+              tooltipSide="left"
+            >
+              <TrashIcon />
+            </IconButton>
+          </>
+        }
       >
-        <span className="t-primary text-body font-medium">YouTube Music</span>
-        <span className="t-tertiary text-meta">music.youtube.com</span>
-        <div className="flex-1" />
-        {/* Native `title` tooltip (macOS-level surface) — an HTML/DOM
-            tooltip would get covered by the child WKWebView that paints
-            over this toolbar, so we stick to the OS tooltip here just
-            like the main tab bar does. */}
-        <button
-          type="button"
-          onClick={reload}
-          aria-label="Reload"
-          title="Reload"
-          className="w-6 h-6 rounded-md flex items-center justify-center [background:var(--bg-hover)] hover:[background:var(--bg-row-active)] t-secondary hover:t-primary transition-colors"
+        {/* The sizer IS the webview region: Rust places the native child
+            webview exactly over this element's getBoundingClientRect(), so
+            it sits inset inside the card's padding. Overlays below only
+            show while the webview is not attached. */}
+        <div
+          ref={sizerRef}
+          className="flex-1 min-h-0 relative rounded-[var(--r-card-inner)] overflow-hidden [background:var(--bg-elev)]"
         >
-          <RefreshIcon />
-        </button>
-        <button
-          type="button"
-          onClick={hardClose}
-          aria-label="Sign out & reset"
-          title="Sign out & reset"
-          className="w-6 h-6 rounded-md flex items-center justify-center [background:var(--bg-hover)] hover:[background:var(--bg-row-active)] t-secondary hover:text-red-400 transition-colors"
-        >
-          <TrashIcon />
-        </button>
-      </div>
-      <div ref={sizerRef} className="flex-1 relative" style={placeholderStyle}>
-        {!attached && !error && (
-          <div className="absolute inset-0 flex items-center justify-center t-tertiary text-meta">
-            Loading YouTube Music…
-          </div>
-        )}
-        {error && (
-          <div className="absolute inset-0 flex items-center justify-center px-6 text-center">
-            <div>
-              <div className="t-primary text-body font-medium mb-1">
-                Couldn't embed the music webview
-              </div>
-              <div className="t-tertiary text-meta">{error}</div>
+          {!attached && !error && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <EmptyState
+                glyph
+                icon={<Spinner size={24} />}
+                title="Loading YouTube Music…"
+                description="Your sign-in and playback persist between visits."
+              />
             </div>
-          </div>
-        )}
-      </div>
-    </div>
+          )}
+          {error && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <EmptyState
+                glyph
+                icon={<MusicNoteIcon size={28} />}
+                title={inTauri ? "Couldn't embed the music webview" : 'Available in the desktop app'}
+                description={
+                  inTauri
+                    ? error
+                    : 'YouTube Music runs in a native webview that only exists inside Stash.'
+                }
+                action={
+                  inTauri ? (
+                    <Button size="sm" variant="soft" onClick={() => void syncBounds()}>
+                      Try again
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          )}
+        </div>
+      </Card>
+    </PageCanvas>
   );
 };
+
+const MusicNoteIcon = ({ size = 16 }: { size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M9 18V5l12-2v13" />
+    <circle cx="6" cy="18" r="3" />
+    <circle cx="18" cy="16" r="3" />
+  </svg>
+);

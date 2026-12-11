@@ -122,15 +122,15 @@ describe('ClipboardPopup — audio transcription UI', () => {
 
   it('renders TranscriptArea (Transcribe button) for an audio-only item', async () => {
     render(<ClipboardPopup />);
-    // The TranscriptArea idle state renders a "Транскрибувати" button.
-    expect(await screen.findByText('Транскрибувати')).toBeInTheDocument();
+    // The TranscriptArea idle state renders a "Transcribe" button.
+    expect(await screen.findByText('Transcribe')).toBeInTheDocument();
   });
 
   it('does NOT render TranscriptArea for a plain text item', async () => {
     render(<ClipboardPopup />);
     await screen.findByText('hello world');
     // Only one Transcribe button — for the audio row.
-    const buttons = screen.queryAllByText('Транскрибувати');
+    const buttons = screen.queryAllByText('Transcribe');
     // Must be exactly 1 (for the audio row), not > 1.
     expect(buttons.length).toBe(1);
   });
@@ -143,7 +143,7 @@ describe('ClipboardPopup — audio transcription UI', () => {
     });
     render(<ClipboardPopup />);
     await screen.findByText('photo.png');
-    expect(screen.queryByText('Транскрибувати')).toBeNull();
+    expect(screen.queryByText('Transcribe')).toBeNull();
   });
 
   it('does NOT render TranscriptArea for a multi-file item', async () => {
@@ -153,13 +153,13 @@ describe('ClipboardPopup — audio transcription UI', () => {
     });
     render(<ClipboardPopup />);
     await screen.findByText('voice.mp3');
-    expect(screen.queryByText('Транскрибувати')).toBeNull();
+    expect(screen.queryByText('Transcribe')).toBeNull();
   });
 
   it('clicking Transcribe calls clipboard_transcribe_item with the audio item id', async () => {
     const user = userEvent.setup();
     render(<ClipboardPopup />);
-    const transcribeBtn = await screen.findByText('Транскрибувати');
+    const transcribeBtn = await screen.findByText('Transcribe');
     await user.click(transcribeBtn);
     await waitFor(() => {
       expect(mockInvoke).toHaveBeenCalledWith('clipboard_transcribe_item', { id: 42 });

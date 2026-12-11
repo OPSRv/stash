@@ -60,7 +60,7 @@ const moveService = (
 
 export const WebTab = ({ settings, onChange }: WebTabProps) => (
   <SettingsTab>
-    <SettingsSection label="TABS" divided={false}>
+    <SettingsSection label="Tabs" divided={false}>
       <div className="divide-y divide-white/5 [.light_&]:divide-black/5">
         <SettingRow
           title="Saved tabs"

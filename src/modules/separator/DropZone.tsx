@@ -12,13 +12,9 @@ type DropZoneProps = {
    *  pre-selected, surface it as a `data-pending-file` attr so a
    *  selector can drive Playwright. */
   pendingFile?: string | null;
-  /** When `true`, render a one-line bar (~44px) instead of the centered
-   *  hero. Used by the shell when there's already history below — full
-   *  hero treatment is only justified on the empty state. */
-  compact?: boolean;
 };
 
-export function DropZone({ onPick, pendingFile, compact = false }: DropZoneProps) {
+export function DropZone({ onPick, pendingFile }: DropZoneProps) {
   const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,87 +112,36 @@ export function DropZone({ onPick, pendingFile, compact = false }: DropZoneProps
     onKeyDown: onKey,
   };
 
-  if (compact) {
-    return (
-      <div className="flex flex-col gap-1">
-        <div
-          {...commonProps}
-          className="group flex items-center gap-3 rounded-lg border border-dashed px-3 py-2 transition-all duration-150 cursor-pointer ring-focus"
-          style={{
-            borderColor: over ? 'rgb(var(--stash-accent-rgb))' : 'var(--hairline)',
-            background: over ? accent(0.08) : 'transparent',
-          }}
-        >
-          <div
-            className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105"
-            style={{
-              background: accent(over ? 0.22 : 0.14),
-              color: 'rgb(var(--stash-accent-rgb))',
-            }}
-            aria-hidden
-          >
-            {over ? <UploadIcon size={14} /> : <WaveformIcon size={14} />}
-          </div>
-          <span className="t-primary text-meta font-medium truncate">
-            {over ? 'Drop to start splitting' : 'Drop an audio file or click to pick'}
-          </span>
-          <span className="t-tertiary text-meta truncate ml-auto">
-            audio + video
-          </span>
-        </div>
-        {error && (
-          <p
-            role="alert"
-            className="text-meta px-2 py-0.5 rounded"
-            style={{
-              color: 'rgba(239, 68, 68, 0.95)',
-              background: 'rgba(239, 68, 68, 0.08)',
-            }}
-          >
-            {error}
-          </p>
-        )}
-      </div>
-    );
-  }
-
+  // Inner drop surface of the "New split" card: a recessed `--bg-elev`
+  // well with a dashed edge that lights up in accent while a file hovers.
   return (
     <div
       {...commonProps}
-      className="group relative flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-6 py-10 text-center transition-all duration-150 cursor-pointer ring-focus"
+      className="group relative flex flex-col items-center justify-center gap-3 rounded-[var(--r-card-inner)] border border-dashed px-6 py-6 text-center transition-colors duration-150 cursor-pointer ring-focus [background:var(--bg-elev)]"
       style={{
-        borderColor: over
-          ? 'rgb(var(--stash-accent-rgb))'
-          : 'var(--hairline)',
-        background: over ? accent(0.08) : 'transparent',
+        borderColor: over ? 'rgb(var(--stash-accent-rgb))' : 'var(--hairline)',
+        background: over ? accent(0.08) : undefined,
       }}
     >
       <div
-        className="w-12 h-12 rounded-full flex items-center justify-center transition-transform duration-150 group-hover:scale-105"
-        style={{
-          background: accent(over ? 0.22 : 0.14),
-          color: 'rgb(var(--stash-accent-rgb))',
-        }}
+        className="w-14 h-14 rounded-full flex items-center justify-center transition-transform duration-150 group-hover:scale-105 motion-reduce:transition-none accent-fg"
+        style={{ background: over ? accent(0.26) : 'var(--accent-soft)' }}
         aria-hidden
       >
-        {over ? <UploadIcon size={20} /> : <WaveformIcon size={20} />}
+        {over ? <UploadIcon size={22} /> : <WaveformIcon size={22} />}
       </div>
       <div className="flex flex-col gap-1">
         <p className="t-primary text-body font-medium">
           {over ? 'Drop to start splitting' : 'Drop an audio file or click to pick'}
         </p>
         <p className="t-tertiary text-meta">
-          Audio or video — demucs pulls the audio track out automatically
+          Audio or video — the audio track is pulled out automatically
         </p>
       </div>
       {error && (
         <p
           role="alert"
-          className="text-meta mt-1 px-2 py-0.5 rounded"
-          style={{
-            color: 'rgba(239, 68, 68, 0.95)',
-            background: 'rgba(239, 68, 68, 0.08)',
-          }}
+          className="text-meta mt-1 px-3 py-1 rounded-full [color:var(--color-danger-fg)] [background:var(--color-danger-bg)]"
         >
           {error}
         </p>

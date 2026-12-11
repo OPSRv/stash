@@ -42,7 +42,7 @@ export const SelectionHeader = ({
       : `${selected} of ${total} selected`;
 
   const base = [
-    'flex items-center gap-3 px-3 py-2',
+    'flex items-center gap-3 px-5 py-2.5',
     separated ? 'border-b hair' : '',
     className,
   ]

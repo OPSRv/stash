@@ -1,38 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Spinner } from '../../shared/ui/Spinner';
 import { EmptyState } from '../../shared/ui/EmptyState';
+import { StatCard } from '../../shared/ui/StatCard';
+import { Card } from '../../shared/ui/Card';
+import { CardGrid, PageCanvas } from '../../shared/ui/PageCanvas';
 import { batteryHealth, type BatteryHealth } from './api';
-
-const StatCard = ({
-  label,
-  value,
-  tint,
-}: {
-  label: string;
-  value: string;
-  tint: [string, string];
-}) => (
-  <div
-    className="rounded-2xl p-3 min-w-0 relative overflow-hidden"
-    style={{
-      background: `linear-gradient(135deg, ${tint[0]}20, ${tint[1]}30)`,
-      boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)',
-    }}
-  >
-    <div
-      aria-hidden
-      className="absolute -top-6 -right-4 w-20 h-20 rounded-full"
-      style={{
-        background: `radial-gradient(closest-side, ${tint[1]}50, transparent)`,
-        filter: 'blur(6px)',
-      }}
-    />
-    <div className="relative">
-      <div className="t-tertiary text-[10px] uppercase tracking-wider">{label}</div>
-      <div className="t-primary text-title font-semibold mt-1">{value}</div>
-    </div>
-  </div>
-);
 
 export const BatteryPanel = () => {
   const [h, setH] = useState<BatteryHealth | null>(null);
@@ -42,15 +14,29 @@ export const BatteryPanel = () => {
     batteryHealth().then(setH).catch((e) => setError(String(e)));
   }, []);
 
-  if (error) return <div className="p-4 t-danger">Error: {error}</div>;
-  if (!h) return <div className="flex items-center justify-center h-full"><Spinner /></div>;
-  if (!h.present)
+  const title = 'Battery health';
+  const subtitle = 'Data from system_profiler SPPowerDataType — updated by macOS at its discretion.';
+
+  if (error || !h || !h.present) {
     return (
-      <EmptyState
-        title="Battery not found"
-        description="This is likely a desktop — data unavailable."
-      />
+      <PageCanvas title={title} subtitle={subtitle}>
+        <Card rounded="card" padding="lg" className="flex-1 min-h-[320px] flex items-center justify-center">
+          {error ? (
+            <EmptyState glyph icon={<BatteryGlyph />} title="Battery data unavailable" description={error} />
+          ) : !h ? (
+            <Spinner />
+          ) : (
+            <EmptyState
+              glyph
+              icon={<BatteryGlyph />}
+              title="Battery not found"
+              description="This is likely a desktop — data unavailable."
+            />
+          )}
+        </Card>
+      </PageCanvas>
     );
+  }
 
   const capacityPct =
     h.max_capacity_mah !== null && h.design_capacity_mah
@@ -58,35 +44,21 @@ export const BatteryPanel = () => {
       : null;
 
   return (
-    <div className="flex-1 overflow-auto p-4 space-y-4">
-      <header>
-        <div className="t-primary text-title font-semibold">Battery health</div>
-        <div className="t-tertiary text-meta">
-          Data from `system_profiler SPPowerDataType` — updated by macOS at its discretion.
-        </div>
-      </header>
-
-      <div
-        className="grid gap-3"
-        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}
-      >
+    <PageCanvas title={title} subtitle={subtitle}>
+      <CardGrid cols={4}>
+        <StatCard eyebrow="Condition" icon={<BatteryGlyph />} value={h.condition ?? '—'} />
         <StatCard
-          label="Condition"
-          value={h.condition ?? '—'}
-          tint={['#7ef7a5', '#17b26a']}
-        />
-        <StatCard
-          label="Cycles"
+          eyebrow="Cycles"
           value={h.cycle_count !== null ? h.cycle_count.toString() : '—'}
-          tint={['#8ec5ff', '#5561ff']}
+          hint="charge cycles"
         />
         <StatCard
-          label="Current capacity"
-          value={h.current_capacity_mah !== null ? `${h.current_capacity_mah} mAh` : '—'}
-          tint={['#ffd86b', '#ff914d']}
+          eyebrow="Current capacity"
+          value={h.current_capacity_mah !== null ? `${h.current_capacity_mah}` : '—'}
+          hint="mAh"
         />
         <StatCard
-          label="Max capacity"
+          eyebrow="Max capacity"
           value={
             capacityPct !== null
               ? `${capacityPct}%`
@@ -94,14 +66,22 @@ export const BatteryPanel = () => {
               ? `${h.max_capacity_mah} mAh`
               : '—'
           }
-          tint={['#5ee2c4', '#2aa3ff']}
+          hint={capacityPct !== null ? 'of design capacity' : undefined}
         />
-      </div>
+      </CardGrid>
 
-      <div className="t-tertiary text-meta">
-        Tip: when cycle count exceeds 1000 or condition shows "Service Recommended" —
-        it's time to plan a replacement.
-      </div>
-    </div>
+      <Card rounded="card" padding="lg" heading="When to replace">
+        <div className="t-secondary text-body">
+          When cycle count exceeds 1000 or condition shows "Service Recommended" — it's time to
+          plan a replacement.
+        </div>
+      </Card>
+    </PageCanvas>
   );
 };
+
+const BatteryGlyph = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M3 8h14v8H3zM17 10h2v4h-2zM6 11h6" />
+  </svg>
+);

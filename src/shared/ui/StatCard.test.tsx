@@ -6,7 +6,6 @@ describe('StatCard', () => {
   it('renders value, eyebrow, hint', () => {
     render(
       <StatCard
-        gradient={['#7ef7a5', '#17b26a']}
         eyebrow="WI-FI"
         value="1.2 MB/s"
         hint="en0"
@@ -20,7 +19,6 @@ describe('StatCard', () => {
   it('renders trailing and footer slots', () => {
     render(
       <StatCard
-        gradient={['#5ee2c4', '#2aa3ff']}
         value="42%"
         trailing={<span data-testid="trail">t</span>}
         footer={<span data-testid="foot">f</span>}

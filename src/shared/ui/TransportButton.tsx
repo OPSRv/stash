@@ -1,5 +1,6 @@
 import './TransportButton.css';
 import type { ReactNode } from 'react';
+import { Tooltip } from './Tooltip';
 
 export type TransportButtonSize = 'sm' | 'md' | 'lg';
 export type TransportButtonTone = 'accent' | 'neutral' | 'danger';
@@ -21,10 +22,11 @@ const SIZE_PX: Record<TransportButtonSize, number> = {
   lg: 38,
 };
 
-/// Circular transport-style button. Bigger than `IconButton`, with an
-/// accent halo and a soft pulse on `active`. Used as the master
-/// play/pause of the Stems mixer; expressive enough to read as the
-/// primary action without crowding the lane controls.
+/// Flat round transport button (play / stop / record). A neutral
+/// `--bg-elev` disc at rest; `active` on the accent tone turns it into a
+/// solid accent disc with an `--accent-fg` glyph — no halo, no pulse.
+/// `title` feeds both `aria-label` and the shared `Tooltip`. Used as the
+/// master play/pause of the Stems mixer and the drum machine.
 export const TransportButton = ({
   children,
   onClick,
@@ -37,20 +39,21 @@ export const TransportButton = ({
 }: TransportButtonProps) => {
   const px = SIZE_PX[size];
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={title}
-      title={title}
-      aria-pressed={active}
-      data-active={active ? 'true' : 'false'}
-      data-tone={tone}
-      data-testid={dataTestId}
-      style={{ width: px, height: px }}
-      className="stash-transport-btn"
-    >
-      {children}
-    </button>
+    <Tooltip label={title}>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={title}
+        aria-pressed={active}
+        data-active={active ? 'true' : 'false'}
+        data-tone={tone}
+        data-testid={dataTestId}
+        style={{ width: px, height: px }}
+        className="stash-transport-btn"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 };

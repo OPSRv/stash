@@ -9,6 +9,8 @@ import {
   useState,
 } from 'react';
 import { Button } from '../../../../shared/ui/Button';
+import { Card, CardHeader } from '../../../../shared/ui/Card';
+import { EmptyState } from '../../../../shared/ui/EmptyState';
 import { IconButton } from '../../../../shared/ui/IconButton';
 import { CopyIcon, CheckIcon } from '../../../../shared/ui/icons';
 import { copyText } from '../../../../shared/util/clipboard';
@@ -65,20 +67,18 @@ function HighlightedTokenInput({
   const sharedStyle = {
     fontFamily:
       'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
-    fontSize: '12px',
-    lineHeight: '1.55',
-    padding: '12px 14px',
+    fontSize: '13px',
+    lineHeight: '1.6',
+    padding: '16px 18px',
     whiteSpace: 'pre-wrap' as const,
     wordBreak: 'break-all' as const,
   };
 
   return (
     <div
-      className="relative flex-1 min-h-0 rounded-lg border bg-[color:var(--bg-pane)]"
+      className="relative flex-1 min-h-0 rounded-[var(--r-card-inner)] [background:var(--bg-elev)] focus-within:[box-shadow:var(--ring-focus)]"
       style={{
-        borderColor: invalid
-          ? 'var(--color-danger-fg)'
-          : 'var(--hairline)',
+        boxShadow: invalid ? 'inset 0 0 0 1px var(--color-danger-fg)' : undefined,
       }}
     >
       <div
@@ -180,22 +180,43 @@ const DecodedSection = ({
     window.setTimeout(() => setCopied(false), 1200);
   };
   const showBody = !isCollapsible || open;
+  const title = (
+    <span className="inline-flex items-center gap-2">
+      {isCollapsible && (
+        <svg
+          width="10"
+          height="10"
+          viewBox="0 0 9 9"
+          aria-hidden
+          className="shrink-0 t-tertiary transition-transform"
+          style={{ transform: open ? 'rotate(90deg)' : 'rotate(0deg)' }}
+        >
+          <path
+            d="M2 1.5 L6 4.5 L2 7.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
+      {label}
+    </span>
+  );
   return (
     <section
-      className={`rounded-xl border bg-[color:var(--bg-elev)] flex flex-col min-h-0 ${
+      aria-label={label}
+      className={`rounded-[var(--r-card)] [background:var(--bg-pane)] p-(--sp-card) flex flex-col min-h-0 ${
         emphasis === 'primary'
           ? 'flex-1'
           : open
             ? 'flex-1 min-h-0'
             : 'shrink-0'
       }`}
-      style={{ borderColor: 'var(--hairline)' }}
     >
-      <header
-        className={`flex items-center justify-between px-3 py-1.5 shrink-0 ${
-          showBody ? 'border-b' : ''
-        } ${isCollapsible ? 'cursor-pointer select-none' : ''}`}
-        style={{ borderColor: 'var(--hairline)' }}
+      <div
+        className={`shrink-0 ${isCollapsible ? 'cursor-pointer select-none rounded-full ring-focus' : ''}`}
         onClick={isCollapsible ? onToggle : undefined}
         role={isCollapsible ? 'button' : undefined}
         aria-expanded={isCollapsible ? open : undefined}
@@ -211,47 +232,29 @@ const DecodedSection = ({
             : undefined
         }
       >
-        <div className="flex items-center gap-2 min-w-0">
-          {isCollapsible && (
-            <svg
-              width="9"
-              height="9"
-              viewBox="0 0 9 9"
-              aria-hidden
-              className="shrink-0 t-tertiary transition-transform"
-              style={{ transform: open ? 'rotate(90deg)' : 'rotate(0deg)' }}
+        <CardHeader
+          title={title}
+          subtitle={isCollapsible && !open ? 'Click to expand' : undefined}
+          icon={
+            <span
+              className="w-2.5 h-2.5 rounded-full"
+              style={{ background: SEGMENT_COLOR[kind] }}
+            />
+          }
+          action={
+            <IconButton
+              onClick={onCopy}
+              title={copied ? 'Copied' : `Copy ${label.toLowerCase()}`}
+              tooltipSide="left"
+              size="lg"
             >
-              <path
-                d="M2 1.5 L6 4.5 L2 7.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          )}
-          <span
-            className="w-2 h-2 rounded-full shrink-0"
-            style={{ background: SEGMENT_COLOR[kind] }}
-            aria-hidden
-          />
-          <span className="text-meta t-tertiary uppercase tracking-wider">
-            {label}
-          </span>
-        </div>
-        <IconButton
-          onClick={onCopy}
-          title={copied ? 'Copied' : `Copy ${label.toLowerCase()}`}
-          tooltipSide="left"
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />}
-        </IconButton>
-      </header>
+              {copied ? <CheckIcon /> : <CopyIcon />}
+            </IconButton>
+          }
+        />
+      </div>
       {showBody && (
-        <div
-          className="flex-1 min-h-0 overflow-auto nice-scroll px-3 py-2"
-        >
+        <div className="mt-4 flex-1 min-h-0 overflow-auto rounded-[var(--r-card-inner)] [background:var(--bg-elev)] px-4 py-3">
           {value !== null ? (
             <JsonTree value={value} />
           ) : (
@@ -309,29 +312,32 @@ export function JwtTool() {
 
   return (
     <div
-      className="h-full grid gap-4 p-4"
+      className="flex-1 min-h-0 grid gap-(--sp-gap)"
       style={{
-        gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 7fr)',
+        gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 3fr)',
         gridTemplateRows: 'minmax(0, 1fr)',
       }}
     >
-      {/* LEFT — encoded token, jwt.io-style 3-colour highlight */}
-      <section
-        className="rounded-xl border bg-[color:var(--bg-elev)] flex flex-col min-h-0"
-        style={{ borderColor: 'var(--hairline)' }}
-      >
-        <header
-          className="flex items-center justify-between px-3 py-2 border-b shrink-0"
-          style={{ borderColor: 'var(--hairline)' }}
-        >
-          <span className="text-meta t-tertiary uppercase tracking-wider">
-            Encoded
+      {/* LEFT — input card: encoded token, jwt.io-style 3-colour highlight */}
+      <Card
+        rounded="card"
+        padding="lg"
+        className="flex flex-col min-h-0"
+        heading="Encoded token"
+        subheading={
+          <span className="inline-flex flex-wrap items-center gap-3">
+            <LegendDot color={SEGMENT_COLOR.header} label="header" />
+            <LegendDot color={SEGMENT_COLOR.payload} label="payload" />
+            <LegendDot color={SEGMENT_COLOR.signature} label="signature" />
           </span>
-          <div className="flex items-center gap-1">
+        }
+        headerAction={
+          <>
             {cleanable && (
               <Button
-                size="xs"
-                variant="ghost"
+                size="sm"
+                variant="soft"
+                tone="accent"
                 onClick={() => setToken(stripBearer(token))}
                 title="Strip Bearer / Authorization prefix and wrapping quotes"
               >
@@ -339,46 +345,37 @@ export function JwtTool() {
               </Button>
             )}
             <Button
-              size="xs"
+              size="sm"
               variant="ghost"
               onClick={() => setToken('')}
               disabled={!token}
             >
               Clear
             </Button>
-          </div>
-        </header>
-        <div className="flex-1 min-h-0 p-3 flex flex-col">
-          <HighlightedTokenInput
-            value={token}
-            onChange={setToken}
-            invalid={!result.ok && token.trim().length > 0}
-          />
-          {!result.ok && token.trim().length > 0 && (
-            <p
-              role="alert"
-              className="mt-2 text-meta shrink-0"
-              style={{ color: 'var(--color-danger-fg)' }}
-            >
-              {result.error}
-            </p>
-          )}
-          {/* Legend that pairs the segment colour with its name. Kept
-              compact so it doesn't compete with the token itself. */}
-          <div className="mt-2 flex flex-wrap items-center gap-3 text-meta t-tertiary shrink-0">
-            <LegendDot color={SEGMENT_COLOR.header} label="header" />
-            <LegendDot color={SEGMENT_COLOR.payload} label="payload" />
-            <LegendDot color={SEGMENT_COLOR.signature} label="signature" />
-          </div>
-        </div>
-      </section>
+          </>
+        }
+      >
+        <HighlightedTokenInput
+          value={token}
+          onChange={setToken}
+          invalid={!result.ok && token.trim().length > 0}
+        />
+        {!result.ok && token.trim().length > 0 && (
+          <p
+            role="alert"
+            className="mt-3 text-meta shrink-0"
+            style={{ color: 'var(--color-danger-fg)' }}
+          >
+            {result.error}
+          </p>
+        )}
+      </Card>
 
-      {/* RIGHT — decoded panes. Payload takes 70 % of the column, the
-          Header + Signature drawer claims the remaining 30 % once
-          either of them is expanded; while both are closed the
-          drawer shrinks to its two title rows and gives the extra
-          space back to Payload. */}
-      <div className="flex flex-col gap-3 min-h-0">
+      {/* RIGHT — output cards. Payload takes 70 % of the column, the
+          Header + Signature cards claim the remaining 30 % once either
+          of them is expanded; while both are closed they shrink to
+          their header rows and give the extra space back to Payload. */}
+      <div className="flex flex-col gap-(--sp-gap) min-h-0">
         {result.ok ? (
           <>
             <div
@@ -394,8 +391,11 @@ export function JwtTool() {
               />
             </div>
             <div
-              className="flex flex-col gap-2 min-h-0"
-              style={anyMetaOpen ? { flex: '3 1 0%' } : { flex: '0 0 auto' }}
+              className="grid gap-(--sp-gap) min-h-0"
+              style={{
+                gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+                ...(anyMetaOpen ? { flex: '3 1 0%' } : { flex: '0 0 auto' }),
+              }}
             >
               <DecodedSection
                 kind="header"
@@ -419,26 +419,49 @@ export function JwtTool() {
             </div>
           </>
         ) : (
-          <div
-            className="rounded-xl border p-6 text-center t-tertiary text-meta flex-1 flex items-center justify-center"
-            style={{ borderColor: 'var(--hairline)' }}
+          <Card
+            rounded="card"
+            padding="lg"
+            className="flex-1 min-h-0 flex items-center justify-center"
           >
             {token.trim().length === 0 ? (
-              <span>
-                Paste a JWT on the left to decode it. <br />
-                <span className="block mt-2 t-secondary">
-                  Click any value to copy it. Drag to select.
-                </span>
-              </span>
+              <EmptyState
+                glyph
+                icon={<KeyGlyph />}
+                title="Paste a token to decode"
+                description="Header, payload and signature appear here as cards. Click any value to copy it; drag to select."
+              />
             ) : (
-              <span>{result.error}</span>
+              <EmptyState
+                glyph
+                icon={<KeyGlyph />}
+                title="Not a valid JWT"
+                description={result.error}
+              />
             )}
-          </div>
+          </Card>
         )}
       </div>
     </div>
   );
 }
+
+const KeyGlyph = () => (
+  <svg
+    width="28"
+    height="28"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <rect x="3" y="11" width="18" height="10" rx="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </svg>
+);
 
 const LegendDot = ({ color, label }: { color: string; label: string }) => (
   <span className="inline-flex items-center gap-1.5">

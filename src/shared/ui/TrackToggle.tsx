@@ -1,5 +1,6 @@
 import './TrackToggle.css';
 import type { CSSProperties, ReactNode } from 'react';
+import { Tooltip } from './Tooltip';
 
 export type TrackToggleTone = 'mute' | 'solo' | 'neutral';
 
@@ -18,12 +19,13 @@ export interface TrackToggleProps {
   'data-testid'?: string;
 }
 
-/// Compact 18×14 chip used for M/S toggles in the Stems mixer (and any
-/// future DAW-flavoured surface). Visual rules:
-///   - `mute`     – inactive grey, active red glow ("track silenced").
-///   - `solo`     – inactive grey, active stem-tinted glow ("only this").
-///   - `neutral`  – inactive grey, active accent (rec / cycle / etc.).
-/// Always renders as a real `<button>` so keyboard activation works.
+/// Compact flat pill used for M/S toggles in the Stems mixer (and any
+/// future DAW-flavoured surface). Visual rules — flat fills only:
+///   - `mute`     – neutral pill, active = semantic danger tint.
+///   - `solo`     – neutral pill, active = stem-tinted fill.
+///   - `neutral`  – neutral pill, active = `--accent-soft`.
+/// Always renders as a real `<button>`; `title` feeds `aria-label` and the
+/// shared `Tooltip`.
 export const TrackToggle = ({
   children,
   active,
@@ -41,19 +43,21 @@ export const TrackToggle = ({
     (style as Record<string, string>)['--tt-rgb'] = colorRgb;
   }
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      title={title}
-      data-tone={tone}
-      data-active={active ? 'true' : 'false'}
-      data-testid={dataTestId}
-      disabled={disabled}
-      style={style}
-      className="stash-track-toggle"
-    >
-      {children}
-    </button>
+    <Tooltip label={title}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        aria-label={title}
+        data-tone={tone}
+        data-active={active ? 'true' : 'false'}
+        data-testid={dataTestId}
+        disabled={disabled}
+        style={style}
+        className="stash-track-toggle"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 };

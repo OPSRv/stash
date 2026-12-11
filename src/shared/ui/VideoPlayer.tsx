@@ -189,7 +189,7 @@ export const VideoPlayer = ({ src, onClose }: VideoPlayerProps) => {
         {streamError ? (
           <div
             className="max-h-[80vh] rounded-lg flex items-center justify-center text-meta px-6 py-10"
-            style={{ background: 'rgba(28,28,32,0.92)', color: 'rgba(239,68,68,0.95)' }}
+            style={{ background: 'var(--bg-elev)', color: 'var(--color-danger-fg)' }}
           >
             Can&rsquo;t play this file: {streamError}
           </div>
@@ -212,7 +212,7 @@ export const VideoPlayer = ({ src, onClose }: VideoPlayerProps) => {
         )}
 
         {/* Controls */}
-        <div className="mt-2 px-3 py-2 rounded-lg flex items-center gap-3" style={{ background: 'rgba(28,28,32,0.92)', border: '1px solid rgba(255,255,255,0.06)' }}>
+        <div className="mt-2 px-3 py-2 rounded-lg flex items-center gap-3" style={{ background: 'var(--bg-elev)', border: '1px solid var(--hairline)' }}>
           <button onClick={togglePlay} className="t-primary">
             {playing ? (
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
@@ -260,7 +260,7 @@ export const VideoPlayer = ({ src, onClose }: VideoPlayerProps) => {
                 if (videoRef.current) videoRef.current.playbackRate = r;
               }}
               className="t-primary text-meta bg-transparent rounded px-1 py-0.5"
-              style={{ border: '1px solid rgba(255,255,255,0.05)' }}
+              style={{ border: '1px solid var(--hairline)' }}
               aria-label="Playback speed"
             >
               {SPEED_PRESETS.map((r) => (

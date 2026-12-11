@@ -116,7 +116,7 @@ export const VoicePopup = () => {
         await api.setQuickCommands(next);
       } catch (e) {
         toast({
-          title: 'Не вдалося зберегти',
+          title: 'Could not save',
           description: e instanceof Error ? e.message : String(e),
           variant: 'error',
         });
@@ -266,9 +266,9 @@ export const VoicePopup = () => {
           lower.includes('missing key');
         if (isMissingKey) {
           toast({
-            title: 'AI не налаштовано',
+            title: 'AI is not configured',
             description:
-              'Відкрий Settings → AI і додай API key для активного провайдера. Слеш-команди (наприклад /screenshot, /note) працюють без LLM.',
+              'Open Settings → AI and add an API key for the active provider. Slash commands (e.g. /screenshot, /note) work without an LLM.',
             variant: 'error',
           });
           // Drop the user turn that produced the error — the next
@@ -277,7 +277,7 @@ export const VoicePopup = () => {
           // away from the popup unexpectedly.
         } else {
           toast({
-            title: 'Помилка асистента',
+            title: 'Assistant error',
             description: msg,
             variant: 'error',
           });
@@ -299,7 +299,7 @@ export const VoicePopup = () => {
       setStatus('transcribing');
       const text = (await api.transcribe(rec.bytes, rec.extension)).trim();
       if (!text) {
-        toast({ title: 'Нічого не почув', variant: 'error' });
+        toast({ title: 'Heard nothing', variant: 'error' });
         setStatus('idle');
         return;
       }
@@ -309,7 +309,7 @@ export const VoicePopup = () => {
       const msg = e instanceof Error ? e.message : String(e);
       if (msg !== 'cancelled') {
         toast({
-          title: 'Помилка асистента',
+          title: 'Assistant error',
           description: msg,
           variant: 'error',
         });
@@ -455,7 +455,7 @@ export const VoicePopup = () => {
           }}
         >
           <div
-            className="px-4 py-2 rounded-lg pane t-primary text-body"
+            className="px-4 py-2 rounded-full pane t-primary text-body"
             style={{ color: 'rgb(var(--stash-accent-rgb))' }}
           >
             Drop files to attach
@@ -581,10 +581,10 @@ const Thread = forwardRef<HTMLDivElement, ThreadProps>(
               />
             ))}
             {status === 'transcribing' && (
-              <InlineStatus icon={<Spinner size={12} />} label="Транскрибую…" />
+              <InlineStatus icon={<Spinner size={12} />} label="Transcribing…" />
             )}
             {status === 'thinking' && (
-              <InlineStatus icon={<Spinner size={12} />} label="Думаю…" />
+              <InlineStatus icon={<Spinner size={12} />} label="Thinking…" />
             )}
           </>
         )}
@@ -598,9 +598,9 @@ const EmptyHero = () => (
   <div className="flex-1 flex flex-col items-center justify-center gap-2 text-center px-6">
     <div className="t-primary text-title">Ask Stash anything</div>
     <div className="t-tertiary text-meta max-w-[400px]">
-      Натисни мікрофон щоб записати запит, або введи /команду — слеш-команди
+      Tap the mic to record a request, or type a /command — slash commands
       ({' '}<code>/help</code>, <code>/timer 25</code>, <code>/note</code>…)
-      працюють як у Telegram-боті.
+      work just like in the Telegram bot.
     </div>
   </div>
 );
@@ -612,7 +612,7 @@ const InlineStatus = ({
   icon: React.ReactNode;
   label: string;
 }) => (
-  <div className="self-start flex items-center gap-2 t-secondary text-meta px-3 py-1.5 pane rounded-lg">
+  <div className="self-start flex items-center gap-2 t-secondary text-meta px-3 py-1.5 pane rounded-full">
     {icon}
     <span>{label}</span>
   </div>
@@ -713,9 +713,9 @@ const SlashChip = ({
     type="button"
     onClick={onClick}
     title={`Send ${command}`}
-    className="inline-flex items-center align-baseline font-mono text-meta rounded-md px-1.5 py-0 mx-0.5 hover:opacity-80 transition-opacity"
+    className="inline-flex items-center align-baseline font-mono text-meta rounded-full px-2 py-0 mx-0.5 hover:opacity-80 transition-opacity"
     style={{
-      background: accent(0.18),
+      background: 'var(--accent-soft)',
       color: 'rgb(var(--stash-accent-rgb))',
     }}
   >
@@ -737,9 +737,9 @@ const Bubble = ({
   if (role === 'user') {
     return (
       <div
-        className="self-end max-w-[88%] rounded-2xl px-3.5 py-2 text-body whitespace-pre-wrap shadow-sm"
+        className="self-end max-w-[88%] rounded-2xl px-3.5 py-2 text-body whitespace-pre-wrap"
         style={{
-          background: accent(0.18),
+          background: 'var(--accent-soft)',
           color: 'rgb(var(--stash-accent-rgb))',
         }}
       >
@@ -753,7 +753,7 @@ const Bubble = ({
     [onCommand],
   );
   return (
-    <div className="self-start max-w-[92%] rounded-2xl px-3.5 py-2 text-body pane-elev shadow-sm flex flex-col gap-2">
+    <div className="self-start max-w-[92%] rounded-2xl px-3.5 py-2 text-body pane-elev flex flex-col gap-2">
       {content ? (
         <Markdown source={content} className="t-primary" components={components} />
       ) : null}
@@ -923,7 +923,7 @@ const Attachment = ({
       onClick={openExternal}
       onContextMenu={onContextMenu}
       title={path}
-      className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border hair text-meta t-primary hover:bg-[var(--bg-hover)]"
+      className="flex items-center gap-2 px-3 py-1.5 rounded-full border hair text-meta t-primary hover:bg-[var(--bg-hover)]"
     >
       <FileIcon />
       <span className="truncate max-w-[200px]">{name}</span>
@@ -1066,8 +1066,8 @@ const Composer = ({
           }
           className="relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 disabled:opacity-50 transition-transform"
           style={{
-            backgroundColor: recording ? accent(0.55) : accent(0.2),
-            color: 'rgb(var(--stash-accent-rgb))',
+            backgroundColor: recording ? 'rgb(var(--stash-accent-rgb))' : 'var(--accent-soft)',
+            color: recording ? 'var(--accent-fg)' : 'rgb(var(--stash-accent-rgb))',
           }}
         >
           {recording && (
@@ -1098,8 +1098,8 @@ const Composer = ({
           onKeyDown={handleKey}
           placeholder={
             recording
-              ? 'Слухаю… (натисни мікрофон щоб зупинити)'
-              : 'Запитай Stash або введи /команду…'
+              ? 'Listening… (tap the mic to stop)'
+              : 'Ask Stash or type a /command…'
           }
           rows={MIN_ROWS}
           maxLength={8000}
@@ -1119,8 +1119,8 @@ const Composer = ({
           title="Send (Enter)"
           className="relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 disabled:opacity-40 transition-colors"
           style={{
-            backgroundColor: canSend ? accent(0.55) : accent(0.18),
-            color: 'rgb(var(--stash-accent-rgb))',
+            backgroundColor: canSend ? 'rgb(var(--stash-accent-rgb))' : 'var(--accent-soft)',
+            color: canSend ? 'var(--accent-fg)' : 'rgb(var(--stash-accent-rgb))',
           }}
         >
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -1169,8 +1169,8 @@ const SuggestionList = ({
             e.preventDefault();
             onPick(cmd);
           }}
-          className="w-full text-left px-3 py-1.5 flex flex-col gap-0.5 text-meta hover:bg-[var(--color-hover)]"
-          style={active ? { background: accent(0.16) } : undefined}
+          className="w-full text-left px-3 py-1.5 flex flex-col gap-0.5 text-meta hover:bg-[var(--bg-hover)]"
+          style={active ? { background: 'var(--accent-fog)' } : undefined}
         >
           <div className="flex items-baseline gap-2">
             <span
@@ -1426,8 +1426,8 @@ const QuickCommandEditor = ({
             }}
           />
           <span className="t-tertiary text-meta">
-            Закінчи пробілом (наприклад <code>/note </code>) щоб команда
-            відкривала ввід для аргументів замість запуску одразу.
+            End with a space (e.g. <code>/note </code>) so the command opens
+            an argument prompt instead of running immediately.
           </span>
         </label>
         <div className="flex justify-end gap-2 pt-1">
@@ -1478,7 +1478,7 @@ const PendingAttachmentStrip = ({
               draggable={false}
             />
           ) : (
-            <div className="flex items-center gap-1.5 px-2 py-1.5 rounded border hair text-meta t-primary">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border hair text-meta t-primary">
               <FileIcon />
               <span className="truncate max-w-[140px]">{name}</span>
             </div>
@@ -1488,7 +1488,7 @@ const PendingAttachmentStrip = ({
             aria-label="Remove attachment"
             title="Remove"
             onClick={() => onRemove(p)}
-            className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[var(--color-bg-elev)] border hair t-primary flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+            className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[var(--bg-elev)] border hair t-primary flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
           >
             <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden>
               <path

@@ -27,7 +27,7 @@ export const CompletedGrid = ({
 }: CompletedGridProps) => {
   const busy = extractingId != null;
   return (
-    <div className="mx-3 grid grid-cols-4 gap-2">
+    <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(220px,1fr))]">
       {jobs.map((job) => {
         const isMe = extractingId === job.id;
         return (

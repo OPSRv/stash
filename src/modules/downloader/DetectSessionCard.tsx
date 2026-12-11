@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { Card } from '../../shared/ui/Card';
 import { IconButton } from '../../shared/ui/IconButton';
 import { Spinner } from '../../shared/ui/Spinner';
 import { CloseIcon } from '../../shared/ui/icons';
@@ -77,29 +78,32 @@ export const DetectSessionCard = ({ session, onDismiss, onCancel: _onCancel, onD
 
   if (error && !detected && !quick) {
     return (
-      <div className="mx-4 mt-3">
-        <div className="flex items-start gap-2 text-meta px-3 py-2 rounded-md bg-red-500/[0.08] border border-red-500/[0.22] text-red-200/90">
-          <div className="flex-1 min-w-0">
-            <div className="truncate" title={session.url}>
-              {session.url}
-            </div>
-            {/* yt-dlp errors are often multi-line and far longer than the
-                card's width — wrap with `break-words` and cap height so the
-                row can't push the rest of the shell off-screen. */}
-            <div className="mt-1 break-words whitespace-pre-wrap max-h-24 overflow-y-auto nice-scroll t-tertiary">
-              {error}
-            </div>
-          </div>
+      <Card
+        tone="danger"
+        rounded="card"
+        padding="lg"
+        className="shrink-0"
+        heading={'Couldn\u2019t detect this link'}
+        subheading={<span title={session.url}>{session.url}</span>}
+        headerAction={
           <IconButton
             onClick={onDismiss}
             title="Dismiss"
             tone="danger"
+            size="lg"
             stopPropagation={false}
           >
-            <CloseIcon size={12} />
+            <CloseIcon size={14} />
           </IconButton>
+        }
+      >
+        {/* yt-dlp errors are often multi-line and far longer than the
+            card's width — wrap with `break-words` and cap height so the
+            card can't push the rest of the canvas off-screen. */}
+        <div className="break-words whitespace-pre-wrap max-h-24 overflow-y-auto text-meta [color:var(--color-danger-fg)]">
+          {error}
         </div>
-      </div>
+      </Card>
     );
   }
 
@@ -112,7 +116,7 @@ export const DetectSessionCard = ({ session, onDismiss, onCancel: _onCancel, onD
   return (
     <>
       {detecting && elapsedSec > DETECT_SLOW_HINT_THRESHOLD_SEC && (
-        <div className="mx-4 mt-2 mb-0 t-tertiary text-meta rounded-md px-3 py-1.5 [background:var(--bg-hover)]">
+        <div className="shrink-0 t-tertiary text-meta rounded-full px-5 py-2 [background:var(--bg-pane)]">
           YouTube and a few other sites can take 20–40 seconds on the first
           fetch; subsequent detects of the same URL are instant.
         </div>
@@ -124,7 +128,7 @@ export const DetectSessionCard = ({ session, onDismiss, onCancel: _onCancel, onD
         thumbnail={detected?.info.thumbnail ?? quick!.preview.thumbnail}
         overlayBadge={
           detected?.info.duration ? (
-            <div className="absolute bottom-1 right-1 text-[10px] font-mono text-white/90 px-1 rounded bg-black/60">
+            <div className="absolute bottom-1.5 right-1.5 text-meta font-mono text-white/90 px-1.5 rounded-full bg-black/60">
               {formatDuration(detected.info.duration)}
             </div>
           ) : undefined

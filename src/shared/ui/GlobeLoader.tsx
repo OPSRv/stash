@@ -59,7 +59,7 @@ export const GlobeLoader = ({
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              'radial-gradient(50% 42% at 50% 50%, rgba(47,122,229,0.18) 0%, transparent 60%), radial-gradient(40% 25% at 50% 80%, rgba(123,84,232,0.10) 0%, transparent 70%)',
+              'radial-gradient(50% 42% at 50% 50%, rgba(var(--stash-accent-rgb),0.18) 0%, transparent 60%), radial-gradient(40% 25% at 50% 80%, rgba(var(--stash-accent-rgb),0.10) 0%, transparent 70%)',
           }}
         />
         <svg
@@ -70,19 +70,19 @@ export const GlobeLoader = ({
         >
           <defs>
             <radialGradient id="globe-sphere" cx="38%" cy="32%" r="70%">
-              <stop offset="0%" stopColor="#6FA7F5" stopOpacity="0.45" />
-              <stop offset="45%" stopColor="#2F7AE5" stopOpacity="0.20" />
-              <stop offset="100%" stopColor="#0A1834" stopOpacity="0.70" />
+              <stop offset="0%" stopColor="rgb(var(--stash-accent-rgb))" stopOpacity="0.45" />
+              <stop offset="45%" stopColor="rgb(var(--stash-accent-rgb))" stopOpacity="0.20" />
+              <stop offset="100%" stopColor="var(--bg-window)" stopOpacity="0.70" />
             </radialGradient>
             <radialGradient id="globe-sphere-light" cx="38%" cy="32%" r="70%">
               <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.9" />
-              <stop offset="50%" stopColor="#B9D2F5" stopOpacity="0.5" />
-              <stop offset="100%" stopColor="#2F7AE5" stopOpacity="0.25" />
+              <stop offset="50%" stopColor="var(--fg)" stopOpacity="0.5" />
+              <stop offset="100%" stopColor="rgb(var(--stash-accent-rgb))" stopOpacity="0.25" />
             </radialGradient>
             <linearGradient id="globe-orbit" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#2F7AE5" stopOpacity="0" />
-              <stop offset="50%" stopColor="#6FA7F5" stopOpacity="0.9" />
-              <stop offset="100%" stopColor="#2F7AE5" stopOpacity="0" />
+              <stop offset="0%" stopColor="rgb(var(--stash-accent-rgb))" stopOpacity="0" />
+              <stop offset="50%" stopColor="rgb(var(--stash-accent-rgb))" stopOpacity="0.9" />
+              <stop offset="100%" stopColor="rgb(var(--stash-accent-rgb))" stopOpacity="0" />
             </linearGradient>
             <filter id="globe-soft" x="-50%" y="-50%" width="200%" height="200%">
               <feGaussianBlur stdDeviation="1.2" />
@@ -180,7 +180,7 @@ export const GlobeLoader = ({
               cy="338"
               rx="80"
               ry="10"
-              fill="#2F7AE5"
+              fill="rgb(var(--stash-accent-rgb))"
               fillOpacity="0.18"
               filter="url(#globe-strong)"
             />
@@ -220,7 +220,7 @@ export const GlobeLoader = ({
             {/* Continents (abstract) */}
             <g
               clipPath="url(#globe-clip)"
-              fill="#2F7AE5"
+              fill="rgb(var(--stash-accent-rgb))"
               fillOpacity="0.28"
             >
               <g
@@ -237,38 +237,38 @@ export const GlobeLoader = ({
 
             {/* Pulse pings */}
             <g clipPath="url(#globe-clip)">
-              <circle cx="168" cy="180" r="2" fill="#6FA7F5" />
+              <circle cx="168" cy="180" r="2" fill="rgb(var(--stash-accent-rgb))" />
               <circle
                 cx="168"
                 cy="180"
                 r="2"
-                fill="#6FA7F5"
+                fill="rgb(var(--stash-accent-rgb))"
                 className="globe-ping"
               />
-              <circle cx="230" cy="168" r="2" fill="#6FA7F5" />
+              <circle cx="230" cy="168" r="2" fill="rgb(var(--stash-accent-rgb))" />
               <circle
                 cx="230"
                 cy="168"
                 r="2"
-                fill="#6FA7F5"
+                fill="rgb(var(--stash-accent-rgb))"
                 className="globe-ping"
                 style={{ animationDelay: '-0.9s' }}
               />
-              <circle cx="210" cy="238" r="2" fill="#B48BFF" />
+              <circle cx="210" cy="238" r="2" fill="rgb(var(--stash-accent-rgb))" />
               <circle
                 cx="210"
                 cy="238"
                 r="2"
-                fill="#B48BFF"
+                fill="rgb(var(--stash-accent-rgb))"
                 className="globe-ping"
                 style={{ animationDelay: '-1.6s' }}
               />
-              <circle cx="156" cy="232" r="2" fill="#6FA7F5" />
+              <circle cx="156" cy="232" r="2" fill="rgb(var(--stash-accent-rgb))" />
               <circle
                 cx="156"
                 cy="232"
                 r="2"
-                fill="#6FA7F5"
+                fill="rgb(var(--stash-accent-rgb))"
                 className="globe-ping"
                 style={{ animationDelay: '-2.1s' }}
               />
@@ -292,7 +292,7 @@ export const GlobeLoader = ({
               rx="120"
               ry="6"
               fill="none"
-              stroke="rgba(47,122,229,0.55)"
+              stroke="rgba(var(--stash-accent-rgb),0.55)"
               strokeWidth="1"
               strokeDasharray="3 5"
             />
@@ -301,32 +301,32 @@ export const GlobeLoader = ({
           {/* Satellite nodes */}
           <g>
             <g transform="translate(84 104)">
-              <circle r="8" fill="rgba(47,122,229,0.15)" />
-              <circle r="3.5" fill="#2F7AE5" className="globe-node-glow" />
+              <circle r="8" fill="rgba(var(--stash-accent-rgb),0.15)" />
+              <circle r="3.5" fill="rgb(var(--stash-accent-rgb))" className="globe-node-glow" />
             </g>
             <g transform="translate(316 120)">
-              <circle r="8" fill="rgba(180,139,255,0.15)" />
+              <circle r="8" fill="rgba(var(--stash-accent-rgb),0.15)" />
               <circle
                 r="3.5"
-                fill="#B48BFF"
+                fill="rgb(var(--stash-accent-rgb))"
                 className="globe-node-glow"
                 style={{ animationDelay: '-0.7s' }}
               />
             </g>
             <g transform="translate(310 298)">
-              <circle r="8" fill="rgba(111,167,245,0.15)" />
+              <circle r="8" fill="rgba(var(--stash-accent-rgb),0.15)" />
               <circle
                 r="3.5"
-                fill="#6FA7F5"
+                fill="rgb(var(--stash-accent-rgb))"
                 className="globe-node-glow"
                 style={{ animationDelay: '-1.4s' }}
               />
             </g>
             <g transform="translate(90 288)">
-              <circle r="8" fill="rgba(47,122,229,0.15)" />
+              <circle r="8" fill="rgba(var(--stash-accent-rgb),0.15)" />
               <circle
                 r="3.5"
-                fill="#2F7AE5"
+                fill="rgb(var(--stash-accent-rgb))"
                 className="globe-node-glow"
                 style={{ animationDelay: '-1s' }}
               />

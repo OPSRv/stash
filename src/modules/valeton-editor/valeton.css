@@ -1,442 +1,91 @@
-/* Valeton GP-5 editor — компонентні класи модуля. Усе скоуплено під
- * `.valeton-root`, щоб не зачіпати глобальні класи Stash (`.btn-primary`,
- * `.seg`, …). Кольори беруться з `--color-ve-*` (див. src/styles/tokens.css).
- * Портовано з оригінального index.css; `@apply` розгорнуто у звичайний CSS,
- * бо модульні стилі Stash не проганяються через Tailwind. */
+/* Valeton GP-5 editor — module component classes, scoped under
+ * `.valeton-root` so they never touch Stash's global classes. Bento
+ * language: flat cards on the canvas (`--bg-pane`, `--r-card`), inner
+ * surfaces on `--bg-elev`, one accent. No gradients, glows, bevels or
+ * illustrations; dark/light is inherited from the tokens. */
 
 .valeton-root {
   position: relative;
   isolation: isolate;
   height: 100%;
-  color: var(--color-ve-text);
-  --ve-pedal: 10px;
-
-  /* ---- Glass design tokens ---------------------------------------------
-   * Frosted surfaces read as light translucent panes floating over the dark
-   * ambient backdrop painted by `::before`. Only the big layers carry an
-   * actual `backdrop-filter` (panels, cards, pedals, modals); inner wells use
-   * the translucent fills alone to avoid stacking a blur per nested element
-   * (perf — see CLAUDE.md "three elephants"). */
-  --ve-glass: rgba(255, 255, 255, 0.055);
-  --ve-glass-2: rgba(255, 255, 255, 0.085);
-  --ve-glass-strong: rgba(255, 255, 255, 0.12);
-  --ve-glass-sunken: rgba(8, 12, 18, 0.42);
-  --ve-glass-border: rgba(255, 255, 255, 0.08);
-  --ve-glass-border-2: rgba(255, 255, 255, 0.16);
-  --ve-glass-blur: blur(22px) saturate(140%);
-  --ve-glass-blur-soft: blur(14px) saturate(130%);
-  --ve-glass-hi: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  --ve-glass-shadow: 0 10px 34px rgba(0, 0, 0, 0.42);
-  --ve-accent-glass: rgba(74, 163, 255, 0.18);
+  color: var(--fg);
 }
 
-/* Ambient backdrop: a dark base washed with drifting accent blooms. The
- * frosted panes above blur THIS layer, so the glass picks up colour even when
- * the surrounding popup pane is opaque. Sits at z-0; content is z-1+. */
-.valeton-root::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(60% 55% at 18% 8%, rgba(74, 163, 255, 0.22), transparent 60%),
-    radial-gradient(55% 60% at 88% 22%, rgba(61, 220, 151, 0.16), transparent 58%),
-    radial-gradient(70% 65% at 70% 100%, rgba(47, 127, 214, 0.2), transparent 62%),
-    linear-gradient(180deg, #0c0f15 0%, #090b10 100%);
-}
-
-/* ---------- Кнопки ---------- */
-.valeton-root .btn {
-  display: inline-flex;
-  cursor: pointer;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  border-radius: 0.375rem;
-  border: 1px solid transparent;
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  user-select: none;
+/* ---------- Signal-chain / live effect card ----------
+ * Off = plain pane + muted glyph; on = accent-soft surface + accent glyph;
+ * the open block adds a 2 px accent ring; AMP/CAB with NS on = danger. */
+.valeton-root .ve-chain-card {
+  position: relative;
+  border-radius: var(--r-card);
+  background: var(--bg-pane);
+  color: var(--fg);
   transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    transform 0.05s ease;
+    background-color var(--t-base),
+    box-shadow var(--t-base);
 }
-.valeton-root .btn:active:not(:disabled) {
-  transform: translateY(1px);
+.valeton-root .ve-chain-card:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bg-pane) 92%, var(--fg));
 }
-.valeton-root .btn:disabled {
-  cursor: default;
-  opacity: 0.4;
+.valeton-root .ve-chain-glyph {
+  background: var(--bg-elev);
+  color: var(--fg-mute);
+  transition:
+    background-color var(--t-base),
+    color var(--t-base);
 }
-.valeton-root .btn-primary {
-  border-color: rgba(120, 190, 255, 0.55);
-  color: #fff;
-  background: linear-gradient(180deg, rgba(99, 178, 255, 0.92) 0%, rgba(47, 127, 214, 0.92) 100%);
-  backdrop-filter: var(--ve-glass-blur-soft);
-  -webkit-backdrop-filter: var(--ve-glass-blur-soft);
-  box-shadow:
-    var(--ve-glass-hi),
-    0 6px 20px rgba(47, 127, 214, 0.32);
+.valeton-root .ve-chain-card--on,
+.valeton-root .ve-chain-card--on:hover:not(:disabled) {
+  background: var(--accent-soft);
 }
-.valeton-root .btn-soft {
-  color: var(--color-ve-text);
-  background: var(--ve-glass-2);
-  backdrop-filter: var(--ve-glass-blur-soft);
-  -webkit-backdrop-filter: var(--ve-glass-blur-soft);
-  box-shadow: var(--ve-glass-hi);
+.valeton-root .ve-chain-card--on .ve-chain-glyph {
+  background: var(--stash-accent);
+  color: var(--accent-fg);
 }
-.valeton-root .btn-soft:hover:not(:disabled) {
-  background: var(--ve-glass-strong);
-  color: #fff;
+.valeton-root .ve-chain-card--danger,
+.valeton-root .ve-chain-card--danger:hover {
+  background: var(--color-danger-bg);
 }
-.valeton-root .btn-ghost {
-  background: transparent;
-  color: var(--color-ve-dim);
+.valeton-root .ve-chain-card--danger .ve-chain-glyph {
+  background: var(--color-danger-fg);
+  color: var(--bg-pane);
 }
-.valeton-root .btn-ghost:hover:not(:disabled) {
-  background: var(--ve-glass-2);
-  color: var(--color-ve-text);
-}
-/* Узгоджує бічні кнопки групи пресетів із тригером PedalSelect
- * (однаковий радіус / фон / hover), щоб уся стрічка
- * «< · селект · > · download» читалась як один контрол. */
-.valeton-root .btn-chrome {
-  border-radius: 0.5rem;
-  background: transparent;
-  color: var(--color-ve-text);
-}
-.valeton-root .btn-chrome:hover:not(:disabled) {
-  background: var(--ve-glass-2);
+.valeton-root .ve-chain-card--open {
+  box-shadow: inset 0 0 0 2px var(--stash-accent);
 }
 
-/* ---------- Картка ---------- */
-.valeton-root .card {
-  border-radius: 1rem;
-  border: 1px solid var(--ve-glass-border);
-  background: linear-gradient(
-    160deg,
-    var(--ve-glass-2) 0%,
-    var(--ve-glass) 100%
-  );
-  backdrop-filter: var(--ve-glass-blur);
-  -webkit-backdrop-filter: var(--ve-glass-blur);
-  box-shadow:
-    var(--ve-glass-hi),
-    var(--ve-glass-shadow);
+/* ---------- Header pills ---------- */
+.valeton-root .ve-status-pill {
+  background: var(--bg-pane);
+  color: var(--fg);
+  border: 0;
+}
+.valeton-root button.ve-status-pill:hover {
+  background: color-mix(in srgb, var(--bg-pane) 90%, var(--fg));
+}
+/* Larger view switch for the header row (SegmentedControl md is 32 px). */
+.valeton-root .ve-view-switch button {
+  height: 40px;
+  padding-inline: 14px;
+}
+/* Save stays accent-inked while the patch has unsaved edits (disabled otherwise). */
+.valeton-root .ve-save-slot .icon-btn:not(:disabled) {
+  color: var(--stash-accent);
 }
 
-/* ---------- Скляні helpers (для інлайн-поверхонь компонентів) ---------- */
-/* Внутрішній «колодязь» параметрів усередині картки — лише напівпрозора
- * заливка без власного backdrop-filter (картка вже фростить тло під ним). */
-.valeton-root .ve-well {
-  border: 1px solid var(--ve-glass-border);
-  background: var(--ve-glass-sunken);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-/* Базова скляна педаль сигнального ланцюга / live-режиму. Стани (on / danger /
- * open) накладаються інлайн-класами поверх. */
-.valeton-root .ve-pedal {
-  border: 1px solid var(--ve-glass-border);
-  background: var(--ve-glass);
-  backdrop-filter: var(--ve-glass-blur-soft);
-  -webkit-backdrop-filter: var(--ve-glass-blur-soft);
-  box-shadow: var(--ve-glass-hi);
-}
-/* Напівпрозора скляна панель (recorder-слот, модалка). */
+/* ---------- Modal / menu surfaces ---------- */
 .valeton-root .ve-panel {
-  border: 1px solid var(--ve-glass-border);
-  background: linear-gradient(160deg, var(--ve-glass-2) 0%, var(--ve-glass) 100%);
-  backdrop-filter: var(--ve-glass-blur);
-  -webkit-backdrop-filter: var(--ve-glass-blur);
-  box-shadow:
-    var(--ve-glass-hi),
-    var(--ve-glass-shadow);
+  border-radius: var(--r-card);
+  background: var(--bg-pane);
 }
-/* Попап-меню (Dropdown / select). Темніша, майже непрозора підкладка — текст
- * читається навіть над строкатим тлом (LED, педалі), blur лишає скляність. */
+.valeton-root .ve-modal {
+  border: 1px solid var(--hairline-strong);
+}
 .valeton-root .ve-menu {
-  border: 1px solid var(--ve-glass-border-2);
-  background: rgba(16, 20, 28, 0.86);
-  backdrop-filter: var(--ve-glass-blur);
-  -webkit-backdrop-filter: var(--ve-glass-blur);
-  box-shadow:
-    var(--ve-glass-hi),
-    var(--ve-glass-shadow);
+  border: 1px solid var(--hairline-strong);
+  background: var(--bg-elev);
 }
 
-/* ---------- Підписи полів ---------- */
-.valeton-root .field-label {
-  font-size: 0.7rem;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-ve-dim);
-}
-.valeton-root .field-value {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--color-ve-accent);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---------- Перемикач on/off ---------- */
-.valeton-root .switch {
-  appearance: none;
-  width: 2.5em;
-  height: 1.3em;
-  border-radius: 999px;
-  background-color: var(--ve-glass-sunken);
-  border: 1px solid var(--ve-glass-border);
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%238b94a3'/%3e%3c/svg%3e");
-  background-repeat: no-repeat;
-  background-position: 8% center;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
-  cursor: pointer;
-  outline: none;
-  transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    background-position 0.2s ease,
-    box-shadow 0.2s ease;
-  flex: none;
-}
-.valeton-root .switch:checked {
-  background-color: var(--color-ve-on);
-  border-color: var(--color-ve-on);
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23ffffff'/%3e%3c/svg%3e");
-  background-position: 92% center;
-  box-shadow:
-    0 0 8px rgba(61, 220, 151, 0.28),
-    inset 0 1px 2px rgba(0, 0, 0, 0.25);
-}
-.valeton-root .switch.switch-accent:checked {
-  background-color: var(--color-ve-accent);
-  border-color: var(--color-ve-accent);
-  box-shadow:
-    0 0 8px rgba(74, 163, 255, 0.28),
-    inset 0 1px 2px rgba(0, 0, 0, 0.25);
-}
-.valeton-root .switch:focus-visible {
-  border-color: var(--color-ve-accent);
-  box-shadow:
-    inset 0 1px 3px rgba(0, 0, 0, 0.6),
-    0 0 0 3px rgba(74, 163, 255, 0.3);
-}
-.valeton-root .switch:disabled {
-  opacity: 0.4;
-}
-
-/* ---------- Слайдер параметра (--_fill заповнення доріжки) ---------- */
-.valeton-root .range {
-  appearance: none;
-  width: 100%;
-  height: 1.4rem;
-  background: transparent;
-  cursor: grab;
-}
-.valeton-root .range:disabled {
-  opacity: 0.5;
-}
-.valeton-root .range::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 6px;
-  background:
-    linear-gradient(90deg, var(--color-ve-accent-700), var(--color-ve-accent)) no-repeat,
-    var(--ve-glass-sunken);
-  background-size:
-    var(--_fill, 0%) 100%,
-    100% 100%;
-  box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.45),
-    inset 0 0 0 1px var(--ve-glass-border);
-}
-.valeton-root .range::-webkit-slider-thumb {
-  appearance: none;
-  margin-top: -6px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fbfdff, #c6d3e2 60%, #9fb0c4);
-  border: 1px solid #0009;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
-}
-
-/* ---------- Пікер моделей ---------- */
-.valeton-root .icon-nav {
-  display: flex;
-  height: 1.75rem;
-  width: 1.75rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.375rem;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--color-ve-accent);
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    transform 0.05s ease;
-}
-.valeton-root .icon-nav:hover:not(:disabled) {
-  background: rgba(var(--stash-accent-rgb), 0.16);
-  color: var(--color-ve-accent);
-}
-.valeton-root .icon-nav:active:not(:disabled) {
-  transform: scale(0.95);
-}
-.valeton-root .icon-nav:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.valeton-root .icon-tile {
-  position: relative;
-  display: flex;
-  width: 100%;
-  cursor: pointer;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  overflow: hidden;
-  border-radius: 0.5rem;
-  border: 1px solid var(--ve-glass-border);
-  background: var(--ve-glass);
-  box-shadow: var(--ve-glass-hi);
-  padding: 0.375rem 0.25rem;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    transform 0.05s ease;
-}
-.valeton-root .icon-tile:hover:not(:disabled) {
-  border-color: var(--ve-glass-border-2);
-  background: var(--ve-glass-2);
-}
-.valeton-root .icon-tile:active:not(:disabled) {
-  transform: scale(0.95);
-}
-.valeton-root .icon-tile.selected {
-  border-color: rgba(74, 163, 255, 0.65);
-  background: linear-gradient(165deg, var(--ve-accent-glass) 0%, var(--ve-glass-2) 100%);
-  box-shadow:
-    var(--ve-glass-hi),
-    0 0 0 1px rgba(74, 163, 255, 0.55),
-    0 0 16px rgba(74, 163, 255, 0.3);
-}
-.valeton-root .icon-tile.selected span {
-  font-weight: 600;
-  color: var(--color-ve-accent);
-}
-.valeton-root .icon-tile img {
-  height: 78px;
-  width: 100%;
-  object-fit: contain;
-  pointer-events: none;
-}
-.valeton-root .icon-tile span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 500;
-  color: color-mix(in srgb, var(--color-ve-text) 85%, transparent);
-}
-.valeton-root .icon-tile:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-/* ---------- Великий live-дисплей ---------- */
-.valeton-root .fondo-b1 {
-  background: linear-gradient(180deg, rgba(74, 163, 255, 0.42) 0%, rgba(21, 83, 140, 0.34) 100%);
-  backdrop-filter: var(--ve-glass-blur);
-  -webkit-backdrop-filter: var(--ve-glass-blur);
-  border-radius: var(--ve-pedal) var(--ve-pedal) 0 0;
-  box-shadow:
-    var(--ve-glass-hi),
-    inset 0 0 0 1px var(--ve-glass-border);
-  color: #eaf4ff;
-  text-shadow: 0 0 18px rgba(120, 190, 255, 0.55);
-}
-.valeton-root .fondo-b2 {
-  background: rgba(10, 18, 38, 0.5);
-  backdrop-filter: var(--ve-glass-blur);
-  -webkit-backdrop-filter: var(--ve-glass-blur);
-  border-radius: 0 0 var(--ve-pedal) var(--ve-pedal);
-  box-shadow: inset 0 0 0 1px var(--ve-glass-border);
-  color: #bcd8ff;
-}
-
-/* ---------- LED-індикатор блока ---------- */
-.valeton-root .led {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
-  height: 0.625rem;
-  width: 0.625rem;
-  border-radius: 9999px;
-  background: #3a434f;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4) inset;
-  transition:
-    background 0.18s ease,
-    box-shadow 0.18s ease;
-}
-.valeton-root .led.on {
-  background: var(--color-ve-on);
-  box-shadow: 0 0 6px rgba(61, 220, 151, 0.3);
-}
-.valeton-root .led.danger {
-  background: var(--color-ve-danger);
-  box-shadow: 0 0 6px rgba(255, 92, 92, 0.35);
-}
-
-/* ---------- Область прокрутки ---------- */
-.valeton-root .scroll-area {
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-/* ---------- Панелі приладу (хедер / футер) ---------- */
-.valeton-root .panel-bar {
-  position: relative;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%);
-  backdrop-filter: var(--ve-glass-blur);
-  -webkit-backdrop-filter: var(--ve-glass-blur);
-  box-shadow:
-    var(--ve-glass-hi),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.35),
-    0 8px 26px rgba(0, 0, 0, 0.35);
-}
-.valeton-root .panel-bar::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(150% 130% at 50% -35%, rgba(120, 180, 255, 0.1), transparent 55%);
-}
-/* ---------- Плитка бренду ---------- */
-.valeton-root .brand-tile {
-  display: grid;
-  place-items: center;
-  border-radius: 0.5rem;
-  border: 1px solid transparent;
-  color: #fff;
-  background: linear-gradient(180deg, rgba(74, 163, 255, 0.5) 0%, rgba(21, 79, 135, 0.45) 100%);
-  backdrop-filter: var(--ve-glass-blur-soft);
-  -webkit-backdrop-filter: var(--ve-glass-blur-soft);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 4px 16px rgba(47, 127, 214, 0.3);
-}
-
-/* ---------- LED стану зʼєднання ---------- */
+/* ---------- Connection status dot ---------- */
 .valeton-root .status-led {
   position: relative;
   display: inline-block;
@@ -444,26 +93,14 @@
   width: 0.625rem;
   flex-shrink: 0;
   border-radius: 9999px;
-  background: var(--color-ve-faint);
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+  background: var(--fg-faint);
 }
 .valeton-root .status-led.on {
-  background: var(--color-ve-on);
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
-    0 0 7px rgba(61, 220, 151, 0.45);
+  background: var(--color-success-fg);
 }
-.valeton-root .status-led.on::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  background: var(--color-ve-on);
-  animation: ve-led-ping 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
-}
-/* Очікування відповіді пристрою — синій пульс акценту. */
+/* Waiting for the device to answer — accent pulse. */
 .valeton-root .status-led.connecting {
-  background: var(--color-ve-accent);
+  background: var(--stash-accent);
   animation: ve-led-pulse 1.1s ease-in-out infinite;
 }
 @keyframes ve-led-pulse {
@@ -475,69 +112,6 @@
     opacity: 0.3;
   }
 }
-@keyframes ve-led-ping {
-  0% {
-    transform: scale(1);
-    opacity: 0.55;
-  }
-  70%,
-  100% {
-    transform: scale(2.6);
-    opacity: 0;
-  }
-}
-
-/* ---------- Сегментована група ---------- */
-.valeton-root .seg-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.125rem;
-  border-radius: 0.5rem;
-  border: none;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.valeton-root .seg-btn {
-  display: inline-flex;
-  cursor: pointer;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  border-radius: 0.375rem;
-  padding: 0.375rem 0.625rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--color-ve-dim);
-  user-select: none;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease,
-    transform 0.05s ease;
-}
-.valeton-root .seg-btn:hover:not(:disabled) {
-  background: var(--ve-glass-strong);
-  color: #fff;
-}
-.valeton-root .seg-btn:active:not(:disabled) {
-  transform: translateY(1px);
-}
-.valeton-root .seg-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.valeton-root .seg-btn.active {
-  color: var(--color-ve-accent);
-  background: rgba(var(--stash-accent-rgb), 0.16);
-  box-shadow: inset 0 0 0 1px rgba(var(--stash-accent-rgb), 0.42);
-}
-.valeton-root .seg-btn.active:hover:not(:disabled) {
-  background: rgba(var(--stash-accent-rgb), 0.22);
-  color: var(--color-ve-accent);
-}
-.valeton-root .seg-btn.accent {
-  color: var(--color-ve-accent);
-}
 
 /* ---------- Inline live tuner (пігулка біля камертона) ----------
  * Зʼявляється у тулбарі, коли камертон-тогл активний: нота + міні-метр центів.
@@ -547,23 +121,22 @@
   align-items: center;
   gap: 0.4rem;
   cursor: pointer;
-  height: 1.75rem;
-  padding: 0 0.5rem;
-  border-radius: 0.375rem;
-  background: var(--ve-glass-sunken);
-  box-shadow: inset 0 0 0 1px var(--ve-glass-border);
-  color: var(--color-ve-dim);
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  border-radius: 999px;
+  background: var(--bg-pane);
+  color: var(--fg-mute);
   font-size: 0.8125rem;
   font-weight: 500;
   transition:
-    box-shadow 0.15s ease,
+    background-color 0.15s ease,
     color 0.15s ease;
 }
 .valeton-root .tuner-pill:hover {
-  box-shadow: inset 0 0 0 1px var(--ve-glass-border-2);
+  background: var(--bg-hover);
 }
 .valeton-root .tuner-pill[data-active] {
-  color: #fff;
+  color: var(--fg);
 }
 .valeton-root .tuner-pill-note {
   display: inline-block;
@@ -584,7 +157,7 @@
   width: 64px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--bg-track);
 }
 .valeton-root .tuner-pill-tick {
   position: absolute;
@@ -593,7 +166,7 @@
   left: 50%;
   width: 1px;
   transform: translateX(-0.5px);
-  background: rgba(255, 255, 255, 0.28);
+  background: var(--fg-faint);
 }
 .valeton-root .tuner-pill-dot {
   position: absolute;
@@ -602,15 +175,13 @@
   height: 8px;
   border-radius: 999px;
   transform: translate(-50%, -50%);
-  background: var(--color-ve-accent);
-  box-shadow: 0 0 6px rgba(var(--stash-accent-rgb), 0.7);
+  background: var(--stash-accent);
   transition:
     left 0.08s linear,
     background-color 0.15s ease;
 }
 .valeton-root .tuner-pill[data-tuned] .tuner-pill-dot {
-  background: #34d399;
-  box-shadow: 0 0 7px rgba(52, 211, 153, 0.8);
+  background: var(--color-success-fg);
 }
 /* Утримана (не поточна) нота — приглушуємо крапку, але не ховаємо, щоб метр
  * не блимав між щипками. */
@@ -624,31 +195,20 @@
   opacity: 0.75;
 }
 .valeton-root .tuner-pill[data-tuned] .tuner-pill-cents {
-  color: #34d399;
+  color: var(--color-success-fg);
   opacity: 1;
 }
 .valeton-root .tuner-pill-msg {
   font-size: 0.6875rem;
-  color: var(--color-ve-danger, #f87171);
+  color: var(--color-danger-fg);
 }
 
-/* ---------- Вертикальний розділювач ---------- */
-.valeton-root .v-divider {
-  margin: 0 0.125rem;
-  height: 1.5rem;
-  width: 1px;
-  flex-shrink: 0;
-  background: var(--ve-glass-border);
-}
-
-/* ---------- Спалах LED на TAP ---------- */
-@keyframes tap-flash {
-  0% {
-    opacity: 1;
-    filter: drop-shadow(0 0 6px var(--color-ve-accent));
+@media (prefers-reduced-motion: reduce) {
+  .valeton-root .status-led.connecting {
+    animation: none;
   }
-  100% {
-    opacity: 0.35;
-    filter: none;
+  .valeton-root .ve-chain-card,
+  .valeton-root .ve-chain-glyph {
+    transition: none;
   }
 }

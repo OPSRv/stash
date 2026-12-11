@@ -161,7 +161,9 @@ export const Tooltip = ({ label, children, side = 'top' }: TooltipProps) => {
 
   const setRef = (node: HTMLElement | null) => {
     triggerRef.current = node;
-    const r = (child as unknown as { ref?: Ref<HTMLElement> }).ref;
+    // React 19 passes `ref` as a regular prop; reading `element.ref` is
+    // deprecated (and warns), so prefer `props.ref`.
+    const r = child.props.ref;
     if (typeof r === 'function') r(node);
     else if (r && typeof r === 'object') (r as { current: HTMLElement | null }).current = node;
   };

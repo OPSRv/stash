@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { CopyIcon } from '../../../shared/ui/icons';
+import { Toggle } from '../../../shared/ui/Toggle';
 import { reorderEffects, toggleBlock } from '../lib/actions';
-import { BLOCKS, fallbackIcon, iconSrc } from '../lib/blocks';
-import { accent } from '../../../shared/theme/accent';
+import { BLOCKS, modelName } from '../lib/blocks';
 import { setState, useStore } from '../store/store';
+import { BLOCK_ROLE, BlockGlyph } from './BlockGlyph';
 
 type DropPos = 'before' | 'after' | null;
 
-/** Сигнальний ланцюг: сітка 2×5 педалей із drag&drop порядку.
-   Клік — відкрити картку блока; подвійний клік — увімк/вимк блок. */
+/** Signal chain — the hero of the editor: a 5×2 grid of flat effect cards
+   (slot code, block glyph, model name, on/off switch) with drag&drop
+   reordering. Click opens the block's parameter card; double-click or the
+   switch toggles it. On = accent-soft surface + accent glyph, off = muted;
+   the open block carries the accent ring. */
 export const SignalChain = () => {
   const order = useStore((s) => s.order);
   const enabled = useStore((s) => s.enabled);
@@ -17,6 +21,8 @@ export const SignalChain = () => {
   const openCard = useStore((s) => s.openCard);
   const nsOn = useStore((s) => s.enabled[9]);
   const copiedKey = useStore((s) => s.copiedBlock?.key);
+  const cabModels = useStore((s) => s.cabModels);
+  const nsModels = useStore((s) => s.nsModels);
 
   const [dragged, setDragged] = useState<number | null>(null);
   const [dropOn, setDropOn] = useState<{ block: number; pos: DropPos } | null>(
@@ -47,35 +53,34 @@ export const SignalChain = () => {
   };
 
   return (
-    <div id="btn_list" className="grid grid-cols-5 gap-3 -mx-1.5 px-1.5 py-1.5">
-      {order.map((b) => {
+    <div
+      id="btn_list"
+      className="grid min-h-0 flex-1 grid-cols-5 grid-rows-2 gap-(--sp-gap)"
+      aria-label="Signal chain"
+    >
+      {order.map((b, pos) => {
         const block = BLOCKS[b];
         const on = enabled[b];
         const danger = (block.key === 'amp' || block.key === 'cab') && nsOn;
         const isOpen = openCard === block.key;
+        const dropSide = dropOn?.block === b && dropOn.pos ? dropOn.pos : null;
+        const name = modelName(block, selected[b], cabModels, nsModels);
 
-        const base =
-          've-pedal relative flex min-h-[180px] cursor-pointer items-center justify-center overflow-hidden rounded-[10px] p-1.5 transition disabled:cursor-default disabled:opacity-40';
-        // Active blocks are shown by a brighter coloured border + soft glow and
-        // the corner LED — no top bar (it read as an unwanted lip on the glass).
-        const tone = danger
-          ? '!border-ve-danger/60 !bg-ve-danger/12 shadow-[0_0_18px_rgba(255,92,92,0.18)]'
+        // Surface: danger pair (AMP/CAB with NS on) → semantic danger;
+        // on → accent-soft; off → plain pane.
+        const surface = danger
+          ? 've-chain-card--danger'
           : on
-            ? '!border-ve-on/55 text-ve-text shadow-[0_0_18px_rgba(61,220,151,0.18)]'
-            : 'text-ve-faint';
-        const ring = isOpen ? 'ring-2 ring-ve-accent' : '';
-        const dropRing =
-          dropOn?.block === b && dropOn.pos === 'before'
-            ? 'shadow-[-4px_0_0_0_var(--color-ve-on)]'
-            : dropOn?.block === b && dropOn.pos === 'after'
-              ? 'shadow-[4px_0_0_0_var(--color-ve-on)]'
-              : '';
+            ? 've-chain-card--on'
+            : '';
 
         return (
           <div
             key={b}
             data-id={`order_${b}`}
-            className={`${block.draggable ? 'cursor-grab' : ''} ${dragged === b ? 'opacity-50' : ''}`}
+            className={`ve-chain-card group relative min-h-0 ${surface} ${isOpen ? 've-chain-card--open' : ''} ${
+              block.draggable && !locked ? 'cursor-grab' : ''
+            } ${dragged === b ? 'opacity-50' : ''} ${locked ? 'opacity-50' : ''}`}
             draggable={block.draggable && !locked}
             onDragStart={() => block.draggable && setDragged(b)}
             onDragEnd={clearDrag}
@@ -84,10 +89,8 @@ export const SignalChain = () => {
               if (dragged === null || dragged === b) return;
               const rect = e.currentTarget.getBoundingClientRect();
               const before = e.clientX - rect.left < rect.width / 2;
-              if (before && block.dropBefore)
-                setDropOn({ block: b, pos: 'before' });
-              else if (!before && block.dropAfter)
-                setDropOn({ block: b, pos: 'after' });
+              if (before && block.dropBefore) setDropOn({ block: b, pos: 'before' });
+              else if (!before && block.dropAfter) setDropOn({ block: b, pos: 'after' });
               else setDropOn({ block: b, pos: null });
             }}
             onDrop={(e) => {
@@ -95,53 +98,62 @@ export const SignalChain = () => {
               onDrop(b);
             }}
           >
+            {/* Whole card is the select target; the switch sits on top of it
+                as a sibling (never a nested interactive element). */}
             <button
               type="button"
               data-id={`${block.key}_button`}
-              className={`${base} ${tone} ${ring} ${dropRing} w-full`}
+              aria-pressed={isOpen}
+              aria-label={`${block.label} — ${name}${on ? '' : ' (off)'}`}
+              className="absolute inset-0 rounded-[inherit] ring-focus disabled:cursor-default"
               disabled={locked}
               onClick={() => setState({ openCard: block.key })}
               onDoubleClick={() => !locked && toggleBlock(block.key, !on)}
-            >
-              {isOpen && (
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute inset-0 rounded-[9px]"
-                  style={{
-                    background: 'rgba(var(--stash-accent-rgb), 0.12)',
-                    boxShadow:
-                      'inset 0 0 0 1px rgba(var(--stash-accent-rgb), 0.55)',
-                  }}
-                />
-              )}
-              <span
-                className={`led${on ? ' on' : ''}${danger ? ' danger' : ''}`}
-              />
-              {copiedKey === block.key && (
-                // Бейдж буфера: цей блок скопійовано (⌘C) — його можна вставити
-                // в цей самий слот іншого патча (⌘V).
-                <span
-                  data-id={`${block.key}_copied`}
-                  className="absolute top-1.5 left-1.5 flex h-5 w-5 items-center justify-center rounded-md text-ve-accent"
-                  style={{ background: accent(0.18) }}
-                  aria-hidden
-                >
-                  <CopyIcon size={12} />
+            />
+            <div className="pointer-events-none relative flex h-full flex-col p-4">
+              <div className="flex items-center gap-2">
+                <span className="text-meta font-semibold tabular-nums t-tertiary">
+                  {String(pos + 1).padStart(2, '0')}
                 </span>
-              )}
-              <img
-                className={`h-[150px] w-auto max-w-full rounded-md transition-opacity ${
-                  on || danger ? 'opacity-100' : 'opacity-45'
-                }`}
-                src={iconSrc(block, selected[b])}
-                alt={block.label}
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  img.onerror = null;
-                  img.src = fallbackIcon(block.key);
-                }}
+                <span className="text-body font-semibold tracking-wide t-primary">{block.label}</span>
+                {copiedKey === block.key && (
+                  // Clipboard badge: this block was copied (⌘C) and can be
+                  // pasted into the same slot of another patch (⌘V).
+                  <span
+                    data-id={`${block.key}_copied`}
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full accent-fg [background:var(--accent-soft)]"
+                    aria-hidden
+                  >
+                    <CopyIcon size={12} />
+                  </span>
+                )}
+              </div>
+              <span className="ve-chain-glyph mt-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-full">
+                <BlockGlyph blockKey={block.key} size={22} />
+              </span>
+              <span className="truncate text-title font-medium t-primary">
+                {name}
+              </span>
+              <span className="truncate text-meta t-tertiary">{BLOCK_ROLE[block.key]}</span>
+            </div>
+            <span className="absolute top-3.5 right-3.5">
+              <Toggle
+                checked={on}
+                disabled={locked}
+                dataId={`${block.key}_chain_switch`}
+                label={`${block.label} on/off`}
+                onChange={(next) => toggleBlock(block.key, next)}
               />
-            </button>
+            </span>
+            {dropSide && (
+              // Drop marker while dragging — a solid accent bar in the gutter.
+              <span
+                aria-hidden
+                className={`pointer-events-none absolute inset-y-3 w-1 rounded-full bg-ve-accent ${
+                  dropSide === 'before' ? '-left-[10px]' : '-right-[10px]'
+                }`}
+              />
+            )}
           </div>
         );
       })}

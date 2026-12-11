@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
 
 import {
   ptyClose,
@@ -568,54 +569,64 @@ export const TerminalShell = () => {
   }, [addTab, closePane, closeTab, splitPane, toggleMaximize, bumpFontSize, resetFontSize]);
 
   return (
-    <div ref={rootRef} className="h-full flex flex-col">
-      <TabBar
-        tabs={tabs}
-        activeId={activeId}
-        dropOverTab={dropOverTab}
-        dropZone={
-          dragState && dropOverTab && dragState.source.startsWith('tab:')
-            ? dragState.zone
-            : null
-        }
-        onActivate={setActiveId}
-        onClose={closeTab}
-        onAdd={addTab}
-        onRename={renameTab}
-        onTabDragStart={(tabId, label) => beginDrag(`tab:${tabId}`, label)}
-      />
-      <div className="flex-1 relative" style={{ minHeight: 0 }}>
-        {tabs.map((t) => (
-          <TabContent
-            key={t.id}
-            tab={t}
-            visible={t.id === activeId}
-            focusedPane={focusedPane}
-            setFocusedPane={setFocusedPane}
-            onSplit={(paneId, orientation, sourceCwd) =>
-              splitPane(t.id, paneId, orientation, sourceCwd)
+    <div ref={rootRef} className="h-full min-h-0">
+      <PageCanvas scroll={false} ariaLabel="Terminal">
+        {/* Floating session pill on the canvas, above the terminal card. */}
+        <div className="shrink-0 flex min-w-0">
+          <TabBar
+            tabs={tabs}
+            activeId={activeId}
+            dropOverTab={dropOverTab}
+            dropZone={
+              dragState && dropOverTab && dragState.source.startsWith('tab:')
+                ? dragState.zone
+                : null
             }
-            getInitialCwd={getInitialCwd}
-            takeInitialCommand={takeInitialCommand}
-            fontSize={fontSize}
-            onClosePane={(paneId) => closePane(t.id, paneId)}
-            onRatios={(path, index, pct) => setRatios(t.id, path, index, pct)}
-            onPaneDragStart={(pid, label) => beginDrag(`pane:${pid}`, label)}
-            maximizedPane={t.id === activeId ? maximizedPane : null}
-            onToggleMaximize={toggleMaximize}
-            revision={revision}
+            onActivate={setActiveId}
+            onClose={closeTab}
+            onAdd={addTab}
+            onRename={renameTab}
+            onTabDragStart={(tabId, label) => beginDrag(`tab:${tabId}`, label)}
           />
-        ))}
-        {dragState && (
-          <DragGhost
-            x={dragState.x}
-            y={dragState.y}
-            label={dragState.label}
-            zone={dragState.zone}
-            hasTarget={!!dragState.target}
-          />
-        )}
-      </div>
+        </div>
+        {/* The terminal card. The inner `relative` box is the definite-size
+            container every TabContent overlays (`absolute inset-0`), so
+            xterm's FitAddon always measures a concrete rect. */}
+        <div className="flex-1 min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] p-2">
+          <div className="flex-1 relative" style={{ minHeight: 0 }}>
+            {tabs.map((t) => (
+              <TabContent
+                key={t.id}
+                tab={t}
+                visible={t.id === activeId}
+                focusedPane={focusedPane}
+                setFocusedPane={setFocusedPane}
+                onSplit={(paneId, orientation, sourceCwd) =>
+                  splitPane(t.id, paneId, orientation, sourceCwd)
+                }
+                getInitialCwd={getInitialCwd}
+                takeInitialCommand={takeInitialCommand}
+                fontSize={fontSize}
+                onClosePane={(paneId) => closePane(t.id, paneId)}
+                onRatios={(path, index, pct) => setRatios(t.id, path, index, pct)}
+                onPaneDragStart={(pid, label) => beginDrag(`pane:${pid}`, label)}
+                maximizedPane={t.id === activeId ? maximizedPane : null}
+                onToggleMaximize={toggleMaximize}
+                revision={revision}
+              />
+            ))}
+            {dragState && (
+              <DragGhost
+                x={dragState.x}
+                y={dragState.y}
+                label={dragState.label}
+                zone={dragState.zone}
+                hasTarget={!!dragState.target}
+              />
+            )}
+          </div>
+        </div>
+      </PageCanvas>
     </div>
   );
 };

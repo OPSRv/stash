@@ -4,12 +4,11 @@ import { Kbd } from './Kbd';
 type Props = {
   title: ReactNode;
   description?: ReactNode;
-  /** Inline icon shown above the title. The refresh-2026-04 layout pairs it
-   *  with `glyph: true` to render a 56 × 56 elevated tile as the wrapper. */
+  /** Inline icon shown above the title. Pair it with `glyph: true` to render
+   *  the bento 64 px accent-soft circle as the wrapper. */
   icon?: ReactNode;
-  /** Wrap the icon in a 56 × 56 rounded-14 elevated tile. Used by the bundle's
-   *  `No note selected` empty state — opt-in so the lighter compact variant
-   *  isn't pushed into a card-like shape. */
+  /** Wrap the icon in a 64 px accent-soft circle (bento empty state inside a
+   *  card). Opt-in so the lighter compact variant stays plain. */
   glyph?: boolean;
   /** Optional keyboard-shortcut hint row above the action cluster.
    *  E.g. `{ label: 'New note', kbd: '⌘⇧J' }`. */
@@ -38,16 +37,7 @@ export const EmptyState = ({
     >
       {icon ? (
         glyph ? (
-          <div
-            className="flex items-center justify-center t-tertiary mb-1"
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: 14,
-              background: 'var(--bg-elev)',
-              border: '0.5px solid var(--hairline)',
-            }}
-          >
+          <div className="w-16 h-16 mb-1 rounded-full flex items-center justify-center accent-fg [background:var(--accent-soft)]">
             {icon}
           </div>
         ) : (
@@ -60,7 +50,7 @@ export const EmptyState = ({
         {title}
       </div>
       {description ? (
-        <div className="t-secondary text-body max-w-[320px]">{description}</div>
+        <div className="t-secondary text-body max-w-[360px]">{description}</div>
       ) : null}
       {kbdHint ? (
         <div className="inline-flex items-center gap-1.5 text-meta t-tertiary">

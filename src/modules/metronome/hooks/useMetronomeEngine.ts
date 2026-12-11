@@ -69,7 +69,7 @@ export const useMetronomeEngine = (cfg: EngineConfig): EngineHandle => {
     if (!ctxRef.current) {
       // Shared, app-wide context — see `sharedAudioContext.ts`. Using our own
       // context here is what let the Recorder's mic-open renegotiate the device
-      // rate out from under a running metronome ("тупить when recorder starts").
+      // rate out from under a running metronome ("stutters when recorder starts").
       ctxRef.current = getSharedAudioContext();
       const master = ctxRef.current.createGain();
       master.gain.value = 5;

@@ -92,7 +92,7 @@ export const LinkifiedText = ({ content, className }: LinkifiedTextProps) => {
     <p
       className={
         className ??
-        'text-[13px] leading-[18px] text-white/90 whitespace-pre-wrap'
+        'text-[13px] leading-[18px] t-primary whitespace-pre-wrap'
       }
     >
       {nodes.length > 0 ? nodes : content}

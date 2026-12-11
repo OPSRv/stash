@@ -6,6 +6,8 @@ import {
   useState,
 } from 'react';
 import { Button } from '../../../../shared/ui/Button';
+import { Card } from '../../../../shared/ui/Card';
+import { EmptyState } from '../../../../shared/ui/EmptyState';
 import { SegmentedControl } from '../../../../shared/ui/SegmentedControl';
 import { Textarea } from '../../../../shared/ui/Textarea';
 
@@ -270,96 +272,117 @@ export function SvgToImageTool() {
     : '—';
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 min-h-full">
-      <section className="flex flex-col gap-2 min-h-0">
-        <div className="flex items-center justify-between">
-          <span className="text-meta t-tertiary uppercase tracking-wider">
-            SVG source
-          </span>
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => setSource('')}
-            disabled={!source}
-          >
+    <div
+      className="flex-1 min-h-0 grid gap-(--sp-gap)"
+      style={{
+        gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(280px, 0.6fr)',
+        gridTemplateRows: 'minmax(0, 1fr)',
+      }}
+    >
+      {/* Input card — the markup. */}
+      <Card
+        rounded="card"
+        padding="lg"
+        className="flex flex-col min-h-0"
+        heading="SVG source"
+        subheading={parsedSvg ? `${parsedSvg.width} × ${parsedSvg.height} declared` : 'Paste <svg>…</svg> markup'}
+        headerAction={
+          <Button size="sm" variant="ghost" onClick={() => setSource('')} disabled={!source}>
             Clear
           </Button>
-        </div>
+        }
+      >
         <Textarea
           value={source}
           onChange={handleSourceChange}
           spellCheck={false}
-          rows={16}
-          className="font-mono text-meta min-h-[260px]"
+          className="flex-1 min-h-0 [resize:none] font-mono text-meta"
           placeholder="Paste <svg>…</svg> here"
           invalid={!!error}
           aria-label="SVG source"
         />
         {error && (
-          <p role="alert" className="text-meta text-[color:var(--color-danger-fg)]">
+          <p role="alert" className="mt-3 text-meta text-[color:var(--color-danger-fg)]">
             {error}
           </p>
         )}
-      </section>
-      <section className="flex flex-col gap-3 min-h-0">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-meta t-tertiary uppercase tracking-wider">
-            Preview
-          </span>
-          <div
-            className="rounded-lg border [border-color:var(--hairline)] flex items-center justify-center min-h-[200px] overflow-hidden"
-            style={{
-              background:
-                'repeating-conic-gradient(rgba(255,255,255,0.04) 0% 25%, transparent 0% 50%) 0 0/16px 16px',
-            }}
-          >
-            {previewUrl ? (
-              <img
-                src={previewUrl}
-                alt="SVG preview"
-                className="max-w-full max-h-[260px]"
-              />
-            ) : (
-              <span className="t-tertiary text-meta">
-                No preview
-              </span>
-            )}
-          </div>
+      </Card>
+
+      {/* Output card — live preview on a transparency checkerboard. */}
+      <Card
+        rounded="card"
+        padding="lg"
+        className="flex flex-col min-h-0"
+        heading="Preview"
+        subheading="Rendered exactly as it will be rasterised"
+      >
+        <div
+          className="flex-1 min-h-0 rounded-[var(--r-card-inner)] flex items-center justify-center overflow-hidden p-6"
+          style={{
+            background:
+              'repeating-conic-gradient(var(--bg-hover) 0% 25%, transparent 0% 50%) 0 0/16px 16px, var(--bg-elev)',
+          }}
+        >
+          {previewUrl ? (
+            <img
+              src={previewUrl}
+              alt="SVG preview"
+              className="max-w-full max-h-full object-contain"
+            />
+          ) : (
+            <EmptyState
+              glyph
+              icon={<ImageGlyph />}
+              title="No preview"
+              description="Valid SVG markup in the source card renders here."
+            />
+          )}
         </div>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-meta t-tertiary uppercase tracking-wider">
-            Format
-          </span>
-          <SegmentedControl
-            options={FORMAT_OPTIONS}
-            value={format}
-            onChange={setFormat}
-            size="sm"
-            ariaLabel="Output format"
-          />
-        </div>
-        {format !== 'svg' && (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-meta t-tertiary uppercase tracking-wider">
-              Scale
-            </span>
+      </Card>
+
+      {/* Export card — format, scale, the output size as the key value,
+          and the primary action. */}
+      <Card
+        rounded="card"
+        padding="lg"
+        className="flex flex-col min-h-0"
+        heading="Export"
+        subheading="PNG, JPG, WebP or cleaned SVG"
+      >
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-2">
+            <span className="text-meta t-tertiary">Format</span>
             <SegmentedControl
-              options={SCALE_OPTIONS}
-              value={scale}
-              onChange={setScale}
+              options={FORMAT_OPTIONS}
+              value={format}
+              onChange={setFormat}
               size="sm"
-              ariaLabel="Output scale"
+              ariaLabel="Output format"
             />
           </div>
-        )}
-        <div className="flex items-center justify-between mt-auto pt-2">
-          <span className="t-tertiary text-meta">
-            Output: <span className="t-secondary tabular-nums">{sizeLabel}</span>
-          </span>
+          {format !== 'svg' && (
+            <div className="flex flex-col gap-2">
+              <span className="text-meta t-tertiary">Scale</span>
+              <SegmentedControl
+                options={SCALE_OPTIONS}
+                value={scale}
+                onChange={setScale}
+                size="sm"
+                ariaLabel="Output scale"
+              />
+            </div>
+          )}
+        </div>
+        <div className="mt-auto pt-6 flex flex-col gap-4">
+          <div>
+            <div className="t-tertiary text-meta">Output size</div>
+            <div className="t-primary text-display tabular-nums">{sizeLabel}</div>
+            <div className="t-tertiary text-meta">px · .{ext(format)}</div>
+          </div>
           <Button
             variant="solid"
             tone="accent"
-            size="md"
+            size="lg"
             onClick={download}
             disabled={!parsedSvg}
             loading={downloading}
@@ -367,9 +390,17 @@ export function SvgToImageTool() {
             Download
           </Button>
         </div>
-      </section>
+      </Card>
     </div>
   );
 }
+
+const ImageGlyph = () => (
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <rect x="3" y="3" width="18" height="18" rx="3" />
+    <circle cx="9" cy="9" r="2" />
+    <path d="m21 15-5-5L5 21" />
+  </svg>
+);
 
 export default SvgToImageTool;

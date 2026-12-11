@@ -7,13 +7,7 @@ import { PanelHeader } from '../../shared/ui/PanelHeader';
 import { useToast } from '../../shared/ui/Toast';
 import { dockerPrune, dockerStatus, type DockerStatus } from './api';
 import { formatBytes } from './format';
-
-const KIND_TINT: Record<string, [string, string]> = {
-  Images: ['#8ec5ff', '#5561ff'],
-  Containers: ['#ffd86b', '#ff914d'],
-  'Local Volumes': ['#5ee2c4', '#2aa3ff'],
-  'Build Cache': ['#d08cff', '#7a4bff'],
-};
+import { PanelError } from './PanelError';
 
 export const DockerPanel = () => {
   const [status, setStatus] = useState<DockerStatus | null>(null);
@@ -69,7 +63,6 @@ export const DockerPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#0ea5e9', '#5ee2c4']}
         icon={
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <rect x="3" y="7" width="4" height="4" rx="0.5" />
@@ -90,7 +83,7 @@ export const DockerPanel = () => {
         trailing={
           status?.running ? (
             <div className="text-right">
-              <div className="t-tertiary text-[10px] uppercase tracking-wider">
+              <div className="t-tertiary text-meta uppercase tracking-wider">
                 Reclaimable
               </div>
               <div className="t-primary text-title font-semibold tabular-nums">
@@ -102,7 +95,7 @@ export const DockerPanel = () => {
       />
 
       <div className="flex-1 min-h-0 overflow-auto p-4 space-y-3">
-        {error && <div className="t-danger">Error: {error}</div>}
+        {error && <PanelError error={error} />}
         {!error && !status && <CenterSpinner fit="inline" />}
         {!error && status && !status.installed && (
           <EmptyState
@@ -122,20 +115,15 @@ export const DockerPanel = () => {
             style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}
           >
             {status.items.map((it) => {
-              const tint = KIND_TINT[it.kind] ?? ['#8ec5ff', '#5561ff'];
               const pctRecl = it.size_bytes
                 ? Math.round((it.reclaimable_bytes / it.size_bytes) * 100)
                 : 0;
               return (
                 <div
                   key={it.kind}
-                  className="rounded-2xl p-3 relative overflow-hidden"
-                  style={{
-                    background: `linear-gradient(135deg, ${tint[0]}1e, ${tint[1]}30)`,
-                    boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
-                  }}
+                  className="rounded-[var(--r-card)] p-3 relative overflow-hidden [background:var(--bg-pane)]"
                 >
-                  <div className="t-tertiary text-[10px] uppercase tracking-wider">
+                  <div className="t-tertiary text-meta uppercase tracking-wider">
                     {it.kind}
                   </div>
                   <div className="t-primary text-title font-semibold tabular-nums mt-1">
@@ -144,16 +132,13 @@ export const DockerPanel = () => {
                   <div className="t-tertiary text-meta tabular-nums">
                     {it.total} · active {it.active}
                   </div>
-                  <div className="mt-2 h-1.5 rounded-full [background:var(--bg-hover)] overflow-hidden">
+                  <div className="mt-2 h-1.5 rounded-full [background:var(--bg-track)] overflow-hidden">
                     <div
-                      className="h-full"
-                      style={{
-                        width: `${pctRecl}%`,
-                        background: `linear-gradient(90deg, ${tint[0]}, ${tint[1]})`,
-                      }}
+                      className="h-full rounded-full [background:var(--stash-accent)]"
+                      style={{ width: `${pctRecl}%` }}
                     />
                   </div>
-                  <div className="t-tertiary text-[10px] mt-1 tabular-nums">
+                  <div className="t-tertiary text-meta mt-1 tabular-nums">
                     reclaimable {formatBytes(it.reclaimable_bytes)}
                     {pctRecl > 0 && ` · ${pctRecl}%`}
                   </div>

@@ -3,21 +3,24 @@
  * Metronome/Recorder shells: no tab of its own, the module stays standalone
  * under `src/modules/circle-of-fifths/`. See CLAUDE.md "Modularity".
  *
- * Layout: wheel on the left, key panel + fretboard on the right, progression
- * builder and AI panel across the bottom. Global ←/→/Enter shortcuts walk the
+ * Layout (bento): the wheel card on the left with the selected key as its
+ * display-size hero; on the right a workbench of cards — key chords and the
+ * AI assistant side by side, then the progression and the fretboard. Global ←/→/Enter shortcuts walk the
  * key selection without focusing the wheel; they pause while a field or any
  * control inside the shell has focus (those implement their own keys). */
 
 import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { Card } from '../../shared/ui/Card';
 import { IconButton } from '../../shared/ui/IconButton';
-import { SpeakerIcon } from '../../shared/ui/icons';
+import { SpeakerIcon, SpeakerMutedIcon } from '../../shared/ui/icons';
 import { AiPanel } from './components/AiPanel';
 import { CircleSvg } from './components/CircleSvg';
 import { FretboardHint } from './components/FretboardHint';
 import { KeyPanel } from './components/KeyPanel';
 import { ProgressionBar } from './components/ProgressionBar';
 import { applyExternalProgression, previewChord, transposeTo } from './lib/actions';
+import { keyLong, signatureText } from './lib/format';
 import { keyAt, pc, slotOfKey } from './lib/theory';
 import { getState, seedTuningFromTuner, setState, useStore } from './store';
 import './circle.css';
@@ -39,6 +42,7 @@ const auditionKey = (): void => {
 export const CircleShell = () => {
   const rootRef = useRef<HTMLDivElement>(null);
   const soundOn = useStore((s) => s.soundOn);
+  const key = useStore((s) => s.key);
 
   // First mount: let the tuner's persisted tuning seed ours (no-op once a
   // tuning was picked or persisted here).
@@ -86,29 +90,50 @@ export const CircleShell = () => {
   }, []);
 
   return (
-    <div ref={rootRef} className="flex h-full min-h-0 flex-col gap-3">
-      <div className="flex min-h-0 flex-1 gap-4">
-        <div className="relative flex min-w-0 flex-[5] items-stretch justify-center">
-          <CircleSvg onAltSelect={transposeTo} />
-          <span className="absolute right-0 top-0">
-            <IconButton
-              title={soundOn ? 'Sound on — click to mute previews' : 'Sound off — click to enable previews'}
-              active={soundOn}
-              onClick={() => setState({ soundOn: !getState().soundOn })}
-            >
-              <SpeakerIcon />
-            </IconButton>
-          </span>
+    <div
+      ref={rootRef}
+      className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.75fr)_minmax(0,1fr)] gap-(--sp-gap)"
+    >
+      {/* Hero: the selected key at display size over the wheel. */}
+      <Card
+        rounded="card"
+        padding="lg"
+        className="flex min-h-0 min-w-0 flex-col"
+        ariaLabel="Circle of fifths"
+      >
+        <div className="flex shrink-0 items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="t-tertiary text-meta">Key</div>
+            <div className="truncate text-display t-primary" aria-live="polite">
+              {keyLong(key)}
+            </div>
+            <div className="truncate text-body t-tertiary">{signatureText(key)}</div>
+          </div>
+          <IconButton
+            size="lg"
+            title={soundOn ? 'Sound on — click to mute previews' : 'Sound off — click to enable previews'}
+            active={soundOn}
+            onClick={() => setState({ soundOn: !getState().soundOn })}
+          >
+            {soundOn ? <SpeakerIcon size={18} /> : <SpeakerMutedIcon size={18} />}
+          </IconButton>
         </div>
-        {/* Right column scrolls if the fretboard runs past the popup height —
-            bar hidden by the global scrollbar rules. */}
-        <div className="flex min-w-0 flex-[4] flex-col gap-3 overflow-y-auto">
+        <div className="relative mt-4 min-h-0 flex-1">
+          <div className="absolute inset-0">
+            <CircleSvg onAltSelect={transposeTo} />
+          </div>
+        </div>
+      </Card>
+
+      {/* Workbench: key chords + assistant over the progression and neck. */}
+      <div className="flex min-h-0 min-w-0 flex-col gap-(--sp-gap)">
+        <div className="grid min-h-0 flex-1 grid-cols-2 gap-(--sp-gap)">
           <KeyPanel />
-          <FretboardHint />
+          <AiPanel />
         </div>
+        <ProgressionBar />
+        <FretboardHint />
       </div>
-      <ProgressionBar />
-      <AiPanel />
     </div>
   );
 };

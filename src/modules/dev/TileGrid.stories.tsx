@@ -24,7 +24,6 @@ const FIXTURE: DevTool[] = [
     id: 'svg-to-image',
     title: 'SVG → Image',
     description: 'Paste SVG markup, download as PNG, JPG or WebP.',
-    gradient: ['#22d3ee', '#6366f1'],
     icon: fakeIcon,
     View: () => <div style={{ padding: 24 }}>Tool body</div>,
   },
@@ -32,7 +31,6 @@ const FIXTURE: DevTool[] = [
     id: 'base64',
     title: 'Base64',
     description: 'Encode / decode arbitrary text and files.',
-    gradient: ['#fb923c', '#ef4444'],
     icon: fakeIcon,
     View: () => <div style={{ padding: 24 }}>Tool body</div>,
   },
@@ -40,7 +38,6 @@ const FIXTURE: DevTool[] = [
     id: 'jwt',
     title: 'JWT Inspector',
     description: 'Decode header, payload, verify signatures.',
-    gradient: ['#10b981', '#0ea5e9'],
     icon: fakeIcon,
     View: () => <div style={{ padding: 24 }}>Tool body</div>,
   },
@@ -48,7 +45,6 @@ const FIXTURE: DevTool[] = [
     id: 'regex',
     title: 'Regex Tester',
     description: 'Live preview matches against a multi-line sample.',
-    gradient: ['#a78bfa', '#ec4899'],
     icon: fakeIcon,
     View: () => <div style={{ padding: 24 }}>Tool body</div>,
   },
@@ -56,7 +52,6 @@ const FIXTURE: DevTool[] = [
     id: 'colors',
     title: 'Color Picker',
     description: 'Convert between HEX, RGB, HSL, and OKLCH.',
-    gradient: ['#facc15', '#f97316'],
     icon: fakeIcon,
     View: () => <div style={{ padding: 24 }}>Tool body</div>,
   },
@@ -78,7 +73,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const Frame = ({ children }: { children: React.ReactNode }) => (
-  <div style={{ width: 820 }}>{children}</div>
+  <div style={{ width: 1200 }}>{children}</div>
 );
 
 export const Populated: Story = {

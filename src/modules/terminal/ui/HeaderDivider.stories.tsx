@@ -19,9 +19,9 @@ export const Default: Story = {
         alignItems: 'center',
         gap: 6,
         padding: '6px 10px',
-        background: 'var(--color-bg-elev, #2a2a30)',
+        background: 'var(--bg-elev)',
         borderRadius: 6,
-        color: 'var(--color-text-tertiary, rgba(255,255,255,0.55))',
+        color: 'var(--fg-faint)',
         fontSize: 12,
       }}
     >

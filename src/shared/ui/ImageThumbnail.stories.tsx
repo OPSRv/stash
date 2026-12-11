@@ -19,7 +19,7 @@ export const Default: Story = {};
 export const WithCaption: Story = {
   args: {
     src: 'https://picsum.photos/seed/stash-2/640/400',
-    caption: 'Скріншот з Telegram-каналу',
+    caption: 'Screenshot from a Telegram channel',
   },
 };
 

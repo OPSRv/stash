@@ -1,5 +1,5 @@
-// Блокує браузерне контекстне меню в усьому застосунку, лишаючи його
-// в полях вводу — там воно потрібне для copy/paste/spellcheck.
+// Blocks the browser context menu across the whole app, keeping it
+// in input fields, where it is needed for copy/paste/spellcheck.
 const EDITABLE_SELECTOR =
   'input, textarea, [contenteditable="true"], [contenteditable=""]';
 

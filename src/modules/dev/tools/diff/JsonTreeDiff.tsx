@@ -185,7 +185,7 @@ const Node = ({ node, depth }: { node: JsonDiffNode; depth: number }) => {
         )}
       </span>
       <span
-        className={`shrink-0 text-meta px-1.5 py-0.5 rounded-md font-medium pointer-events-none transition-opacity duration-150 ${
+        className={`shrink-0 text-meta px-1.5 py-0.5 rounded-full font-medium pointer-events-none transition-opacity duration-150 ${
           flash ? 'opacity-100' : 'opacity-0'
         }`}
         style={{ background: 'var(--accent-soft)', color: 'rgb(var(--stash-accent-rgb))' }}

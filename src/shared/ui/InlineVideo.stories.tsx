@@ -18,7 +18,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 export const WithCaption: Story = {
-  args: { caption: 'Короткий кліп з Telegram', durationSec: 12 },
+  args: { caption: 'Short clip from Telegram', durationSec: 12 },
 };
 
 export const DurationOnly: Story = {

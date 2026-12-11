@@ -1,3 +1,4 @@
+import { Button } from '../../../../shared/ui/Button';
 import { toggleCTL } from '../../lib/actions';
 import { BLOCKS } from '../../lib/blocks';
 import { useStore } from '../../store/store';
@@ -21,9 +22,9 @@ export const PatchModal = ({
       title="Patch Settings"
       dataId="patchModal"
       footer={
-        <button type="button" className="btn btn-soft" onClick={onClose}>
+        <Button variant="soft" onClick={onClose}>
           Close
-        </button>
+        </Button>
       }
     >
       <p className="mb-2 text-sm text-ve-dim">CTL</p>
@@ -36,19 +37,11 @@ export const PatchModal = ({
               key={b}
               type="button"
               data-id={`${block.key}_ctl_btn`}
-              className={`rounded-md border px-2 py-2 text-sm transition ${
+              className={`rounded-full px-2 py-2 text-body font-medium transition-colors ${
                 on
-                  ? 'border-ve-accent text-white shadow-[0_0_12px_rgba(74,163,255,0.35)]'
-                  : 've-pedal text-ve-dim'
+                  ? 'bg-ve-accent text-[var(--accent-fg)]'
+                  : 'bg-[var(--bg-elev)] text-ve-dim hover:bg-[var(--bg-hover)] hover:text-ve-text'
               }`}
-              style={
-                on
-                  ? {
-                      background:
-                        'linear-gradient(180deg,#57abff,var(--color-ve-accent-700))',
-                    }
-                  : undefined
-              }
               onClick={() => toggleCTL(block.key, !on)}
             >
               {block.label}

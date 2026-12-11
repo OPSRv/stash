@@ -47,11 +47,11 @@ export const InlineVideo = ({
         <track kind="captions" />
       </video>
       {(caption || durationSec) && (
-        <div className="flex items-center gap-2 text-[11px] text-white/50">
+        <div className="flex items-center gap-2 text-[11px] t-secondary">
           {durationSec && (
             <span className="font-mono tabular-nums">{durationSec}s</span>
           )}
-          {caption && <p className="text-white/80">{caption}</p>}
+          {caption && <p className="t-primary">{caption}</p>}
         </div>
       )}
     </div>

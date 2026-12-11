@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CardGrid } from '../../shared/ui/PageCanvas';
 import type { DevTool } from './types';
 import { Tile } from './Tile';
 import { useTileReorder } from './hooks/useTileReorder';
@@ -17,7 +18,9 @@ type TileGridProps = {
   ephemeral?: boolean;
 };
 
-/// Grid of `Tile`s with pointer-based reordering. The order is
+/// Bento grid of `Tile` cards (auto-fit, ≥280 px columns, so a handful
+/// of tools spreads across the full popup width) with pointer-based
+/// reordering. The order is
 /// persisted to localStorage under `stash.dev.tileOrder` so the user
 /// sees the same layout every time they pop the tab open.
 export const TileGrid = ({
@@ -62,12 +65,7 @@ export const TileGrid = ({
   }, [order, tools]);
 
   return (
-    <div
-      className="grid gap-3"
-      style={{
-        gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-      }}
-    >
+    <CardGrid minItem={280}>
       {ordered.map((tool) => {
         const isSource = dragState?.sourceId === tool.id;
         const isTarget = dragState?.targetId === tool.id && !isSource;
@@ -77,7 +75,6 @@ export const TileGrid = ({
             id={tool.id}
             title={tool.title}
             description={tool.description}
-            gradient={tool.gradient}
             icon={tool.icon}
             onOpen={() => onOpenTool(tool.id)}
             onDragStart={beginDrag(tool.id)}
@@ -86,6 +83,6 @@ export const TileGrid = ({
           />
         );
       })}
-    </div>
+    </CardGrid>
   );
 };

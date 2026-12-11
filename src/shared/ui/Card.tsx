@@ -5,29 +5,75 @@ export type CardTone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
 export type CardElevation = 'flat' | 'raised';
 
+type CardHeaderProps = {
+  /** Card title — `text-title`, medium weight, sentence case. */
+  title: ReactNode;
+  /** Muted caption under (or, with `inline`, next to) the title. */
+  subtitle?: ReactNode;
+  /** Right-side slot: one round `IconButton size="lg"`, a small pill
+   *  control (`Button size="sm"`, `SegmentedControl size="sm"`), or a
+   *  value readout. Keep it to one or two items. */
+  action?: ReactNode;
+  /** Optional leading glyph, rendered in a 36 px accent-soft circle. */
+  icon?: ReactNode;
+  className?: string;
+};
+
+/// The bento card header row: title (+ caption) on the left, one action
+/// on the right. Rendered by `Card` when `heading` is passed; exported so
+/// custom surfaces (virtualised lists, split cards) can reuse the exact
+/// same row.
+export const CardHeader = ({ title, subtitle, action, icon, className = '' }: CardHeaderProps) => (
+  <div className={`flex items-center gap-3 min-h-9 ${className}`}>
+    {icon != null && (
+      <span
+        aria-hidden
+        className="shrink-0 w-9 h-9 rounded-full inline-flex items-center justify-center accent-fg [background:var(--accent-soft)]"
+      >
+        {icon}
+      </span>
+    )}
+    <div className="min-w-0 flex-1">
+      <div className="t-primary text-title font-medium truncate">{title}</div>
+      {subtitle != null && <div className="t-tertiary text-meta truncate">{subtitle}</div>}
+    </div>
+    {action != null && <div className="shrink-0 flex items-center gap-2">{action}</div>}
+  </div>
+);
+
 type Props = {
-  children: ReactNode;
+  children?: ReactNode;
+  /** Header row title. When set, the card renders a `CardHeader` above
+   *  `children` (separated by a 16 px gap, no hairline). */
+  heading?: ReactNode;
+  subheading?: ReactNode;
+  headerAction?: ReactNode;
+  headerIcon?: ReactNode;
   tone?: CardTone;
   padding?: CardPadding;
   elevation?: CardElevation;
-  rounded?: 'md' | 'lg' | 'xl';
+  /** `card` = the bento `--r-card` (22 px) radius — use it for every card
+   *  that sits on a PageCanvas. */
+  rounded?: 'md' | 'lg' | 'xl' | 'card';
   onClick?: (e: MouseEvent<HTMLElement>) => void;
   title?: string;
   className?: string;
   ariaLabel?: string;
 };
 
+// sm 12 / md 16 / lg 20 (= `--sp-card`, the bento default).
 const padClass: Record<CardPadding, string> = {
   none: '',
-  sm: 'p-2',
-  md: 'p-3',
-  lg: 'p-4',
+  sm: 'p-3',
+  md: 'p-4',
+  lg: 'p-(--sp-card)',
 };
 
 const roundedClass = {
   md: 'rounded-md',
   lg: 'rounded-lg',
   xl: 'rounded-xl',
+  card: 'rounded-[var(--r-card)]',
 } as const;
 
 const toneClass: Record<CardTone, string> = {
@@ -40,6 +86,10 @@ const toneClass: Record<CardTone, string> = {
 
 export const Card = ({
   children,
+  heading,
+  subheading,
+  headerAction,
+  headerIcon,
   tone = 'neutral',
   padding = 'md',
   elevation = 'flat',
@@ -62,11 +112,27 @@ export const Card = ({
     .filter(Boolean)
     .join(' ');
 
+  const body =
+    heading != null ? (
+      <>
+        <CardHeader
+          title={heading}
+          subtitle={subheading}
+          action={headerAction}
+          icon={headerIcon}
+          className={children != null ? 'mb-4' : ''}
+        />
+        {children}
+      </>
+    ) : (
+      children
+    );
+
   if (onClick) {
     return (
       <Tooltip label={title}>
         <button type="button" onClick={onClick} aria-label={ariaLabel} className={base}>
-          {children}
+          {body}
         </button>
       </Tooltip>
     );
@@ -74,7 +140,7 @@ export const Card = ({
   return (
     <Tooltip label={title}>
       <div aria-label={ariaLabel} className={base}>
-        {children}
+        {body}
       </div>
     </Tooltip>
   );

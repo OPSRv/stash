@@ -1,25 +1,16 @@
+import { IconButton } from '../../../shared/ui/IconButton';
+import { PlusIcon } from '../../../shared/ui/icons';
+
 /** Flat −/value/+ stepper used by the signature and trainer fields in the
- *  setup panel. Replaces the old engraved metal key (`StepKey`) so the panel
- *  reads as a calm, flat settings sheet rather than a pedal face. Supports
- *  click, wheel (up = +step) and the buttons stay fully labelled for
- *  screen-readers via `incLabel` / `decLabel`. */
+ *  setup sheet. Supports click and wheel (up = +step); the ± buttons are
+ *  `IconButton`s whose `title` doubles as their accessible name. */
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
 
-type NudgeProps = {
-  dir: 'inc' | 'dec';
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-};
-
-const Nudge = ({ dir, label, onClick, disabled }: NudgeProps) => (
-  <button type="button" className="metro-nudge" onClick={onClick} disabled={disabled} aria-label={label}>
-    <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true">
-      <line x1="4" y1="8" x2="12" y2="8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-      {dir === 'inc' && <line x1="8" y1="4" x2="8" y2="12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />}
-    </svg>
-  </button>
+const MinusGlyph = () => (
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <rect x="2" y="5.25" width="8" height="1.5" rx="0.75" fill="currentColor" />
+  </svg>
 );
 
 type StepperProps = {
@@ -61,12 +52,16 @@ export const Stepper = ({
         bump(e.deltaY < 0 ? 1 : -1);
       }}
     >
-      <Nudge dir="dec" label={decLabel} onClick={() => bump(-1)} disabled={value <= min} />
-      <span className="metro-stepper-val tabular-nums" style={{ minWidth: valueWidth }}>
+      <IconButton size="sm" title={decLabel} onClick={() => bump(-1)} disabled={value <= min} tooltipSide="top">
+        <MinusGlyph />
+      </IconButton>
+      <span className="metro-stepper-val text-body font-medium t-primary tabular-nums" style={{ minWidth: valueWidth }}>
         {value}
-        {suffix ? <span className="metro-stepper-unit">{suffix}</span> : null}
+        {suffix ? <span className="metro-stepper-unit text-meta t-tertiary">{suffix}</span> : null}
       </span>
-      <Nudge dir="inc" label={incLabel} onClick={() => bump(1)} disabled={value >= max} />
+      <IconButton size="sm" title={incLabel} onClick={() => bump(1)} disabled={value >= max} tooltipSide="top">
+        <PlusIcon size={12} />
+      </IconButton>
     </div>
   );
 };

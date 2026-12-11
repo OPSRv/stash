@@ -14,7 +14,7 @@ type SelectProps<T extends string> = {
   disabled?: boolean;
   /** Where the popup opens. `auto` flips up when there isn't enough room below. */
   placement?: 'bottom' | 'top' | 'auto';
-  /** Trigger size. `sm` matches inline header controls (text-meta, h-7). */
+  /** Trigger size. `sm` (32 px) for card-header / toolbar controls, `md` (40 px) for form rows. */
   size?: 'sm' | 'md';
   /** When set, the trigger renders as an icon-only button (no label text /
    *  chevron) styled like `IconButton`. The current selection is surfaced via
@@ -194,10 +194,10 @@ export const Select = <T extends string>({
         <button
           {...sharedTriggerProps}
           aria-label={label}
-          className={`input-field ring-focus rounded-md inline-flex items-center gap-2 text-left disabled:opacity-40 disabled:cursor-not-allowed ${
+          className={`input-field ring-focus rounded-full inline-flex items-center gap-2 text-left disabled:opacity-40 disabled:cursor-not-allowed ${
             size === 'sm'
-              ? 'h-7 pl-2 pr-1.5 text-meta min-w-[88px]'
-              : 'h-9 pl-2.5 pr-2 text-body min-w-[120px]'
+              ? 'h-8 pl-3.5 pr-2.5 text-meta min-w-[96px]'
+              : 'h-10 pl-4 pr-3 text-body min-w-[140px]'
           }`}
         >
           <span className="truncate flex-1">{selected?.label ?? placeholder ?? ''}</span>
@@ -207,7 +207,7 @@ export const Select = <T extends string>({
       {open && (
         <div
           ref={popupRef}
-          className={`select-popup absolute z-50 left-0 min-w-full rounded-md overflow-hidden outline-none ${
+          className={`select-popup absolute z-50 left-0 min-w-full rounded-[var(--r-card-inner)] overflow-hidden outline-none ${
             size === 'sm' ? 'text-meta' : 'text-body'
           } ${resolvedPlacement === 'top' ? 'bottom-full mb-1' : 'mt-1'}`}
           style={{ minWidth: icon ? 180 : triggerRef.current?.offsetWidth }}
@@ -218,7 +218,7 @@ export const Select = <T extends string>({
             role="listbox"
             tabIndex={-1}
             onKeyDown={onListKey}
-            className="max-h-60 overflow-y-auto nice-scroll py-1 outline-none"
+            className="max-h-72 overflow-y-auto nice-scroll p-1.5 outline-none"
           >
             {options.map((o, idx) => {
               const isSelected = o.value === value;
@@ -234,11 +234,11 @@ export const Select = <T extends string>({
                     e.preventDefault(); // keep focus on list
                     commit(idx);
                   }}
-                  className={`cursor-pointer flex items-center gap-2 ${
-                    size === 'sm' ? 'px-2 py-0.5' : 'px-2.5 py-1'
+                  className={`cursor-pointer flex items-center gap-2 rounded-[10px] ${
+                    size === 'sm' ? 'px-2.5 py-1.5' : 'px-3 py-2'
                   }`}
                   style={{
-                    background: isActive ? 'rgba(255,255,255,0.08)' : 'transparent',
+                    background: isActive ? 'var(--bg-row-active)' : 'transparent',
                   }}
                 >
                   <span className="truncate flex-1">{o.label}</span>

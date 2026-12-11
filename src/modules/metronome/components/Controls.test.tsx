@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Controls } from './Controls';
+import { Controls, SubdivisionPicker } from './Controls';
 import { DEFAULT_STATE } from '../metronome.constants';
 
 describe('Controls', () => {
@@ -28,7 +28,7 @@ describe('Controls', () => {
 
   it('emits a subdivision patch when an subdivision button is chosen', () => {
     const onPatch = vi.fn();
-    render(<Controls state={DEFAULT_STATE} onPatch={onPatch} />);
+    render(<SubdivisionPicker state={DEFAULT_STATE} onPatch={onPatch} />);
     fireEvent.click(screen.getByRole('radio', { name: 'Triplets' }));
     expect(onPatch).toHaveBeenCalledWith({ subdivision: 3 });
   });

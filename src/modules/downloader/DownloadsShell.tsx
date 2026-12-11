@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { readText } from '@tauri-apps/plugin-clipboard-manager';
-import { SectionLabel } from '../../shared/ui/SectionLabel';
+import { Card } from '../../shared/ui/Card';
+import { Kbd } from '../../shared/ui/Kbd';
+import { CardGrid, PageCanvas } from '../../shared/ui/PageCanvas';
+import { StatCard } from '../../shared/ui/StatCard';
+import { DownloadIcon, FolderIcon, VideoIcon } from '../../shared/ui/icons';
 import { VideoPlayer } from '../../shared/ui/VideoPlayer';
 import { ActiveDownloadRow } from './ActiveDownloadRow';
 import { CompletedGrid } from './CompletedGrid';
@@ -23,6 +27,7 @@ import {
   clearCompleted,
   deleteJob,
   extractSubtitles,
+  formatBytes,
   pause,
   resume,
   retry,
@@ -278,130 +283,194 @@ export const DownloadsShell = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [active, reload, toast, cancelConfirm, performCancel]);
 
+  const pasteAndDetect = async () => {
+    try {
+      const text = (await readText())?.trim();
+      if (!text) {
+        toast({
+          title: 'Clipboard is empty',
+          description: 'Copy a video URL first, then try again.',
+          variant: 'default',
+          durationMs: 1600,
+        });
+        return;
+      }
+      setUrl(text);
+      runDetect(text);
+    } catch (e) {
+      toast({
+        title: 'Couldn\u2019t read clipboard',
+        description: String(e),
+        variant: 'error',
+      });
+    }
+  };
+
+  const doneJobs = completed.filter((j) => j.status === 'completed');
+  const failedCount = completed.length - doneJobs.length;
+  const libraryBytes = doneJobs.reduce((sum, j) => sum + (j.bytes_total ?? 0), 0);
+  const nothingYet =
+    active.length === 0 && completed.length === 0 && sessions.length === 0 && !url.trim();
+
   return (
-    <div
-      className="h-full flex flex-col relative"
-      {...dropHandlers}
-    >
-      <DownloadUrlBar
-        url={url}
-        invalid={url.trim().length > 0 && !isLikelyDownloadUrl(url)}
-        detecting={detecting}
-        elapsedSec={elapsedSec}
-        onUrlChange={setUrl}
-        onDetect={() => runDetect(url)}
-        onCancel={() => {
-          // URL-bar Cancel = cancel the newest in-flight detect. Individual
-          // cards own their own dismiss for the rest of the queue.
-          const latest = [...sessions].reverse().find((s) => s.detecting);
-          if (latest) cancelDetect(latest.id);
-        }}
-        onClear={() => {
-          setUrl('');
-          clearAll();
-        }}
-        canClear={url.trim().length > 0 || sessions.length > 0}
-      />
-
-      {sessions.map((session) => (
-        <DetectSessionCard
-          key={session.id}
-          session={session}
-          onDismiss={() => dismiss(session.id)}
-          onCancel={() => cancelDetect(session.id)}
-          onDownload={startDownloadForSession}
+    <div className="h-full min-h-0 relative" {...dropHandlers}>
+      <PageCanvas>
+        {/* Hero row: the URL pill spans the canvas; the stat strip below
+            gives the library its numbers at a glance. */}
+        <DownloadUrlBar
+          url={url}
+          invalid={url.trim().length > 0 && !isLikelyDownloadUrl(url)}
+          detecting={detecting}
+          elapsedSec={elapsedSec}
+          onUrlChange={setUrl}
+          onDetect={() => runDetect(url)}
+          onCancel={() => {
+            // URL-bar Cancel = cancel the newest in-flight detect. Individual
+            // cards own their own dismiss for the rest of the queue.
+            const latest = [...sessions].reverse().find((s) => s.detecting);
+            if (latest) cancelDetect(latest.id);
+          }}
+          onClear={() => {
+            setUrl('');
+            clearAll();
+          }}
+          canClear={url.trim().length > 0 || sessions.length > 0}
         />
-      ))}
 
-      <div className="flex-1 overflow-y-auto nice-scroll">
-        {active.length > 0 && (
-          <>
-            <div className="px-4 pt-3 pb-1 flex items-center justify-between">
-              <SectionLabel>Active · {active.length}</SectionLabel>
-              {/* Keyboard hints aren't free UX — users have no way to know
-                  Space/Backspace do anything here unless we tell them. The
-                  text is muted so it doesn't fight the section label. */}
-              <span className="t-tertiary text-meta flex items-center gap-1">
-                <kbd className="kbd">Space</kbd>
-                <span>pause</span>
-                <span>·</span>
-                <kbd className="kbd">⌫</kbd>
-                <span>cancel</span>
-              </span>
-            </div>
-            {active.map((job) => (
-              <ActiveDownloadRow
-                key={job.id}
-                job={job}
-                onCancel={() => handleCancelJob(job.id)}
-                onPause={() => handlePauseJob(job.id)}
-                onResume={() => handleResumeJob(job.id)}
-              />
-            ))}
-          </>
-        )}
+        {sessions.map((session) => (
+          <DetectSessionCard
+            key={session.id}
+            session={session}
+            onDismiss={() => dismiss(session.id)}
+            onCancel={() => cancelDetect(session.id)}
+            onDownload={startDownloadForSession}
+          />
+        ))}
 
-        {completed.length > 0 && (
-          <>
-            <div className="px-4 pt-3 pb-2 flex items-center justify-between">
-              <SectionLabel>Completed</SectionLabel>
-              <Button size="xs" variant="ghost" onClick={() => setClearCompletedOpen(true)}>
-                Clear
-              </Button>
-            </div>
-            <CompletedGrid
-              jobs={completed}
-              onPlay={handlePlay}
-              onDelete={handleDeleteJob}
-              onRetry={handleRetryJob}
-              onExtractSubtitles={handleExtractSubtitles}
-              extractingId={extractingId}
-            />
-          </>
-        )}
+        <CardGrid cols={3}>
+          <StatCard
+            eyebrow="In progress"
+            icon={<DownloadIcon size={18} />}
+            value={active.length}
+            hint={
+              active.length === 0
+                ? 'Nothing downloading'
+                : `${active.filter((j) => j.status === 'paused').length} paused`
+            }
+          />
+          <StatCard
+            eyebrow="Library"
+            icon={<VideoIcon size={18} />}
+            value={doneJobs.length}
+            hint={failedCount > 0 ? `${failedCount} failed` : 'Finished downloads'}
+          />
+          <StatCard
+            eyebrow="On disk"
+            icon={<FolderIcon size={18} />}
+            value={libraryBytes > 0 ? formatBytes(libraryBytes) : '—'}
+            hint="Total size of finished files"
+          />
+        </CardGrid>
 
-        {active.length === 0 &&
-          completed.length === 0 &&
-          sessions.length === 0 &&
-          !url.trim() && (
+        {nothingYet ? (
+          <Card
+            rounded="card"
+            padding="lg"
+            className="flex-1 min-h-[320px] flex items-center justify-center"
+          >
             <EmptyState
+              glyph
+              icon={<DownloadIcon size={26} />}
               title="No downloads yet"
               description="Paste a video URL above, drop one from your browser, or tap Paste — YouTube, TikTok, Instagram, X, Reddit, Vimeo, Twitch and more."
               action={
-                <Button
-                  size="sm"
-                  variant="soft"
-                  tone="accent"
-                  onClick={async () => {
-                    try {
-                      const text = (await readText())?.trim();
-                      if (!text) {
-                        toast({
-                          title: 'Clipboard is empty',
-                          description: 'Copy a video URL first, then try again.',
-                          variant: 'default',
-                          durationMs: 1600,
-                        });
-                        return;
-                      }
-                      setUrl(text);
-                      runDetect(text);
-                    } catch (e) {
-                      toast({
-                        title: 'Couldn\u2019t read clipboard',
-                        description: String(e),
-                        variant: 'error',
-                      });
-                    }
-                  }}
-                >
+                <Button size="sm" variant="solid" tone="accent" onClick={pasteAndDetect}>
                   Paste from clipboard
                 </Button>
               }
             />
-          )}
-        <div className="h-6" />
-      </div>
+          </Card>
+        ) : (
+          <div
+            className="flex-1 min-h-[320px] grid gap-(--sp-gap) items-start"
+            style={{
+              gridTemplateColumns: active.length > 0 ? 'minmax(0, 440px) minmax(0, 1fr)' : 'minmax(0, 1fr)',
+            }}
+          >
+            {active.length > 0 && (
+              <Card
+                rounded="card"
+                padding="lg"
+                heading="Active"
+                subheading={
+                  // Keyboard hints aren't free UX — users have no way to know
+                  // Space/Backspace do anything here unless we tell them.
+                  <span className="inline-flex items-center gap-1">
+                    <Kbd>Space</Kbd>
+                    <span>pause</span>
+                    <span>·</span>
+                    <Kbd>⌫</Kbd>
+                    <span>cancel</span>
+                  </span>
+                }
+                headerAction={
+                  <span className="t-primary text-title tabular-nums">{active.length}</span>
+                }
+              >
+                <div className="flex flex-col gap-2">
+                  {active.map((job) => (
+                    <ActiveDownloadRow
+                      key={job.id}
+                      job={job}
+                      onCancel={() => handleCancelJob(job.id)}
+                      onPause={() => handlePauseJob(job.id)}
+                      onResume={() => handleResumeJob(job.id)}
+                    />
+                  ))}
+                </div>
+              </Card>
+            )}
+
+            <Card
+              rounded="card"
+              padding="lg"
+              className="min-h-full"
+              heading="Completed"
+              subheading={
+                completed.length > 0
+                  ? `${completed.length} ${completed.length === 1 ? 'item' : 'items'} · click to play, right-click for more`
+                  : 'Finished downloads land here'
+              }
+              headerAction={
+                completed.length > 0 ? (
+                  <Button size="sm" variant="soft" onClick={() => setClearCompletedOpen(true)}>
+                    Clear
+                  </Button>
+                ) : undefined
+              }
+            >
+              {completed.length > 0 ? (
+                <CompletedGrid
+                  jobs={completed}
+                  onPlay={handlePlay}
+                  onDelete={handleDeleteJob}
+                  onRetry={handleRetryJob}
+                  onExtractSubtitles={handleExtractSubtitles}
+                  extractingId={extractingId}
+                />
+              ) : (
+                <EmptyState
+                  variant="compact"
+                  glyph
+                  icon={<VideoIcon size={24} />}
+                  title="Nothing finished yet"
+                  description="Downloads appear here as soon as they complete."
+                />
+              )}
+            </Card>
+          </div>
+        )}
+      </PageCanvas>
 
       {playing && <VideoPlayer src={playing} onClose={() => setPlaying(null)} />}
       {isDragOver && <DropOverlay />}

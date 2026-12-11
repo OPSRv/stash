@@ -29,7 +29,7 @@ export const ListItemRow = ({
   const interactive = onClick != null;
   return (
     <li
-      className={`px-4 py-2 flex items-center gap-3 ${
+      className={`mx-2 px-3 py-3 rounded-[var(--r-card-inner)] flex items-center gap-3.5 ${
         interactive
           ? `cursor-pointer transition-colors ${
               selected ? '[background:var(--bg-hover)]' : 'hover:[background:var(--bg-hover)]'

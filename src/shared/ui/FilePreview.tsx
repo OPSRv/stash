@@ -177,11 +177,11 @@ export const FilePreview = ({
         <embed
           src={normaliseFileSrc(src)}
           type="application/pdf"
-          className="w-full h-[420px] rounded-lg border [border-color:var(--hairline)] bg-black/40"
+          className="w-full h-[420px] rounded-lg border [border-color:var(--hairline)] [background:var(--bg-pane)]"
           aria-label={displayName}
         />
         {caption && (
-          <p className="text-[13px] leading-[18px] text-white/80 whitespace-pre-wrap">
+          <p className="text-[13px] leading-[18px] t-primary whitespace-pre-wrap">
             {caption}
           </p>
         )}
@@ -231,7 +231,7 @@ export const FilePreview = ({
           <div className={wrapClass} data-file-kind="markdown">
             <LazyMarkdown source={textState.text} codeCopy />
             {caption && (
-              <p className="text-[13px] leading-[18px] text-white/80 whitespace-pre-wrap">
+              <p className="text-[13px] leading-[18px] t-primary whitespace-pre-wrap">
                 {caption}
               </p>
             )}
@@ -247,7 +247,7 @@ export const FilePreview = ({
               filename={name ?? undefined}
             />
             {caption && (
-              <p className="text-[13px] leading-[18px] text-white/80 whitespace-pre-wrap">
+              <p className="text-[13px] leading-[18px] t-primary whitespace-pre-wrap">
                 {caption}
               </p>
             )}
@@ -257,11 +257,11 @@ export const FilePreview = ({
       // plain text
       return (
         <div className={wrapClass} data-file-kind="text">
-          <pre className="whitespace-pre-wrap break-words text-[12px] leading-[18px] font-mono text-white/85 rounded-lg border [border-color:var(--hairline)] bg-black/30 p-3 max-h-[360px] overflow-auto">
+          <pre className="whitespace-pre-wrap break-words text-[12px] leading-[18px] font-mono t-primary rounded-lg border [border-color:var(--hairline)] [background:var(--bg-hover)] p-3 max-h-[360px] overflow-auto">
             {textState.text}
           </pre>
           {caption && (
-            <p className="text-[13px] leading-[18px] text-white/80 whitespace-pre-wrap">
+            <p className="text-[13px] leading-[18px] t-primary whitespace-pre-wrap">
               {caption}
             </p>
           )}

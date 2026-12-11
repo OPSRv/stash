@@ -17,46 +17,56 @@
   --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro', 'Helvetica Neue', system-ui, sans-serif;
   --font-mono: 'SF Mono', ui-monospace, Menlo, monospace;
 
-  --color-accent: #2f7ae5;
-  --color-accent-500: #4a8bea;
-  --color-accent-600: #2f7ae5;
+  /* Tailwind `*-accent` utilities follow the user-selected accent. */
+  --color-accent: rgb(var(--stash-accent-rgb));
+  --color-accent-500: rgb(var(--stash-accent-rgb));
+  --color-accent-600: rgb(var(--stash-accent-rgb));
 
-  --color-bg-canvas: #0b0b0e;
-  --color-bg-pane: #1c1c20;
-  --color-bg-elev: #2a2a30;
+  --color-bg-canvas: #0b0b0b;
+  --color-bg-pane: #1c1c1c;
+  --color-bg-elev: #2a2a2a;
 
-  /* Valeton GP-5 editor palette (module `valeton-editor`). Namespaced `ve-`
-   * so its bright studio-dark swatches generate Tailwind utilities
-   * (`bg-ve-bg-2`, `text-ve-dim`, …) without colliding with the Stash
-   * accent/surface tokens above. Component classes for that module live in
-   * `src/modules/valeton-editor/valeton.css`, scoped under `.valeton-root`. */
-  --color-ve-bg-0: #0b0d10;
-  --color-ve-bg-1: #14171c;
-  --color-ve-bg-2: #1c2128;
-  --color-ve-bg-3: #232a33;
-  --color-ve-stroke: #2a313b;
-  --color-ve-stroke-soft: #20262e;
-  --color-ve-text: #e6eaf0;
-  --color-ve-dim: #8b94a3;
-  --color-ve-faint: #5b6470;
+  /* Pedal-skin palette (Valeton editor, metronome, recorder, drums, tuner,
+   * circle of fifths). Namespaced `ve-` so the Tailwind utilities
+   * (`bg-ve-bg-2`, `text-ve-dim`, …) keep working, but every swatch is an
+   * alias of the shared Stash surface / ink tokens — the pedal screens
+   * follow the lime-dark language and the light theme like everything else. */
+  --color-ve-bg-0: var(--bg-window);
+  --color-ve-bg-1: var(--bg-pane);
+  --color-ve-bg-2: var(--bg-elev);
+  --color-ve-bg-3: var(--bg-track);
+  --color-ve-stroke: var(--hairline-strong);
+  --color-ve-stroke-soft: var(--hairline);
+  --color-ve-text: var(--fg);
+  --color-ve-dim: var(--fg-mute);
+  --color-ve-faint: var(--fg-faint);
   /* Accent follows the app-wide theme accent (`--stash-accent-rgb`, set at
-   * runtime by applyTheme) so the Valeton glass UI — gradients, rings, LEDs,
-   * active states — matches whatever accent the user picked in Settings,
-   * instead of a fixed blue. `-700` is a darkened shade for gradient bases. */
+   * runtime by applyTheme). */
   --color-ve-accent: rgb(var(--stash-accent-rgb));
-  --color-ve-accent-700: color-mix(in srgb, rgb(var(--stash-accent-rgb)) 78%, #04070b);
-  --color-ve-danger: #ff5c5c;
-  --color-ve-on: #3ddc97;
+  --color-ve-danger: var(--color-danger-fg);
+  --color-ve-on: var(--color-success-fg);
 
-  --text-meta: 11px;
-  --text-meta--line-height: 14px;
+  /* Type scale (bento redesign). Five steps, tokens only — modules never
+   * hard-code px sizes:
+   *   text-meta     captions, timestamps, chip labels
+   *   text-body     default UI copy, row primaries, inputs
+   *   text-title    card titles, list headings
+   *   text-heading  page titles (PageCanvas header)
+   *   text-display  the ONE key value of a card (big light numerals) */
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
   --text-meta--letter-spacing: 0.01em;
-  --text-body: 13px;
-  --text-body--line-height: 18px;
-  --text-title: 15px;
-  --text-title--line-height: 20px;
-  --text-heading: 18px;
-  --text-heading--line-height: 24px;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-title: 16px;
+  --text-title--line-height: 22px;
+  --text-heading: 24px;
+  --text-heading--line-height: 30px;
+  --text-heading--letter-spacing: -0.01em;
+  --text-display: 44px;
+  --text-display--line-height: 48px;
+  --text-display--letter-spacing: -0.03em;
+  --text-display--font-weight: 300;
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -149,16 +159,16 @@
   /* Type ramp — composed `font` shorthands per the spec. Apply via
    *   `font: var(--t-display);`
    * to get weight + size + line-height + family in one declaration. */
-  --t-display: 600 18px/1.25 var(--font-display);
-  --t-h1:      700 22px/1.3  var(--font-display);
-  --t-h2:      600 16px/1.35 var(--font-display);
-  --t-h3:      600 13px/1.3  var(--font-display);
-  --t-body:    400 13px/1.6  var(--font-sys);
-  --t-ui:      400 12px/1.4  var(--font-sys);
-  --t-ui-sm:   400 11px/1.4  var(--font-sys);
-  --t-mono:    400 12.5px/1.5 var(--font-mono);
-  --t-label:   600 10px/1 var(--font-sys);
-  --t-time:    400 10.5px/1 var(--font-mono);
+  --t-display: 600 20px/1.3 var(--font-display);
+  --t-h1:      700 26px/1.25 var(--font-display);
+  --t-h2:      600 18px/1.35 var(--font-display);
+  --t-h3:      600 14px/1.3  var(--font-display);
+  --t-body:    400 14px/1.6  var(--font-sys);
+  --t-ui:      400 13px/1.4  var(--font-sys);
+  --t-ui-sm:   400 12px/1.4  var(--font-sys);
+  --t-mono:    400 13px/1.5 var(--font-mono);
+  --t-label:   600 11px/1 var(--font-sys);
+  --t-time:    400 11px/1 var(--font-mono);
 }
 
 @layer base {
@@ -167,8 +177,10 @@
     --stash-blur: 24px;
     --stash-pane-opacity-dark: 0.35;
     --stash-pane-opacity-light: 0.5;
-    --stash-accent: #2f7ae5;
-    --stash-accent-rgb: 47, 122, 229;
+    /* First-paint fallbacks match the default accent preset (lime);
+     * applyTheme overwrites all three on the root element. */
+    --stash-accent: #b6f24a;
+    --stash-accent-rgb: 182, 242, 74;
 
     /* Semantic tone colors (background / foreground / border), dark default. */
     --color-danger-rgb: 239, 68, 68;
@@ -219,12 +231,28 @@
      * existing translucent `.pane` lives on; these vars feed primitives
      * that the bundle wants opaque (sidebar background, popup window,
      * elevated cards, hover/active row tints). */
-    --bg-window: #1a1a1c;
-    --bg-sidebar: #18181a;
-    --bg-pane: #1d1d1f;
-    --bg-elev: #232326;
+    --bg-window: #121212;
+    --bg-sidebar: #141414;
+    --bg-pane: #1c1c1c;
+    --bg-elev: #262626;
     --bg-hover: rgba(255, 255, 255, 0.04);
     --bg-row-active: rgba(255, 255, 255, 0.06);
+    /* Unfilled part of gauges, sliders and progress bars. */
+    --bg-track: #333333;
+    /* Toggle knob in the off state (on: `--accent-fg`). */
+    --toggle-knob-off: #d0d0d0;
+    /* Bento cards (Card rounded="card", StatCard, SideNav, PageCanvas
+     * content). `--r-card-inner` is for a surface nested inside a card
+     * (list inside a card, preview tile) so the corners stay concentric. */
+    --r-card: 22px;
+    --r-card-inner: 14px;
+    /* Bento layout rhythm. Canvas = outer padding of a page; gap = space
+     * between cards; card = inner padding of a card. Use via
+     * `p-(--sp-canvas)` / `gap-(--sp-gap)` / `p-(--sp-card)` or the
+     * PageCanvas / CardGrid / Card primitives (preferred). */
+    --sp-canvas: 20px;
+    --sp-gap: 16px;
+    --sp-card: 20px;
 
     /* Foreground 4-step ramp. Replaces ad-hoc `rgba(255,255,255,0.NN)` text
      * tints across the codebase so light theme can flip everything once. */
@@ -245,7 +273,10 @@
      * call site picking its own opacity. */
     --accent-soft: rgba(var(--stash-accent-rgb), 0.18);
     --accent-fog: rgba(var(--stash-accent-rgb), 0.08);
-    --accent-fg: #ffffff;
+    /* Text/icon colour on an accent fill. Set per preset by applyTheme
+     * (dark ink on bright accents like lime/amber/cyan, white otherwise);
+     * this fallback matches the default lime preset. */
+    --accent-fg: #111111;
 
     /* Telegram inbox kind badge hues (rgb for bg tint, fg for text). */
     --kind-voice-rgb: 167, 139, 250;
@@ -309,9 +340,12 @@
     --bg-window: #f6f6f4;
     --bg-sidebar: #ededeb;
     --bg-pane: #ffffff;
-    --bg-elev: #ffffff;
+    /* Nested surfaces sit on white panes, so elev must differ from pane. */
+    --bg-elev: #efefed;
     --bg-hover: rgba(0, 0, 0, 0.035);
     --bg-row-active: rgba(0, 0, 0, 0.05);
+    --bg-track: rgba(0, 0, 0, 0.12);
+    --toggle-knob-off: #ffffff;
 
     --fg: #1d1d1f;
     --fg-mute: rgba(29, 29, 31, 0.62);
@@ -323,8 +357,8 @@
 
     --accent-soft: rgba(var(--stash-accent-rgb), 0.14);
     --accent-fog: rgba(var(--stash-accent-rgb), 0.06);
-    /* `--accent-fg` stays #fff: text on accent fills should remain white
-     * in both themes (matches macOS native blue-button behaviour). */
+    /* `--accent-fg` is written by applyTheme from the active preset's
+     * light-theme swatch (e.g. lime → dark olive fill with white text). */
 
     /* Light shadow recipes — softer alphas because dark drop-shadows are
      * invisible on light surfaces; the spec's design previews keep modals
@@ -354,11 +388,19 @@
     margin: 0;
     overflow: hidden;
   }
+  /* Browser preview only (see main.tsx): stand-in for the macOS vibrancy
+   * layer that sits behind the translucent popup in the real app. */
+  html.no-tauri body {
+    background: var(--color-bg-canvas);
+  }
+  html.no-tauri.light body {
+    background: #dcdcd8;
+  }
 }
 
 @layer components {
   .pane {
-    background: rgba(28, 28, 32, var(--stash-pane-opacity-dark));
+    background: rgba(22, 22, 22, var(--stash-pane-opacity-dark));
     backdrop-filter: blur(var(--stash-blur)) saturate(1.4);
     -webkit-backdrop-filter: blur(var(--stash-blur)) saturate(1.4);
     border: 1px solid rgba(255, 255, 255, 0.03);
@@ -376,32 +418,26 @@
       0 0 0 0.5px rgba(0, 0, 0, 0.08);
   }
   .pane-elev {
-    background: rgba(42, 42, 48, calc(var(--stash-pane-opacity-dark) + 0.06));
+    background: rgba(38, 38, 38, calc(var(--stash-pane-opacity-dark) + 0.06));
   }
   .light .pane-elev {
     background: rgba(255, 255, 255, calc(var(--stash-pane-opacity-light) + 0.04));
   }
 
-  /* Context menu / popover surface — близько до непрозорого, щоб пункти
-   * читалися поверх будь-якого контенту (xterm scrollback, зображень
-   * у web-модулі) без компромісу на легкому блюрі. */
+  /* Context menu / popover surface — opaque elevated surface so items stay
+   * readable over any content (xterm scrollback, images in the web module).
+   * Both themes come from the surface tokens. */
   .stash-context-menu {
-    background: rgba(16, 18, 22, 0.92);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-  }
-  .light .stash-context-menu {
-    background: rgba(246, 248, 251, 0.96);
-    border: 1px solid rgba(0, 0, 0, 0.08);
+    background: var(--bg-elev);
+    border: 1px solid var(--hairline-strong);
   }
 
   /* Modal surface — fully opaque so the chaotic content underneath doesn't
    * bleed through. The popup itself can be translucent (user setting), but a
-   * modal that overlays it must obscure for legibility. Theme-aware. */
+   * modal that overlays it must obscure for legibility. Theme-aware via the
+   * surface tokens. */
   .modal-surface {
-    background: rgb(28, 28, 32);
-  }
-  .light .modal-surface {
-    background: rgb(246, 247, 249);
+    background: var(--bg-pane);
   }
 
   /* Shared elevated-overlay chrome. Used by floating UI that lifts off
@@ -504,7 +540,7 @@
   }
 
   .canvas-grid {
-    background-color: #0b0b0e;
+    background-color: var(--color-bg-canvas);
     background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
     background-size: 24px 24px;
   }
@@ -618,10 +654,14 @@
   /* IconButton (refresh-2026-04). Style is split across three classes so
    * `:hover` / `:disabled` pseudo-states can live in CSS, while the React
    * component picks the right state class per render. */
+  /* Sizes: `--sm` 28 px (dense inline rows), default 32 px (hover-reveal
+   * row actions, toolbars), `--lg` 36 px filled round chip on `--bg-elev`
+   * (card-header actions, shell actions — the bento "round icon button"). */
   .icon-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--r-lg);
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -648,10 +688,33 @@
   }
   .icon-btn-active {
     color: rgb(var(--stash-accent-rgb));
-    background: var(--accent-fog);
+    background: var(--accent-soft);
   }
   .icon-btn-active:hover:not(:disabled) {
-    background: var(--accent-soft);
+    background: rgba(var(--stash-accent-rgb), 0.26);
+  }
+  .icon-btn--sm {
+    width: 28px;
+    height: 28px;
+  }
+  .icon-btn--lg {
+    width: 36px;
+    height: 36px;
+  }
+  .icon-btn--lg.icon-btn-default {
+    background: var(--bg-elev);
+    color: var(--fg);
+  }
+  .icon-btn--lg.icon-btn-default:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--bg-elev) 86%, var(--fg));
+  }
+  .icon-btn--lg.icon-btn-active {
+    background: var(--stash-accent);
+    color: var(--accent-fg);
+  }
+  .icon-btn--lg.icon-btn-active:hover:not(:disabled) {
+    background: var(--stash-accent);
+    filter: brightness(1.08);
   }
 
   /* Foreground utility classes are now thin wrappers around the `--fg-*`
@@ -706,23 +769,19 @@
 
   /* Tooltip bubble — portaled to <body>; the React component owns
    * positioning, the rules here own visuals only.
-   * Refresh-2026-04: tightened to 4/7 px padding, 5 px radius, opaque
-   * dark-grey background instead of dark-blue tint. */
+   * Bento redesign: pill bubble on the elevated surface token, so both
+   * themes come from the token swap. */
   .tip-label {
-    padding: 4px 7px;
-    background: #2a2a2c;
-    color: #f5f5f7;
+    padding: 6px 10px;
+    background: var(--bg-elev);
+    color: var(--fg);
     font: var(--t-ui-sm);
     line-height: 1;
-    border-radius: var(--r-sm);
+    border-radius: 999px;
     white-space: nowrap;
     pointer-events: none;
     border: 0.5px solid var(--hairline-strong);
     box-shadow: var(--sh-tooltip);
-  }
-  .light .tip-label {
-    background: rgba(250, 250, 252, 0.98);
-    color: rgba(20, 22, 28, 0.9);
   }
 
   /* Spec utility classes — `.stash-section-label` formalises the 10 px /
@@ -765,22 +824,14 @@
   }
 
   .row-active {
-    background: linear-gradient(
-      180deg,
-      rgba(var(--stash-accent-rgb), 0.18) 0%,
-      rgba(var(--stash-accent-rgb), 0.14) 100%
-    );
+    background: rgba(var(--stash-accent-rgb), 0.16);
     box-shadow: inset 0 0 0 0.5px rgba(var(--stash-accent-rgb), 0.35);
   }
   /* Slightly deeper tint for list surfaces where the active row needs extra
      contrast against a busier neighbour column (e.g. the Notes list sitting
      beside the editor). Opt-in via the `row-active-strong` modifier. */
   .row-active-strong.row-active {
-    background: linear-gradient(
-      180deg,
-      rgba(var(--stash-accent-rgb), 0.28) 0%,
-      rgba(var(--stash-accent-rgb), 0.22) 100%
-    );
+    background: rgba(var(--stash-accent-rgb), 0.25);
     box-shadow: inset 0 0 0 0.5px rgba(var(--stash-accent-rgb), 0.5);
   }
   .row-pinned {
@@ -790,20 +841,19 @@
     background: rgba(0, 0, 0, 0.015);
   }
 
-  /* SegmentedControl (refresh-2026-04). Track is the same hover-tint used
-   * elsewhere; active option lifts onto the elevated flat surface with a
-   * 0.5 px hairline-strong stroke. No translucent white-on-white in light
-   * theme — the active option is straight #fff there, matching the bundle. */
+  /* SegmentedControl (lime-dark redesign). Pill track on the elevated
+   * surface; the active option is a solid accent pill with `--accent-fg`
+   * text. The Valeton toolbar's `.seg-group` / `.seg-btn` is a separate
+   * icon group, not this control. */
   .seg {
-    background: var(--bg-hover);
+    background: var(--bg-elev);
     border: 0;
-    /* Spec: mode-switch track is `--r-md` (6 px). Inner button uses
-     * Tailwind `rounded-md` (~6 px) for an aligned-edge look at small
-     * sizes, matching the design bundle's edit/split/preview switcher. */
-    border-radius: var(--r-md);
-    padding: 2px;
+    border-radius: 999px;
+    padding: 4px;
+    gap: 2px;
   }
   .seg button {
+    border-radius: 999px;
     color: var(--fg-faint);
     transition: color var(--duration-fast) var(--easing-standard);
   }
@@ -811,9 +861,10 @@
     color: var(--fg);
   }
   .seg .on {
-    background: var(--bg-elev);
-    color: var(--fg);
-    box-shadow: 0 0 0 0.5px var(--hairline-strong);
+    background: var(--stash-accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+    box-shadow: none;
   }
 
   .select-popup-footer {
@@ -822,15 +873,13 @@
   }
 
   .select-popup {
-    background: rgba(16, 18, 22, 0.94);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: var(--bg-elev);
+    border: 1px solid var(--hairline-strong);
     box-shadow:
       0 12px 28px -8px rgba(0, 0, 0, 0.55),
       0 0 0 0.5px rgba(0, 0, 0, 0.6);
   }
   .light .select-popup {
-    background: rgba(246, 248, 251, 0.97);
-    border: 1px solid rgba(0, 0, 0, 0.08);
     box-shadow:
       0 12px 28px -8px rgba(30, 40, 60, 0.18),
       0 0 0 0.5px rgba(0, 0, 0, 0.06);
@@ -872,28 +921,26 @@
     color: rgba(20, 22, 28, 0.45);
   }
 
-  /* Refresh-2026-04: drop the dark border, rely on the inset top-highlight
-   * + accent fill alone. `box-shadow` stacks the inset highlight with a
-   * faint inner darken so the button reads as a discrete chip rather than
-   * a flat colour swatch. */
+  /* Lime-dark redesign: flat accent pill. No border, no inset highlight;
+   * the label uses `--accent-fg` (per-preset contrast colour, dark ink on
+   * lime/amber/cyan) at weight 600. */
   .btn-primary {
     background: var(--stash-accent);
     color: var(--accent-fg);
+    font-weight: 600;
     border: 0;
-    box-shadow:
-      0 0 0 0.5px rgba(0, 0, 0, 0.1) inset,
-      0 1px 0 rgba(255, 255, 255, 0.1) inset;
+    box-shadow: none;
   }
   .btn-primary:hover:not(:disabled) {
     filter: brightness(1.08);
   }
   .btn-danger {
-    background: rgba(239, 68, 68, 0.18);
-    color: #f87171;
-    border: 1px solid rgba(239, 68, 68, 0.35);
+    background: rgba(var(--color-danger-rgb), 0.18);
+    color: var(--color-danger-fg);
+    border: 1px solid var(--color-danger-border);
   }
   .btn-danger:hover:not(:disabled) {
-    background: rgba(239, 68, 68, 0.28);
+    background: rgba(var(--color-danger-rgb), 0.28);
   }
 
   /* Modal + toast fade animations. Honour prefers-reduced-motion via the
@@ -921,21 +968,17 @@
     animation: clip-row-enter 520ms var(--easing-emphasized);
   }
 
-  /* Card primitive. Flat variant uses subtle elevated surface; tone variants
-     pull from semantic color tokens. Hover treatment only on interactive cards. */
+  /* Card primitive. Flat variant is a solid `--bg-pane` sheet with no
+     border (lime-dark redesign: soft flat cards on the `--bg-window`
+     ground); tone variants pull from semantic color tokens. Hover
+     treatment only on interactive cards — nudges the pane toward the
+     foreground colour so it works in both themes. */
   .stash-card--flat {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.03);
+    background: var(--bg-pane);
+    border: 0;
   }
-  .light .stash-card--flat {
-    background: rgba(255, 255, 255, 0.65);
-    border: 1px solid rgba(0, 0, 0, 0.06);
-  }
-  button.stash-card:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.07);
-  }
-  .light button.stash-card:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.85);
+  button.stash-card--flat:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--bg-pane) 94%, var(--fg));
   }
   .stash-card--accent {
     background: rgba(var(--stash-accent-rgb), 0.08);
@@ -996,18 +1039,12 @@
     color: var(--color-danger-fg);
   }
 
-  /* Translator history row surface + per-row language pill. Numbers match
-     the old inline styles to preserve the established visual weight. */
+  /* Translator history row surface + per-row language pill. */
   .translator-row {
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.025);
-  }
-  .light .translator-row {
-    background: rgba(0, 0, 0, 0.02);
-    border: 1px solid rgba(0, 0, 0, 0.06);
+    background: var(--bg-pane);
   }
   .translator-pill {
-    background: rgba(var(--stash-accent-rgb), 0.22);
+    background: var(--accent-soft);
   }
 
   /* Focus ring utility. Apply :focus-visible ring to any interactive element. */
@@ -1037,13 +1074,13 @@
 
   @keyframes clip-flash-anim {
     0% {
-      box-shadow: inset 0 0 0 0 rgba(47, 122, 229, 0);
+      box-shadow: inset 0 0 0 0 rgba(var(--stash-accent-rgb), 0);
     }
     20% {
-      box-shadow: inset 0 0 0 2px rgba(47, 122, 229, 0.75);
+      box-shadow: inset 0 0 0 2px rgba(var(--stash-accent-rgb), 0.75);
     }
     100% {
-      box-shadow: inset 0 0 0 0 rgba(47, 122, 229, 0);
+      box-shadow: inset 0 0 0 0 rgba(var(--stash-accent-rgb), 0);
     }
   }
   .clip-flash {
@@ -1102,114 +1139,6 @@
     background: rgba(255, 255, 255, 0.35);
   }
 
-  /* Pomodoro: breathing aura ring around the active clock. Subtle accent
-     glow that pulses 3× per minute so the surface feels alive without
-     demanding attention. */
-  @keyframes pomo-breathe {
-    0%, 100% {
-      box-shadow:
-        0 0 0 1px rgba(var(--stash-accent-rgb), 0.28),
-        0 0 44px -6px rgba(var(--stash-accent-rgb), 0.38),
-        inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    }
-    50% {
-      box-shadow:
-        0 0 0 1px rgba(var(--stash-accent-rgb), 0.45),
-        0 0 72px -4px rgba(var(--stash-accent-rgb), 0.58),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
-    }
-  }
-  .pomo-aura-running { animation: pomo-breathe 4.5s ease-in-out infinite; }
-  .pomo-aura-paused {
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.08),
-      inset 0 1px 0 rgba(255, 255, 255, 0.03);
-  }
-  .light .pomo-aura-paused {
-    box-shadow:
-      0 0 0 1px rgba(20, 22, 28, 0.08),
-      inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  }
-
-  /* Timeline block chips. Completed = muted; current = accent ring with a
-     subtle glow; upcoming = neutral border. */
-  .pomo-chip {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    transition: transform 120ms ease, background-color 120ms ease, box-shadow 160ms ease;
-    cursor: pointer;
-  }
-  .light .pomo-chip {
-    background: rgba(0, 0, 0, 0.015);
-    border-color: rgba(0, 0, 0, 0.08);
-  }
-  .pomo-chip:hover {
-    background: rgba(255, 255, 255, 0.06);
-    transform: translateY(-1px);
-  }
-  .light .pomo-chip:hover { background: rgba(0, 0, 0, 0.04); }
-  .pomo-chip-done {
-    opacity: 0.5;
-  }
-  .pomo-chip-done .pomo-chip-check {
-    color: rgb(110, 170, 130);
-  }
-  .pomo-chip-current {
-    background: rgba(var(--stash-accent-rgb), 0.12);
-    border-color: rgba(var(--stash-accent-rgb), 0.45);
-    box-shadow:
-      0 0 0 1px rgba(var(--stash-accent-rgb), 0.35),
-      0 4px 24px -6px rgba(var(--stash-accent-rgb), 0.55);
-  }
-  .pomo-chip-current:hover {
-    background: rgba(var(--stash-accent-rgb), 0.18);
-  }
-
-  /* Clock digit sheen — radial highlight so the mono numerals don't look
-     flat at 92px. Rotates slowly for the faintest amount of motion. */
-  @keyframes pomo-sheen {
-    0% { background-position: 0% 50%; }
-    100% { background-position: 200% 50%; }
-  }
-  .pomo-clock-digits {
-    background: linear-gradient(
-      92deg,
-      rgba(255, 255, 255, 0.95) 0%,
-      rgba(255, 255, 255, 0.78) 28%,
-      rgba(255, 255, 255, 0.96) 50%,
-      rgba(255, 255, 255, 0.78) 72%,
-      rgba(255, 255, 255, 0.95) 100%
-    );
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: pomo-sheen 8s linear infinite;
-  }
-  .light .pomo-clock-digits {
-    background: linear-gradient(
-      92deg,
-      rgba(20, 22, 28, 0.92) 0%,
-      rgba(20, 22, 28, 0.72) 28%,
-      rgba(20, 22, 28, 0.92) 50%,
-      rgba(20, 22, 28, 0.72) 72%,
-      rgba(20, 22, 28, 0.92) 100%
-    );
-    background-size: 200% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  .pomo-clock-paused {
-    animation-play-state: paused;
-    opacity: 0.7;
-  }
   .light .prog-fill-paused {
     background: rgba(20, 22, 28, 0.35);
   }
@@ -1332,9 +1261,9 @@ input::-webkit-scrollbar-corner {
   height: 0 !important;
 }
 
-/* Native-like UX: за замовчуванням UI-хром не виділяється — як у macOS-застосунках.
- * Виділення лишаємо в полях вводу та текстовому контенті (markdown, code, терміналу),
- * а також на будь-якому елементі з класом `.stash-selectable` як escape hatch. */
+/* Native-like UX: UI chrome is not selectable by default — like macOS apps.
+ * Selection stays enabled in input fields and text content (markdown, code, terminal),
+ * and on any element with the `.stash-selectable` class as an escape hatch. */
 html, body {
   -webkit-user-select: none;
   user-select: none;
@@ -1486,6 +1415,7 @@ code,
   color: rgba(255, 255, 255, 0.72);
   font-style: italic;
 }
+.light .md-body blockquote { color: var(--fg-mute); }
 .md-body hr { margin: 12px 0; border: 0; border-top: 1px solid rgba(255, 255, 255, 0.05); }
 .md-body code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

@@ -23,7 +23,6 @@ type Bucket = {
   id: string;
   label: string;
   description: string;
-  gradient: [string, string];
   size: number;
   runClean: () => Promise<number /* freed */>;
   enabled: boolean;
@@ -74,7 +73,6 @@ export const SmartScanPanel = () => {
           id: 'caches',
           label: 'Caches',
           description: `${caches.length} categories: Xcode, npm, pnpm, Yarn, browsers…`,
-          gradient: ['#5ee2c4', '#2aa3ff'],
           size: cachesTotal,
           enabled: cachesTotal > 0,
           selected: cachesTotal > 0,
@@ -95,7 +93,6 @@ export const SmartScanPanel = () => {
           id: 'screenshots',
           label: `Screenshots older than ${SCREENSHOTS_OLDER_THAN_DAYS} days`,
           description: `${oldShots.length} files on Desktop`,
-          gradient: ['#ffd86b', '#ff914d'],
           size: shotsTotal,
           enabled: shotsTotal > 0,
           selected: shotsTotal > 0,
@@ -116,7 +113,6 @@ export const SmartScanPanel = () => {
           id: 'tm',
           label: 'Local Time Machine snapshots',
           description: `${tmSnaps.length} snapshots taking up SSD space`,
-          gradient: ['#d08cff', '#7a4bff'],
           size: 0, // tmutil does not report size; determined after cleanup
           enabled: tmSnaps.length > 0,
           selected: tmSnaps.length > 0,
@@ -135,7 +131,6 @@ export const SmartScanPanel = () => {
           id: 'sims',
           label: 'Unavailable Xcode simulators',
           description: `${unavailableSims.length} simulators without SDK`,
-          gradient: ['#8ec5ff', '#5561ff'],
           size: simsTotal,
           enabled: unavailableSims.length > 0,
           selected: unavailableSims.length > 0,
@@ -152,7 +147,6 @@ export const SmartScanPanel = () => {
           id: 'trash',
           label: 'Empty trash',
           description: 'All volumes · irreversible',
-          gradient: ['#ff8a5b', '#ff3a6f'],
           size: 0, // unknown upfront (Finder calculates on demand)
           enabled: true,
           selected: false,
@@ -171,7 +165,6 @@ export const SmartScanPanel = () => {
           id: 'docker',
           label: 'Docker unused',
           description: 'Images, containers, volumes, build cache',
-          gradient: ['#0ea5e9', '#5ee2c4'],
           size: dockerReclaimable,
           enabled: true,
           selected: true,
@@ -190,7 +183,6 @@ export const SmartScanPanel = () => {
           id: 'ios-note',
           label: `iOS backups: ${formatBytes(iosTotal)}`,
           description: 'Open the "Disk hogs" tab to selectively delete backups',
-          gradient: ['#6b7280', '#374151'],
           size: 0,
           enabled: false,
           selected: false,
@@ -245,7 +237,6 @@ export const SmartScanPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#ffd86b', '#ff3a6f']}
         icon={
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
@@ -255,7 +246,7 @@ export const SmartScanPanel = () => {
         description="One click — scans everything cleanable and trashes it together."
         trailing={
           <div className="text-right">
-            <div className="t-tertiary text-[10px] uppercase tracking-wider">
+            <div className="t-tertiary text-meta uppercase tracking-wider">
               Selected
             </div>
             <div className="t-primary text-title font-semibold tabular-nums">
@@ -281,16 +272,11 @@ export const SmartScanPanel = () => {
             type="button"
             disabled={!b.enabled}
             onClick={() => toggle(b.id)}
-            className={`w-full text-left rounded-2xl p-3 flex items-center gap-3 transition-all ${
+            className={`w-full text-left rounded-[var(--r-card)] p-3 flex items-center gap-3 transition-colors ${
               b.selected
-                ? 'shadow-[inset_0_0_0_1px_rgba(255,255,255,0.12)]'
-                : 'shadow-[inset_0_0_0_1px_rgba(255,255,255,0.05)]'
-            } ${b.enabled ? 'hover:brightness-110' : 'opacity-60 cursor-default'}`}
-            style={{
-              background: b.selected
-                ? `linear-gradient(135deg, ${b.gradient[0]}26, ${b.gradient[1]}3a)`
-                : `linear-gradient(135deg, ${b.gradient[0]}10, ${b.gradient[1]}18)`,
-            }}
+                ? '[background:var(--bg-pane)] [box-shadow:inset_0_0_0_1px_var(--accent-soft)]'
+                : '[background:var(--bg-pane)]'
+            } ${b.enabled ? 'hover:[background:var(--bg-elev)]' : 'opacity-60 cursor-default'}`}
           >
             <span onClick={(e) => e.stopPropagation()} className="shrink-0">
               <Checkbox
@@ -301,14 +287,6 @@ export const SmartScanPanel = () => {
                 ariaLabel={b.label}
               />
             </span>
-            <div
-              aria-hidden
-              className="w-10 h-10 rounded-xl shrink-0 inline-flex items-center justify-center"
-              style={{
-                background: `linear-gradient(135deg, ${b.gradient[0]}, ${b.gradient[1]})`,
-                boxShadow: `0 6px 18px -6px ${b.gradient[1]}, inset 0 0 0 1px rgba(255,255,255,0.2)`,
-              }}
-            />
             <div className="min-w-0 flex-1">
               <div className="t-primary text-body font-semibold">{b.label}</div>
               <div className="t-tertiary text-meta truncate">{b.description}</div>

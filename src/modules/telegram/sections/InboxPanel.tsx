@@ -6,12 +6,14 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { invoke } from '@tauri-apps/api/core';
 
 import { requestSettingsSection } from '../../../settings/pendingSettingsSection';
-import { accent } from '../../../shared/theme/accent';
 import { Badge } from '../../../shared/ui/Badge';
 import { TelegramKindBadge } from '../TelegramKindBadge';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { SearchInput } from '../../../shared/ui/SearchInput';
 import { Button } from '../../../shared/ui/Button';
+import { Card, CardHeader } from '../../../shared/ui/Card';
+import { EmptyState } from '../../../shared/ui/EmptyState';
+import { NoteIcon, SearchIcon } from '../../../shared/ui/icons';
 import * as api from '../api';
 import type { ConnectionStatus, InboxItem } from '../types';
 import {
@@ -196,7 +198,15 @@ export function InboxPanel() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let active = true;
-    getCurrentWebview()
+    // Outside the Tauri webview (Vite-only dev / e2e) there is no webview
+    // handle — skip drag-and-drop instead of crashing the tab.
+    let webview: ReturnType<typeof getCurrentWebview>;
+    try {
+      webview = getCurrentWebview();
+    } catch {
+      return;
+    }
+    webview
       .onDragDropEvent(async (event) => {
         if (!active || event.payload.type !== 'drop') return;
         const paths = event.payload.paths;
@@ -311,102 +321,129 @@ export function InboxPanel() {
     navigateTo('notes');
   };
 
-  if (!items) return null;
-
-  const hasItems = items.length > 0;
+  const loaded = items !== null;
+  const allItems = items ?? [];
+  const hasItems = allItems.length > 0;
   const noMatches = hasItems && visibleItems.length === 0;
   const selCount = selection.size;
 
   return (
-    <section
-      ref={panelRef}
-      className="h-full flex flex-col"
-      aria-label="Telegram inbox"
-    >
-      {hasItems && (
-        <div className="border-b [border-color:var(--hairline)] flex items-center gap-2">
-          {selCount === 0 ? (
-            <div className="flex-1">
-              <SearchInput
-                value={query}
-                onChange={setQuery}
-                placeholder="Search inbox"
-                compact
+    <div className="flex-1 min-h-0 flex gap-(--sp-gap)">
+      <InboxSummary items={allItems} loaded={loaded} connection={connection} />
+
+      {/* Thread card: header row (title + search, or the bulk actions
+          while rows are selected) and the scrolling message stream. */}
+      <section
+        ref={panelRef}
+        aria-label="Telegram inbox"
+        className="flex-1 min-w-0 min-h-0 flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] overflow-hidden"
+      >
+        <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-3">
+          {selCount > 0 ? (
+            <CardHeader
+              title={`${selCount} selected`}
+              subtitle="Bulk actions apply to every selected message · Esc to clear"
+              action={
+                <>
+                  <Button size="sm" variant="ghost" onClick={clearSelection}>
+                    Clear
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    tone="accent"
+                    onClick={() => void bulkSaveToNotes()}
+                  >
+                    Save to Notes
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    tone="danger"
+                    onClick={() => void bulkDelete()}
+                  >
+                    Delete
+                  </Button>
+                </>
+              }
+            />
+          ) : (
+            <CardHeader
+              title="Messages"
+              subtitle={
+                !loaded
+                  ? error
+                    ? 'Unavailable'
+                    : 'Loading…'
+                  : query.trim()
+                    ? `${visibleItems.length} of ${allItems.length} match`
+                    : 'Everything you send the bot lands here'
+              }
+              action={
+                hasItems ? (
+                  <div className="w-[300px]">
+                    <SearchInput
+                      variant="surface"
+                      value={query}
+                      onChange={setQuery}
+                      placeholder="Search inbox"
+                    />
+                  </div>
+                ) : undefined
+              }
+            />
+          )}
+        </div>
+        {error && loaded && (
+          <p
+            role="alert"
+            className="shrink-0 mx-(--sp-card) mb-3 text-meta [color:var(--color-danger-fg)] [background:var(--color-danger-bg)] rounded-[var(--r-card-inner)] px-4 py-2.5"
+          >
+            {error}
+          </p>
+        )}
+        {!loaded ? (
+          error ? (
+            <div role="alert" className="flex-1 min-h-0 flex items-center justify-center">
+              <EmptyState
+                glyph
+                icon={<PlaneGlyph size={26} />}
+                title="Inbox unavailable"
+                description={error}
               />
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-3 py-2 flex-1">
-              <span className="text-meta t-secondary font-medium">
-                {selCount} selected
-              </span>
-              <div className="ml-auto flex items-center gap-1">
-                <Button size="xs" variant="ghost" onClick={clearSelection}>
-                  Clear
-                </Button>
-                <Button
-                  size="xs"
-                  variant="soft"
-                  tone="accent"
-                  onClick={() => void bulkSaveToNotes()}
-                >
-                  Save to Notes
-                </Button>
-                <Button
-                  size="xs"
-                  variant="soft"
-                  tone="danger"
-                  onClick={() => void bulkDelete()}
-                >
-                  Delete
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-      {error && (
-        <p
-          role="alert"
-          className="mx-4 mt-3 text-meta text-rose-300/90 bg-rose-500/10 border border-rose-500/20 rounded-md px-3 py-2"
-        >
-          {error}
-        </p>
-      )}
-      {!hasItems ? (
-        <div className="flex-1 overflow-y-auto nice-scroll">
-          <EmptyState connection={connection} />
-        </div>
-      ) : noMatches ? (
-        <div className="flex-1 overflow-y-auto nice-scroll">
-          <div className="px-8 py-12 text-center text-meta t-secondary">
-            Nothing matches “{query}”.
+            <div className="flex-1" aria-busy="true" />
+          )
+        ) : !hasItems ? (
+          <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center">
+            <InboxEmpty connection={connection} />
           </div>
-        </div>
-      ) : visibleItems.length >= INBOX_VIRTUALIZE_THRESHOLD ? (
-        <VirtualInboxList
-          groups={groups}
-          selection={selection}
-          busyId={busyId}
-          transcribing={transcribing}
-          failed={failed}
-          onToggleSelect={toggleSelect}
-          onAction={runOn}
-        />
-      ) : (
-        <div className="flex-1 overflow-y-auto nice-scroll">
-          <div className="flex flex-col">
+        ) : noMatches ? (
+          <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center">
+            <EmptyState
+              glyph
+              icon={<SearchIcon size={26} />}
+              title="No matches"
+              description={`Nothing in the inbox matches “${query}”.`}
+            />
+          </div>
+        ) : visibleItems.length >= INBOX_VIRTUALIZE_THRESHOLD ? (
+          <VirtualInboxList
+            groups={groups}
+            selection={selection}
+            busyId={busyId}
+            transcribing={transcribing}
+            failed={failed}
+            onToggleSelect={toggleSelect}
+            onAction={runOn}
+          />
+        ) : (
+          <div className="flex-1 min-h-0 overflow-y-auto px-(--sp-card) pb-(--sp-card)">
             {groups.map((group) => (
               <div key={group.label} className="flex flex-col">
-                <div className="px-4 pt-4 pb-1.5 flex items-center gap-2">
-                  <span className="text-meta font-semibold uppercase tracking-wider t-tertiary">
-                    {group.label}
-                  </span>
-                  <span className="h-px flex-1 [background:var(--bg-hover)]" />
-                </div>
-                <ul
-                  className="flex flex-col"
-                  aria-label={`Inbox — ${group.label}`}
-                >
+                <DaySeparator label={group.label} />
+                <ul className="flex flex-col gap-2" aria-label={`Inbox — ${group.label}`}>
                   {group.items.map((item) => (
                     <InboxRow
                       key={item.id}
@@ -426,11 +463,136 @@ export function InboxPanel() {
               </div>
             ))}
           </div>
-        </div>
-      )}
-    </section>
+        )}
+      </section>
+    </div>
   );
 }
+
+/// Day label between message groups — a centred quiet pill, the way chat
+/// apps mark dates, instead of a hairline rule.
+const DaySeparator = ({ label }: { label: string }) => (
+  <div className="flex justify-center pt-4 pb-3">
+    <span className="h-6 px-3 inline-flex items-center rounded-full text-meta font-medium t-tertiary [background:var(--bg-elev)]">
+      {label}
+    </span>
+  </div>
+);
+
+const KIND_ORDER: InboxItem['kind'][] = [
+  'text',
+  'voice',
+  'audio',
+  'photo',
+  'video',
+  'video_note',
+  'document',
+  'sticker',
+];
+
+const CONNECTION_COPY: Record<ConnectionStatus['kind'], { label: string; hint: string }> = {
+  paired: { label: 'Paired', hint: 'The bot forwards everything you send it.' },
+  pairing: { label: 'Pairing', hint: 'Finish pairing in Telegram settings.' },
+  token_only: { label: 'Not paired', hint: 'Token saved — pair your chat to receive messages.' },
+  no_token: { label: 'Offline', hint: 'Add a bot token in Telegram settings.' },
+};
+
+type InboxSummaryProps = {
+  items: InboxItem[];
+  loaded: boolean;
+  connection: ConnectionStatus | null;
+};
+
+/// Left column: the inbox at a glance (total in display type, today's
+/// count, a per-kind breakdown) and the bot connection card with the
+/// shortcut into Settings → Telegram.
+const InboxSummary = ({ items, loaded, connection }: InboxSummaryProps) => {
+  const today = startOfDay(Math.floor(Date.now() / 1000));
+  const todayCount = items.filter((i) => i.received_at >= today).length;
+  const counts = new Map<string, number>();
+  for (const it of items) counts.set(it.kind, (counts.get(it.kind) ?? 0) + 1);
+  const kinds = KIND_ORDER.filter((k) => counts.has(k));
+  const conn = connection
+    ? CONNECTION_COPY[connection.kind]
+    : { label: 'Unknown', hint: 'Connection status could not be read.' };
+
+  return (
+    <aside aria-label="Inbox summary" className="w-[340px] shrink-0 min-h-0 flex flex-col gap-(--sp-gap) overflow-y-auto">
+      <Card rounded="card" padding="lg" heading="Inbox" headerIcon={<PlaneGlyph />}>
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <div className="t-primary text-display tabular-nums">{loaded ? items.length : '—'}</div>
+            <div className="t-tertiary text-body">
+              {items.length === 1 ? 'message' : 'messages'}
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="t-primary text-heading font-semibold tabular-nums">{todayCount}</div>
+            <div className="t-tertiary text-meta">today</div>
+          </div>
+        </div>
+        {kinds.length > 0 && (
+          <ul aria-label="Messages by kind" className="mt-5 flex flex-col gap-1.5">
+            {kinds.map((k) => (
+              <li
+                key={k}
+                className="h-10 px-3 flex items-center justify-between rounded-[var(--r-card-inner)] [background:var(--bg-elev)]"
+              >
+                <TelegramKindBadge kind={k} />
+                <span className="t-primary text-body font-medium tabular-nums">{counts.get(k)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card
+        rounded="card"
+        padding="lg"
+        heading="Bot"
+        headerAction={
+          <IconButton size="lg" title="Telegram settings" onClick={openSettingsTelegram}>
+            <GearGlyph />
+          </IconButton>
+        }
+      >
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden
+            className={`w-2.5 h-2.5 rounded-full ${
+              !connection
+                ? '[background:var(--fg-faint)]'
+                : isPaired(connection)
+                  ? '[background:var(--color-success-fg)]'
+                  : '[background:var(--color-warning-fg)]'
+            }`}
+          />
+          <span className="t-primary text-heading font-semibold">{conn.label}</span>
+        </div>
+        <p className="mt-1.5 t-tertiary text-body">{conn.hint}</p>
+      </Card>
+
+      <Card rounded="card" padding="lg" heading="Drop to save" headerIcon={<NoteIcon size={16} />}>
+        <p className="t-tertiary text-body">
+          Drop a file anywhere on this tab to turn it into a new note with the file attached.
+        </p>
+      </Card>
+    </aside>
+  );
+};
+
+const PlaneGlyph = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M21.5 4.5 2.5 11.5l6 2m13-9-10 14-3-5m13-9-10 7" />
+  </svg>
+);
+
+const GearGlyph = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+  </svg>
+);
 
 /// Below this many visible items we render the plain stacked list —
 /// virtualization adds layout overhead that's not worth it for the
@@ -490,7 +652,7 @@ const VirtualInboxList = ({
   const totalSize = virtualizer.getTotalSize();
 
   return (
-    <div ref={parentRef} className="flex-1 overflow-y-auto nice-scroll">
+    <div ref={parentRef} className="flex-1 min-h-0 overflow-y-auto px-(--sp-card) pb-(--sp-card)">
       <div style={{ height: totalSize, width: '100%', position: 'relative' }}>
         {items.map((virtualItem) => {
           const entry = entries[virtualItem.index];
@@ -509,13 +671,9 @@ const VirtualInboxList = ({
               }}
             >
               {entry.kind === 'header' ? (
-                <div className="px-4 pt-4 pb-1.5 flex items-center gap-2">
-                  <span className="text-meta font-semibold uppercase tracking-wider t-tertiary">
-                    {entry.label}
-                  </span>
-                  <span className="h-px flex-1 [background:var(--bg-hover)]" />
-                </div>
+                <DaySeparator label={entry.label} />
               ) : (
+                <div className="pb-2">
                 <InboxRow
                   item={entry.item}
                   selected={selection.has(entry.item.id)}
@@ -528,6 +686,7 @@ const VirtualInboxList = ({
                     await api.setInboxTranscript(entry.item.id, next);
                   }}
                 />
+                </div>
               )}
             </div>
           );
@@ -579,10 +738,10 @@ const InboxRow = ({
         onToggleSelect();
       }
     }}
-    className={`mx-3 my-1 px-3 py-2.5 rounded-lg border hair transition-colors flex flex-col gap-2 group cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[rgb(var(--stash-accent-rgb))] ${
+    className={`w-full max-w-[820px] px-4 py-3 rounded-[var(--r-card-inner)] transition-colors flex flex-col gap-2.5 group cursor-pointer outline-none ring-focus ${
       selected
-        ? 'bg-[rgba(var(--stash-accent-rgb),0.18)] border-[rgb(var(--stash-accent-rgb))]/40'
-        : '[background:var(--bg-hover)] [.light_&]:bg-black/[0.02] hover:[background:var(--bg-row-active)] [.light_&]:hover:bg-black/[0.04]'
+        ? '[background:var(--accent-soft)] [box-shadow:inset_0_0_0_1px_rgba(var(--stash-accent-rgb),0.45)]'
+        : '[background:var(--bg-elev)] hover:[box-shadow:inset_0_0_0_1px_var(--hairline-strong)]'
     }`}
   >
     <div className="flex items-center gap-2 text-meta t-tertiary">
@@ -788,43 +947,26 @@ const InboxBody = ({
   }
 };
 
-const EmptyState = ({ connection }: { connection: ConnectionStatus | null }) => {
+const InboxEmpty = ({ connection }: { connection: ConnectionStatus | null }) => {
   const paired = isPaired(connection);
   return (
-    <div className="flex flex-col items-center justify-center py-16 px-8 text-center gap-3">
-      <div
-        className="w-12 h-12 rounded-full flex items-center justify-center"
-        style={{ backgroundColor: accent(0.10) }}
-      >
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden
-          style={{ color: 'rgb(var(--stash-accent-rgb))' }}
-        >
-          <path d="M21.5 4.5 2.5 11.5l6 2m13-9-10 14-3-5m13-9-10 7" />
-        </svg>
-      </div>
-      <h3 className="text-title font-medium t-primary">
-        {paired ? 'Inbox is empty' : 'Connect Telegram first'}
-      </h3>
-      <p className="text-meta t-secondary max-w-xs">
-        {paired
+    <EmptyState
+      glyph
+      icon={<PlaneGlyph size={26} />}
+      title={paired ? 'Inbox is empty' : 'Connect Telegram first'}
+      description={
+        paired
           ? 'Send the bot a message, voice note, photo, video, or document and it will land here.'
-          : 'Pair a Telegram bot in Settings to start receiving messages in Stash.'}
-      </p>
-      {!paired && (
-        <Button size="sm" variant="soft" tone="accent" onClick={openSettingsTelegram}>
-          Open Telegram settings
-        </Button>
-      )}
-    </div>
+          : 'Pair a Telegram bot in Settings to start receiving messages in Stash.'
+      }
+      action={
+        paired ? undefined : (
+          <Button size="md" variant="solid" tone="accent" onClick={openSettingsTelegram}>
+            Open Telegram settings
+          </Button>
+        )
+      }
+    />
   );
 };
 

@@ -40,7 +40,7 @@ export const DataTab = () => {
     <SettingsTab>
       <BackupSection />
 
-      <SettingsSection label="DIAGNOSTICS">
+      <SettingsSection label="Diagnostics">
         <SettingRow
           title="Data folder"
           description="Reveal the on-disk app-support directory: SQLite stores, attachments, settings file."

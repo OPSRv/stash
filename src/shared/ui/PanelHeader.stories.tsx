@@ -19,7 +19,6 @@ export const Caches: Story = {
   render: () => (
     <div className="pane rounded-xl overflow-hidden" style={{ width: 640 }}>
       <PanelHeader
-        gradient={['#7B54E8', '#4A8BEA']}
         icon={<TrashIcon size={22} />}
         title="Caches"
         description="1,284 files • 3.7 GB reclaimable"
@@ -41,7 +40,6 @@ export const DiskHogsWithSegment: Story = {
       return (
         <div className="pane rounded-xl overflow-hidden" style={{ width: 720 }}>
           <PanelHeader
-            gradient={['#EA8B4A', '#EAD24A']}
             icon={<SearchIcon size={22} />}
             title="Disk hogs"
             description="Top directories over 500 MB on ~/Downloads"

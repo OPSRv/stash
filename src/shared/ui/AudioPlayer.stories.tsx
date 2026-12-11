@@ -36,7 +36,7 @@ export const Compact: Story = {
 export const Waveform: Story = {
   render: (args) => (
     <Stage>
-      <AudioPlayer {...args} display="waveform" caption="Голосове повідомлення" />
+      <AudioPlayer {...args} display="waveform" caption="Voice message" />
     </Stage>
   ),
 };
@@ -44,7 +44,7 @@ export const Waveform: Story = {
 export const LongClip: Story = {
   render: (args) => (
     <Stage>
-      <AudioPlayer {...args} display="waveform" durationHint={274} caption="Запис лекції" />
+      <AudioPlayer {...args} display="waveform" durationHint={274} caption="Lecture recording" />
     </Stage>
   ),
 };

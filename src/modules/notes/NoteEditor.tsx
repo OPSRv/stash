@@ -414,12 +414,9 @@ export const NoteEditor = ({
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div
-        className="px-5 py-2 flex items-center gap-2"
-        style={{ borderBottom: '0.5px solid var(--hairline)' }}
-      >
+      <div className="shrink-0 px-(--sp-card) pb-3 flex items-center gap-2">
         <div
-          className="flex flex-wrap items-center gap-y-1 gap-x-0.5 min-w-0"
+          className="flex flex-nowrap items-center gap-0.5 min-w-0 max-w-full overflow-x-auto rounded-full px-1.5 py-0.5 [background:var(--bg-elev)]"
           role="toolbar"
           aria-label="Markdown formatting"
         >
@@ -490,11 +487,11 @@ export const NoteEditor = ({
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         placeholder={placeholder}
-        // Refresh-2026-04: pane padding 14 / 18 / 60 — last value leaves
-        // room for the floating AI bar without clipping the cursor row.
+        // Bento: the textarea sits directly on the editor card surface,
+        // aligned with the card's content inset.
         className="flex-1 resize-none t-primary min-h-0"
         style={{
-          padding: '14px 18px 60px',
+          padding: '4px var(--sp-card) var(--sp-card)',
           fontFamily: 'var(--font-mono)',
           fontSize: 'calc(12.5px * var(--notes-zoom, 1))',
           lineHeight: 1.5,

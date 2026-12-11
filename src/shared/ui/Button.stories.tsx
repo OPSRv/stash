@@ -78,12 +78,37 @@ export const WithIcons: Story = {
   ),
 };
 
+// Every button is a pill: `default` and `pill` render identically (both
+// kept for API compatibility) and `square` is an icon-only circle.
 export const Shapes: Story = {
   render: (args) => (
     <div className="sb-row">
       <Button {...args}>Default</Button>
       <Button {...args} shape="pill">Pill</Button>
-      <Button {...args} shape="square" aria-label="square"><CheckIcon size={14} /></Button>
+      <Button {...args} shape="square" aria-label="Circle">
+        <CheckIcon size={14} />
+      </Button>
+    </div>
+  ),
+};
+
+// Icon-only circles in each variant — the popup header actions use
+// `ghost` (idle) and `solid` + `accent` (pinned).
+export const CircleIcons: Story = {
+  render: (args) => (
+    <div className="sb-row">
+      {(['solid', 'soft', 'ghost', 'outline'] as const).map((variant) => (
+        <Button
+          key={variant}
+          {...args}
+          variant={variant}
+          shape="square"
+          size="sm"
+          aria-label={variant}
+        >
+          <CheckIcon size={14} />
+        </Button>
+      ))}
     </div>
   ),
 };

@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import * as api from './api';
+import { Button } from '../../shared/ui/Button';
+import { Card, CardHeader } from '../../shared/ui/Card';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
+import { EmptyState } from '../../shared/ui/EmptyState';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
+import { Spinner } from '../../shared/ui/Spinner';
+import { HistoryIcon, SlidersIcon, SpeakerIcon } from '../../shared/ui/icons';
 import { DropZone } from './DropZone';
 import { JobRow } from './JobRow';
 import { CompletedRow } from './CompletedRow';
@@ -191,122 +197,194 @@ export function ConverterShell() {
     [jobs],
   );
 
-  if (shell.kind === 'loading') {
+  if (shell.kind !== 'ready') {
     return (
-      <div className="flex h-full items-center justify-center text-meta opacity-60">
-        Loading…
-      </div>
-    );
-  }
-  if (shell.kind === 'error') {
-    return (
-      <div role="alert" className="p-6 text-body opacity-80">
-        Error: {shell.message}
-      </div>
-    );
-  }
-  if (shell.kind === 'no-ffmpeg') {
-    return (
-      <div className="flex flex-col gap-3 p-6">
-        <p className="text-body opacity-80">
-          ffmpeg is not installed yet.
-        </p>
-        <p className="text-meta opacity-60">
-          Open Settings → Downloads → Install ffmpeg. The same binary is reused
-          across the downloader, the stems pipeline and this converter, so it&apos;s
-          a one-time install.
-        </p>
-      </div>
+      <PageCanvas scroll={false} ariaLabel="Convert">
+        <Card
+          rounded="card"
+          padding="lg"
+          className="flex-1 min-h-0 flex items-center justify-center"
+        >
+          {shell.kind === 'loading' ? (
+            <Spinner />
+          ) : shell.kind === 'error' ? (
+            <div role="alert">
+              <EmptyState
+                glyph
+                icon={<SpeakerIcon size={26} />}
+                title="Converter is unavailable"
+                description={
+                  <>
+                    The Stash backend did not answer, so ffmpeg can&apos;t run here.
+                    <span className="block mt-2 t-tertiary text-meta break-all">
+                      {shell.message}
+                    </span>
+                  </>
+                }
+              />
+            </div>
+          ) : (
+            <EmptyState
+              glyph
+              icon={<SpeakerIcon size={26} />}
+              title="ffmpeg is not installed yet"
+              description="Open Settings → Downloads → Install ffmpeg. The same binary is reused by the downloader, the stems pipeline and this converter, so it's a one-time install."
+            />
+          )}
+        </Card>
+      </PageCanvas>
     );
   }
 
-  const hasContent = active.length + done.length + (pendingFile ? 1 : 0) > 0;
+  const total = active.length + done.length;
 
   return (
-    <div className="flex h-full flex-col gap-4 p-4 min-h-0">
-      <DropZone
-        onPick={(p) => {
-          setPendingFile(p);
-          setSubmitError(null);
-        }}
-        pendingFile={pendingFile}
-        compact={hasContent}
-      />
-
-      {pendingFile && (
-        <ActionPicker
-          file={pendingFile}
-          presets={shell.status.presets}
-          onConvert={startConvert}
-          onTranscribe={openTranscribeOptions}
-          onSeparate={handoffStems}
-          onCancel={() => setPendingFile(null)}
-          busyKind={busyKind}
-        />
-      )}
-
-      {submitError && (
-        <p role="alert" className="text-meta text-red-300/80">
-          {submitError}
-        </p>
-      )}
-
-      {lastTranscribeNoteId !== null && (
-        <p className="text-meta opacity-70">
-          Transcript saved as note ·{' '}
-          <button
-            type="button"
-            className="underline hover:opacity-100"
-            onClick={() => {
-              window.dispatchEvent(
-                new CustomEvent('stash:navigate', {
-                  detail: { tabId: 'notes', noteId: lastTranscribeNoteId },
-                }),
-              );
-              setLastTranscribeNoteId(null);
-            }}
+    <PageCanvas scroll={false} ariaLabel="Convert">
+      <div
+        className="flex-1 min-h-0 grid gap-(--sp-gap)"
+        style={{ gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)' }}
+      >
+        {/* Left column: source (drop) card, then the options for the
+            loaded file. */}
+        <div className="min-h-0 flex flex-col gap-(--sp-gap)">
+          <Card
+            rounded="card"
+            padding="lg"
+            heading="Source"
+            subheading="Convert · extract audio · transcribe · split into stems"
+            className="shrink-0"
           >
-            Open in Notes
-          </button>
-        </p>
-      )}
+            <DropZone
+              onPick={(p) => {
+                setPendingFile(p);
+                setSubmitError(null);
+              }}
+              pendingFile={pendingFile}
+            />
+            {submitError && (
+              <p
+                role="alert"
+                className="mt-3 text-meta rounded-[var(--r-card-inner)] px-3 py-2 [color:var(--color-danger-fg)] [background:var(--color-danger-bg)]"
+              >
+                {submitError}
+              </p>
+            )}
+          </Card>
 
-      {active.length > 0 && (
-        <ul className="flex flex-col gap-2" data-testid="converter-active-jobs">
-          {active.map((j) => (
-            <li key={j.id}>
-              <JobRow job={j} onCancel={cancelJob} />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {done.length > 0 && (
-        <div
-          className="flex flex-col gap-2 min-h-0 flex-1"
-          data-testid="converter-completed-jobs"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-meta opacity-60">
-              Done{done.length > 1 ? ` · ${done.length}` : ''}
-            </span>
-            <button
-              type="button"
-              onClick={() => setClearOpen(true)}
-              className="text-meta opacity-60 hover:opacity-100"
+          {pendingFile ? (
+            <ActionPicker
+              file={pendingFile}
+              presets={shell.status.presets}
+              onConvert={startConvert}
+              onTranscribe={openTranscribeOptions}
+              onSeparate={handoffStems}
+              onCancel={() => setPendingFile(null)}
+              busyKind={busyKind}
+            />
+          ) : (
+            <Card
+              rounded="card"
+              padding="lg"
+              heading="Options"
+              subheading="Load a file to see what it can become"
+              className="flex-1 min-h-0 flex flex-col"
             >
-              Clear
-            </button>
-          </div>
-          <ul className="flex flex-col gap-2 overflow-y-auto nice-scroll pr-1 min-h-0 flex-1">
-            {done.map((j) => (
-              <li key={j.id}>
-                <CompletedRow job={j} onRemove={handleRemoveRequest} />
-              </li>
-            ))}
-          </ul>
+              <div className="flex-1 flex items-center justify-center">
+                <EmptyState
+                  glyph
+                  icon={<SlidersIcon size={26} />}
+                  title="No file loaded"
+                  description={`${shell.status.presets.length} audio and video presets, Whisper transcripts and the Stems handoff — one click each.`}
+                />
+              </div>
+            </Card>
+          )}
         </div>
-      )}
+
+        {/* Right column: queue + finished outputs in one list card. */}
+        <Card
+          rounded="card"
+          padding="none"
+          ariaLabel="Conversion activity"
+          className="min-h-0 flex flex-col overflow-hidden"
+        >
+          <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-3">
+            <CardHeader
+              title="Activity"
+              subtitle={
+                total === 0
+                  ? 'Nothing converted yet'
+                  : `${done.length} done${active.length > 0 ? ` · ${active.length} running` : ''}`
+              }
+              action={
+                done.length > 0 ? (
+                  <Button size="sm" variant="solid" onClick={() => setClearOpen(true)}>
+                    Clear
+                  </Button>
+                ) : undefined
+              }
+            />
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto pb-2 flex flex-col gap-3">
+            {lastTranscribeNoteId !== null && (
+              <div className="mx-2 rounded-[var(--r-card-inner)] px-3 py-2.5 flex items-center gap-3 [background:var(--accent-soft)]">
+                <span className="flex-1 min-w-0 t-primary text-body truncate">
+                  Transcript saved as a note
+                </span>
+                <Button
+                  size="xs"
+                  variant="solid"
+                  tone="accent"
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent('stash:navigate', {
+                        detail: { tabId: 'notes', noteId: lastTranscribeNoteId },
+                      }),
+                    );
+                    setLastTranscribeNoteId(null);
+                  }}
+                >
+                  Open in Notes
+                </Button>
+              </div>
+            )}
+            {total === 0 && lastTranscribeNoteId === null && (
+              <div className="flex-1 flex items-center justify-center">
+                <EmptyState
+                  glyph
+                  icon={<HistoryIcon size={26} />}
+                  title="No conversions yet"
+                  description="Running jobs and finished files show up here. Double-click a file to open it, right-click for more."
+                />
+              </div>
+            )}
+            {active.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <SectionLabel>In progress</SectionLabel>
+                <ul className="flex flex-col gap-1" data-testid="converter-active-jobs">
+                  {active.map((j) => (
+                    <li key={j.id}>
+                      <JobRow job={j} onCancel={cancelJob} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {done.length > 0 && (
+              <div className="flex flex-col gap-1" data-testid="converter-completed-jobs">
+                {active.length > 0 && <SectionLabel>Done</SectionLabel>}
+                <ul className="flex flex-col gap-0.5">
+                  {done.map((j) => (
+                    <li key={j.id}>
+                      <CompletedRow job={j} onRemove={handleRemoveRequest} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
 
       <ConfirmDialog
         open={clearOpen}
@@ -340,8 +418,12 @@ export function ConverterShell() {
         onConfirm={() => void confirmRemove()}
         onCancel={() => setRemoveTarget(null)}
       />
-    </div>
+    </PageCanvas>
   );
+}
+
+function SectionLabel({ children }: { children: string }) {
+  return <div className="px-5 pt-1 text-meta t-tertiary">{children}</div>;
 }
 
 function upsertJob(

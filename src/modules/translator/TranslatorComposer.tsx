@@ -1,15 +1,13 @@
 import { type RefObject } from 'react';
-import { accent } from '../../shared/theme/accent';
 import { AskAiButton } from '../../shared/ui/AskAiButton';
 import { Button } from '../../shared/ui/Button';
-import { Card } from '../../shared/ui/Card';
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { IconButton } from '../../shared/ui/IconButton';
 import { Kbd } from '../../shared/ui/Kbd';
-import { SectionLabel } from '../../shared/ui/SectionLabel';
 import { Select } from '../../shared/ui/Select';
 import { Spinner } from '../../shared/ui/Spinner';
 import { Textarea } from '../../shared/ui/Textarea';
-import { CloseIcon, HistoryIcon, SpeakerIcon, SwapIcon } from '../../shared/ui/icons';
+import { CloseIcon, SpeakerIcon, SwapIcon, TranslateIcon } from '../../shared/ui/icons';
 import { TARGET_LANGUAGES, isRtl, languageLabel } from './languages';
 import { MAX_CHARS, WARN_CHARS } from './translator.constants';
 
@@ -25,16 +23,15 @@ interface TranslatorComposerProps {
   liveTo: string | null;
   isBusy: boolean;
   canSwap: boolean;
-  historyCount: number;
   onSwap: () => void;
   onClearDraft: () => void;
   onCopy: (text: string) => void;
   onSpeak: (text: string, lang: string) => void;
   onTranslateNow: () => void;
-  onToggleHistory: () => void;
 }
 
-/// Header (from / swap / to) + dual-pane composer (source | target).
+/// Two bento cards (source | target) with the language controls in
+/// their headers. Rendered as grid children of the Translator canvas.
 /// Pure presentation — state and side-effects live in TranslatorShell.
 export const TranslatorComposer = ({
   sourceRef,
@@ -48,13 +45,11 @@ export const TranslatorComposer = ({
   liveTo,
   isBusy,
   canSwap,
-  historyCount,
   onSwap,
   onClearDraft,
   onCopy,
   onSpeak,
   onTranslateNow,
-  onToggleHistory,
 }: TranslatorComposerProps) => {
   const isCharsOver = draft.length > MAX_CHARS;
   const isCharsWarn = draft.length > WARN_CHARS && !isCharsOver;
@@ -69,26 +64,102 @@ export const TranslatorComposer = ({
 
   return (
     <>
-      <div className="px-3 pt-3 pb-2 flex items-center gap-2 shrink-0">
-        <div className="flex-1 flex items-center gap-1.5 min-w-0">
-          <span className="t-tertiary text-meta">From</span>
-          <span
-            className={`text-meta font-medium truncate ${detectedFrom ? '' : 't-secondary'}`}
-            style={detectedFrom ? { color: 'var(--stash-accent)' } : undefined}
-          >
-            {fromLabel}
+      {/* Source card — the "From" pill (auto-detected language) and the
+          swap control live in the card header; shortcuts + char counter
+          form the card's bottom row instead of a window-wide footer. */}
+      <section
+        aria-label="Source text"
+        className="min-h-0 h-full flex flex-col rounded-[var(--r-card)] [background:var(--bg-pane)] p-(--sp-card)"
+      >
+        <div className="shrink-0 flex items-center gap-2 min-h-9 mb-4">
+          <span className="h-8 px-3.5 rounded-full inline-flex items-center gap-2 min-w-0 [background:var(--bg-elev)]">
+            <span className="t-tertiary text-meta">From</span>
+            <span
+              className={`text-meta font-medium truncate ${detectedFrom ? '' : 't-secondary'}`}
+              style={detectedFrom ? { color: 'var(--stash-accent)' } : undefined}
+            >
+              {fromLabel}
+            </span>
           </span>
+          <div className="flex-1" />
+          {hasDraft && (
+            <IconButton onClick={onClearDraft} title="Clear (Esc)" size="lg">
+              <CloseIcon size={14} />
+            </IconButton>
+          )}
+          <IconButton
+            onClick={onSwap}
+            title={canSwap ? 'Swap languages (⌘⇧S)' : 'Translate something first to enable swap'}
+            stopPropagation={false}
+            disabled={!canSwap}
+            size="lg"
+          >
+            <SwapIcon size={15} />
+          </IconButton>
         </div>
-        <IconButton
-          onClick={onSwap}
-          title={canSwap ? 'Swap languages (⌘⇧S)' : 'Translate something first to enable swap'}
-          stopPropagation={false}
-          disabled={!canSwap}
-        >
-          <SwapIcon size={13} />
-        </IconButton>
-        <div className="flex items-center gap-1.5">
-          <span className="t-tertiary text-meta">To</span>
+        <Textarea
+          bare
+          ref={sourceRef}
+          aria-label="Text to translate"
+          value={draft}
+          onChange={(e) => onDraftChange(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              onTranslateNow();
+            }
+          }}
+          dir={isRtl(detectedFrom ?? sourceHint) ? 'rtl' : 'auto'}
+          placeholder="Paste or type — auto-translates"
+          rows={4}
+          maxLength={MAX_CHARS + 200}
+          className="resize-none t-primary text-title leading-relaxed flex-1 min-h-0 overflow-y-auto"
+        />
+        <div className="shrink-0 flex items-center gap-3 mt-3 text-meta t-tertiary">
+          <span className="flex items-center gap-1.5 flex-wrap">
+            <Kbd>⌘K</Kbd> focus
+            <Kbd>⌘↵</Kbd> translate
+            {canSwap && (
+              <>
+                <Kbd>⌘⇧S</Kbd> swap
+              </>
+            )}
+          </span>
+          <div className="flex-1" />
+          <span
+            className={`text-meta tabular-nums ${isCharsOver || isCharsWarn ? '' : 't-tertiary'}`}
+            style={
+              isCharsOver
+                ? { color: 'var(--color-danger-fg)' }
+                : isCharsWarn
+                  ? { color: 'var(--color-warning-fg)' }
+                  : undefined
+            }
+          >
+            {hasDraft ? `${draft.length.toLocaleString()} / ${MAX_CHARS.toLocaleString()}` : ''}
+          </span>
+          {hasDraft && (
+            <IconButton
+              onClick={() => onSpeak(draft, sourceHint ?? detectedFrom ?? 'en')}
+              title="Listen to source"
+              stopPropagation={false}
+            >
+              <SpeakerIcon size={13} />
+            </IconButton>
+          )}
+        </div>
+      </section>
+
+      {/* Result card — target-language picker is the header pill; the
+          card tints accent once a live translation is on screen. */}
+      <section
+        aria-label="Translation"
+        className={`min-h-0 h-full flex flex-col rounded-[var(--r-card)] p-(--sp-card) transition-colors ${
+          hasLiveResult ? 'stash-card stash-card--accent' : '[background:var(--bg-pane)]'
+        }`}
+      >
+        <div className="shrink-0 flex items-center gap-2 min-h-9 mb-4">
+          <span className="t-tertiary text-meta pl-1">To</span>
           <Select
             label="Target language"
             value={target}
@@ -96,152 +167,57 @@ export const TranslatorComposer = ({
             size="sm"
             options={TARGET_LANGUAGES.map((l) => ({ value: l.code, label: l.label }))}
           />
+          <div className="flex-1" />
+          {isBusy && (
+            <span className="inline-flex items-center gap-1.5 t-tertiary text-meta">
+              <Spinner size={12} /> Working…
+            </span>
+          )}
         </div>
-        <Button
-          variant="outline"
-          tone="neutral"
-          size="sm"
-          onClick={onToggleHistory}
-          title="Show history"
-          aria-label="Show translation history"
-          leadingIcon={<HistoryIcon size={12} />}
+        <div
+          className="stash-selectable flex-1 min-h-0 t-primary text-title leading-relaxed whitespace-pre-wrap break-words overflow-y-auto"
+          dir={isRtl(target) ? 'rtl' : 'auto'}
+          aria-live="polite"
+          aria-label={`Translation in ${toLabel}`}
         >
-          History
-          {historyCount > 0 && (
-            <span
-              className="text-meta rounded-full px-1.5 leading-[1.2]"
-              style={{
-                background: accent(0.18),
-                color: 'var(--stash-accent)',
-              }}
-            >
-              {historyCount}
-            </span>
-          )}
-        </Button>
-      </div>
-
-      <div className="mx-3 mb-2 grid grid-cols-2 grid-rows-1 gap-2 flex-1 min-h-0">
-        <Card padding="sm" rounded="lg" className="flex flex-col min-h-[120px] h-full min-h-0">
-          <div className="flex items-center justify-between mb-1">
-            <SectionLabel>{fromLabel}</SectionLabel>
-            {hasDraft && (
-              <IconButton
-                onClick={onClearDraft}
-                title="Clear (Esc)"
-                tooltipSide="bottom"
-              >
-                <CloseIcon size={12} />
-              </IconButton>
-            )}
-          </div>
-          <Textarea
-            bare
-            ref={sourceRef}
-            aria-label="Text to translate"
-            value={draft}
-            onChange={(e) => onDraftChange(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                e.preventDefault();
-                onTranslateNow();
-              }
-            }}
-            dir={isRtl(detectedFrom ?? sourceHint) ? 'rtl' : 'auto'}
-            placeholder="Paste or type — auto-translates"
-            rows={4}
-            maxLength={MAX_CHARS + 200}
-            className="resize-none t-primary text-body leading-snug flex-1 min-h-0 overflow-y-auto"
-          />
-          <div className="flex items-center justify-between mt-1">
-            <span
-              className={`text-meta ${
-                isCharsOver || isCharsWarn ? '' : 't-tertiary'
-              }`}
-              style={
-                isCharsOver
-                  ? { color: 'var(--color-danger-fg)' }
-                  : isCharsWarn
-                    ? { color: 'var(--color-warning-fg)' }
-                    : undefined
-              }
-            >
-              {hasDraft
-                ? `${draft.length.toLocaleString()} / ${MAX_CHARS.toLocaleString()}`
-                : ''}
-            </span>
-            {hasDraft && (
-              <IconButton
-                onClick={() => onSpeak(draft, sourceHint ?? detectedFrom ?? 'en')}
-                title="Listen to source"
-                stopPropagation={false}
-              >
-                <SpeakerIcon size={12} />
-              </IconButton>
-            )}
-          </div>
-        </Card>
-
-        <Card
-          padding="sm"
-          rounded="lg"
-          tone={hasLiveResult ? 'accent' : 'neutral'}
-          className="flex flex-col min-h-[120px] h-full min-h-0 relative"
-        >
-          <div className="flex items-center justify-between mb-1">
-            <SectionLabel>{toLabel}</SectionLabel>
-            {isBusy && <Spinner size={11} />}
-          </div>
-          <div
-            className="stash-selectable flex-1 t-primary text-body leading-snug whitespace-pre-wrap break-words overflow-y-auto nice-scroll"
-            dir={isRtl(target) ? 'rtl' : 'auto'}
-            aria-live="polite"
-          >
-            {liveTranslation ?? (
-              <span className="t-tertiary">
-                {isBusy ? 'Translating…' : 'Translation appears here'}
-              </span>
-            )}
-          </div>
-          {hasLiveResult && liveTo && (
-            <div className="flex items-center justify-end gap-1 mt-1">
-              <IconButton
-                onClick={() => onSpeak(liveTranslation ?? '', liveTo)}
-                title="Listen"
-                stopPropagation={false}
-              >
-                <SpeakerIcon size={12} />
-              </IconButton>
-              <AskAiButton
-                text={() => liveTranslation ?? ''}
-                title="Ask AI about this translation (opens a new chat)"
+          {liveTranslation ??
+            (isBusy ? (
+              <span className="t-tertiary">Translating…</span>
+            ) : (
+              <EmptyState
+                glyph
+                icon={<TranslateIcon size={26} />}
+                title="Translation appears here"
+                description={`Type or paste on the left — it translates to ${toLabel} as you type.`}
+                className="h-full"
               />
-              <Button
-                size="xs"
-                variant="soft"
-                tone="accent"
-                onClick={() => onCopy(liveTranslation ?? '')}
-                title="Copy translation"
-              >
-                Copy
-              </Button>
-            </div>
-          )}
-        </Card>
-      </div>
-
-      <div className="px-3 pb-2 flex items-center justify-between text-meta t-tertiary shrink-0">
-        <span className="flex items-center gap-1.5">
-          <Kbd>⌘K</Kbd> focus
-          <Kbd>⌘↵</Kbd> translate
-          {canSwap && (
-            <>
-              <Kbd>⌘⇧S</Kbd> swap
-            </>
-          )}
-        </span>
-        {isBusy ? <span>Working…</span> : null}
-      </div>
+            ))}
+        </div>
+        {hasLiveResult && liveTo && (
+          <div className="shrink-0 flex items-center justify-end gap-1.5 mt-3">
+            <IconButton
+              onClick={() => onSpeak(liveTranslation ?? '', liveTo)}
+              title="Listen"
+              stopPropagation={false}
+            >
+              <SpeakerIcon size={13} />
+            </IconButton>
+            <AskAiButton
+              text={() => liveTranslation ?? ''}
+              title="Ask AI about this translation (opens a new chat)"
+            />
+            <Button
+              size="sm"
+              variant="solid"
+              tone="accent"
+              onClick={() => onCopy(liveTranslation ?? '')}
+              title="Copy translation"
+            >
+              Copy
+            </Button>
+          </div>
+        )}
+      </section>
     </>
   );
 };

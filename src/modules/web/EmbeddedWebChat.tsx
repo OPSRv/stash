@@ -8,7 +8,10 @@ import { userAgentFor } from '../../shared/browserUA';
 import { accent } from '../../shared/theme/accent';
 import { copyText } from '../../shared/util/clipboard';
 import { MoreHorizontalIcon } from '../../shared/ui/icons';
+import { Button } from '../../shared/ui/Button';
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { IconButton } from '../../shared/ui/IconButton';
+import { Spinner } from '../../shared/ui/Spinner';
 import { Tooltip } from '../../shared/ui/Tooltip';
 import { Input } from '../../shared/ui/Input';
 import { useToast } from '../../shared/ui/Toast';
@@ -405,6 +408,8 @@ export const EmbeddedWebChat = ({
     }
   }, [service.id, syncBounds]);
 
+  const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
   const host = (() => {
     try {
       return new URL(currentUrl).hostname;
@@ -451,17 +456,17 @@ export const EmbeddedWebChat = ({
   );
 
   return (
-    <div className="h-full flex flex-col">
-      <div
-        className="px-2 py-1.5 flex items-center gap-1 border-b hair"
-        style={{ background: 'var(--color-bg)' }}
-      >
-        <IconButton onClick={goBack} title="Back (⌘[)" tooltipSide="bottom">
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5">
+      {/* Floating toolbar row inside the card — no strip, no divider. Tooltips
+          open upward: a bottom bubble would sit under the native webview,
+          which paints over all DOM. */}
+      <div className="shrink-0 flex items-center gap-1">
+        <IconButton onClick={goBack} title="Back (⌘[)" tooltipSide="top">
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
             <path d="M9 2 L4 7 L9 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </IconButton>
-        <IconButton onClick={goForward} title="Forward (⌘])" tooltipSide="bottom">
+        <IconButton onClick={goForward} title="Forward (⌘])" tooltipSide="top">
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
             <path d="M5 2 L10 7 L5 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -471,7 +476,7 @@ export const EmbeddedWebChat = ({
             reload().catch(() => {});
           }}
           title="Reload (⌘R)"
-          tooltipSide="bottom"
+          tooltipSide="top"
         >
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
             <path
@@ -485,15 +490,30 @@ export const EmbeddedWebChat = ({
           </svg>
         </IconButton>
 
-        <div
-          className="flex-1 min-w-0 mx-1 flex items-center rounded-md"
-          style={{ background: 'var(--color-scrim)' }}
-        >
+        <div className="relative overflow-hidden flex-1 min-w-0 mx-1 px-1 h-9 flex items-center rounded-full [background:var(--bg-elev)]">
+          {/* Load progress rides the address pill's bottom edge — the sizer
+              below is covered by the native webview, so a bar there would
+              never be seen. */}
+          {loading && (
+            <div
+              role="progressbar"
+              aria-label="Loading"
+              className="absolute left-0 bottom-0 h-0.5 w-full overflow-hidden pointer-events-none"
+            >
+              <div
+                className="h-full w-2/5 rounded-full motion-reduce:w-full"
+                style={{
+                  background: accent(0.9),
+                  animation: 'stash-web-progress 1.1s linear infinite',
+                }}
+              />
+            </div>
+          )}
           {editingUrl ? (
             <Input
               ref={urlInputRef}
               aria-label="Address bar"
-              className="h-7 text-meta flex-1 min-w-0 !bg-transparent border-none"
+              className="h-8 text-body flex-1 min-w-0 !bg-transparent border-none"
               value={urlDraft}
               onChange={(e) => setUrlDraft(e.currentTarget.value)}
               onBlur={() => setEditingUrl(false)}
@@ -508,19 +528,19 @@ export const EmbeddedWebChat = ({
               }}
             />
           ) : (
-            <Tooltip label="Edit URL (⌘L)" side="bottom">
+            <Tooltip label="Edit URL (⌘L)" side="top">
               <button
                 type="button"
                 onClick={() => {
                   startEditingUrl().catch(() => {});
                 }}
-                className="flex items-center gap-2 flex-1 min-w-0 h-7 px-2 text-meta t-secondary hover:t-primary rounded-md text-left"
+                className="flex items-center gap-2 flex-1 min-w-0 h-8 px-2 text-body t-secondary hover:t-primary rounded-full text-left ring-focus"
               >
                 <Favicon url={currentUrl} label={currentTitle || service.label} size={14} />
                 <span className="t-primary font-medium shrink-0">{service.label}</span>
                 <span className="t-tertiary truncate" title={currentUrl}>{host}</span>
                 {zoom !== 1 && (
-                  <Tooltip label="Zoom — ⌘0 to reset" side="bottom">
+                  <Tooltip label="Zoom — ⌘0 to reset" side="top">
                     <span className="ml-auto pl-2 t-tertiary tabular-nums shrink-0">
                       {zoomLabel}
                     </span>
@@ -533,44 +553,49 @@ export const EmbeddedWebChat = ({
 
         <IconButton
           title="More actions"
-          tooltipSide="bottom"
+          tooltipSide="top"
           onClick={(e) => void openOverflowMenu(e.currentTarget as HTMLElement)}
         >
           <MoreHorizontalIcon />
         </IconButton>
       </div>
+      {/* The sizer IS the webview region: Rust places the native child
+          webview exactly over this element's getBoundingClientRect(), so it
+          sits inset inside the card padding. The overlays below are only
+          visible while the webview is detached. */}
       <div
         ref={sizerRef}
-        className="flex-1 relative"
-        style={{ background: 'var(--color-scrim)' }}
+        className="flex-1 min-h-0 relative rounded-[var(--r-card-inner)] overflow-hidden [background:var(--bg-elev)]"
       >
-        {loading && (
-          <div
-            role="progressbar"
-            aria-label="Loading"
-            className="absolute left-0 top-0 h-0.5 z-10 pointer-events-none"
-            style={{
-              width: '100%',
-              background: `linear-gradient(90deg, transparent, ${accent(0.9)}, transparent)`,
-              backgroundSize: '40% 100%',
-              backgroundRepeat: 'no-repeat',
-              animation: 'stash-web-progress 1.1s linear infinite',
-            }}
-          />
-        )}
         {!attached && !error && (
-          <div className="absolute inset-0 flex items-center justify-center t-tertiary text-meta">
-            Loading {service.label}…
+          <div className="absolute inset-0 flex items-center justify-center">
+            <EmptyState
+              glyph
+              icon={<Spinner size={24} />}
+              title={`Loading ${service.label}…`}
+              description={host}
+            />
           </div>
         )}
         {error && (
-          <div className="absolute inset-0 flex items-center justify-center px-6 text-center">
-            <div>
-              <div className="t-primary text-body font-medium mb-1">
-                Couldn't embed {service.label}
-              </div>
-              <div className="t-tertiary text-meta">{error}</div>
-            </div>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <EmptyState
+              glyph
+              icon={<Favicon url={currentUrl} label={service.label} size={28} />}
+              title={inTauri ? `Couldn't embed ${service.label}` : 'Available in the desktop app'}
+              description={
+                inTauri
+                  ? error
+                  : `${service.label} opens in a native webview that only exists inside Stash.`
+              }
+              action={
+                inTauri ? (
+                  <Button size="sm" variant="soft" onClick={() => void syncBounds()}>
+                    Try again
+                  </Button>
+                ) : undefined
+              }
+            />
           </div>
         )}
       </div>

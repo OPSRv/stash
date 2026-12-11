@@ -8,7 +8,7 @@ describe('TranscriptArea', () => {
     it('renders spinner and status text', () => {
       render(<TranscriptArea transcript={null} transcribing />);
       expect(screen.getByRole('status')).toBeInTheDocument();
-      expect(screen.getByText('Транскрибую…')).toBeInTheDocument();
+      expect(screen.getByText('Transcribing…')).toBeInTheDocument();
     });
 
     it('has aria-live=polite on the status element', () => {
@@ -21,25 +21,25 @@ describe('TranscriptArea', () => {
   describe('Failed state (no transcript)', () => {
     it('renders failure message', () => {
       render(<TranscriptArea transcript={null} failed />);
-      expect(screen.getByText('⚠ Не вдалося транскрибувати')).toBeInTheDocument();
+      expect(screen.getByText('⚠ Transcription failed')).toBeInTheDocument();
     });
 
     it('shows retry button when onRetry provided', () => {
       const onRetry = vi.fn();
       render(<TranscriptArea transcript={null} failed onRetry={onRetry} />);
-      expect(screen.getByRole('button', { name: /спробувати/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
     });
 
     it('fires onRetry when retry button clicked', () => {
       const onRetry = vi.fn();
       render(<TranscriptArea transcript={null} failed onRetry={onRetry} />);
-      fireEvent.click(screen.getByRole('button', { name: /спробувати/i }));
+      fireEvent.click(screen.getByRole('button', { name: /try again/i }));
       expect(onRetry).toHaveBeenCalledOnce();
     });
 
     it('hides retry button when onRetry not provided', () => {
       render(<TranscriptArea transcript={null} failed />);
-      expect(screen.queryByRole('button', { name: /спробувати/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
     });
   });
 
@@ -47,13 +47,13 @@ describe('TranscriptArea', () => {
     it('shows Transcribe button when onTranscribe provided', () => {
       const onTranscribe = vi.fn();
       render(<TranscriptArea transcript={null} onTranscribe={onTranscribe} />);
-      expect(screen.getByRole('button', { name: /транскрибувати/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /transcribe/i })).toBeInTheDocument();
     });
 
     it('fires onTranscribe when button clicked', () => {
       const onTranscribe = vi.fn();
       render(<TranscriptArea transcript={null} onTranscribe={onTranscribe} />);
-      fireEvent.click(screen.getByRole('button', { name: /транскрибувати/i }));
+      fireEvent.click(screen.getByRole('button', { name: /transcribe/i }));
       expect(onTranscribe).toHaveBeenCalledOnce();
     });
 

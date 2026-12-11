@@ -6,10 +6,6 @@ type TileProps = {
   id: string;
   title: string;
   description: string;
-  /// Two-colour gradient for the icon tile + background wash. Same
-  /// convention as `StatCard` so existing dashboard colours can be
-  /// reused without translating palettes.
-  gradient: [string, string];
   icon: ReactNode;
   onOpen: () => void;
   onDragStart: (e: PointerEvent<HTMLElement>) => void;
@@ -22,37 +18,52 @@ type TileProps = {
   dropIndicator?: 'before' | 'after' | null;
 };
 
-/// Dev-tab launcher tile. Reads as a card — gradient-washed
-/// background, gradient icon tile, two-line description. Clicking
-/// anywhere on the body opens the tool. The DragDots affordance only
-/// appears on hover / focus-within so resting tiles stay calm.
+const ArrowGlyph = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  </svg>
+);
+
+/// Dev-tab launcher tile — a bento card. The tool glyph sits in a
+/// 56 px accent-soft circle in the top-left, the title + caption are
+/// anchored to the bottom, and an arrow chip in the bottom-right
+/// fills with accent on hover so the whole card reads as one target.
+/// The DragDots handle only appears on hover / focus-within so resting
+/// tiles stay calm.
 export const Tile = ({
   id,
   title,
   description,
-  gradient,
   icon,
   onOpen,
   onDragStart,
   dragging = false,
   dropIndicator = null,
 }: TileProps) => {
-  const [from, to] = gradient;
   return (
     <div
       data-tile-id={id}
-      className="group relative"
+      className="group relative h-full"
       style={{ opacity: dragging ? 0.4 : 1 }}
     >
       {dropIndicator && (
         <span
           aria-hidden
-          className="absolute top-1 bottom-1 w-[2px] rounded-full"
+          className="absolute top-3 bottom-3 w-[3px] rounded-full"
           style={{
             background: accent(0.9),
-            boxShadow: `0 0 0 1px ${accent(0.35)}`,
-            left: dropIndicator === 'before' ? -5 : undefined,
-            right: dropIndicator === 'after' ? -5 : undefined,
+            left: dropIndicator === 'before' ? -10 : undefined,
+            right: dropIndicator === 'after' ? -10 : undefined,
           }}
         />
       )}
@@ -60,56 +71,41 @@ export const Tile = ({
         type="button"
         onClick={onOpen}
         aria-label={`Open ${title}`}
-        className="w-full text-left rounded-2xl p-3 relative overflow-hidden ring-focus transition-transform active:translate-y-[0.5px]"
-        style={{
-          background: `linear-gradient(135deg, ${from}1c, ${to}2e)`,
-          boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
-          minHeight: 116,
-        }}
+        className="w-full h-full text-left rounded-[var(--r-card)] [background:var(--bg-pane)] hover:[background:var(--bg-elev)] p-(--sp-card) ring-focus transition-[background-color,transform] active:translate-y-[0.5px] flex flex-col gap-6"
+        style={{ minHeight: 264 }}
       >
-        <div
+        <span
           aria-hidden
-          className="absolute -top-6 -right-6 w-24 h-24 rounded-full"
-          style={{
-            background: `radial-gradient(closest-side, ${to}55, transparent)`,
-            filter: 'blur(6px)',
-          }}
-        />
-        <div className="relative flex flex-col h-full gap-2.5">
-          <div
-            aria-hidden
-            className="w-10 h-10 rounded-xl inline-flex items-center justify-center text-white"
-            style={{
-              background: `linear-gradient(135deg, ${from}, ${to})`,
-              boxShadow: `0 6px 18px -6px ${to}, inset 0 0 0 1px rgba(255,255,255,0.2)`,
-            }}
-          >
-            {icon}
-          </div>
-          <div className="min-w-0">
-            <div className="t-primary text-body font-semibold truncate">
+          className="w-16 h-16 rounded-full inline-flex items-center justify-center accent-fg [background:var(--accent-soft)] [&_svg]:w-7 [&_svg]:h-7"
+        >
+          {icon}
+        </span>
+        <span className="mt-auto flex items-end gap-4 min-w-0">
+          <span className="min-w-0 flex-1">
+            <span className="block t-primary text-heading font-semibold truncate">
               {title}
-            </div>
-            <div className="t-tertiary text-meta line-clamp-2">
+            </span>
+            <span className="block mt-1 t-tertiary text-body line-clamp-2">
               {description}
-            </div>
-          </div>
-        </div>
+            </span>
+          </span>
+          <span
+            aria-hidden
+            className="shrink-0 w-11 h-11 rounded-full inline-flex items-center justify-center t-secondary [background:var(--bg-elev)] group-hover:bg-[rgb(var(--stash-accent-rgb))] group-hover:text-[color:var(--accent-fg)] transition-colors"
+          >
+            <ArrowGlyph />
+          </span>
+        </span>
       </button>
       {/* Drag handle — hidden until hover/focus to keep tiles quiet at
           rest. `touch-none` so the gesture isn't fought by the OS scroll
           handler on trackpads. */}
       <span
         onPointerDown={onDragStart}
-        title={`Reorder ${title}`}
         aria-label={`Reorder ${title}`}
         role="button"
         tabIndex={-1}
-        className="absolute top-2 right-2 w-6 h-6 rounded-md inline-flex items-center justify-center cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity touch-none"
-        style={{
-          background: 'rgba(0,0,0,0.20)',
-          color: 'rgba(255,255,255,0.65)',
-        }}
+        className="absolute top-4 right-4 w-8 h-8 rounded-full inline-flex items-center justify-center cursor-grab active:cursor-grabbing opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity touch-none t-tertiary [background:var(--bg-window)]"
       >
         <DragDots />
       </span>

@@ -13,6 +13,7 @@ import {
   toggleLaunchAgent,
   type LaunchAgent,
 } from './api';
+import { PanelError } from './PanelError';
 
 export const LaunchAgentsPanel = () => {
   const [agents, setAgents] = useState<LaunchAgent[] | null>(null);
@@ -73,8 +74,7 @@ export const LaunchAgentsPanel = () => {
             aria-hidden
             className="w-2 h-2 rounded-full"
             style={{
-              background: loaded ? '#7ef7a5' : 'rgba(255,255,255,0.2)',
-              boxShadow: loaded ? '0 0 6px #7ef7a599' : 'none',
+              background: loaded ? 'var(--color-success-fg)' : 'var(--fg-ghost)',
             }}
           />
         }
@@ -103,7 +103,6 @@ export const LaunchAgentsPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#7ef7a5', '#17b26a']}
         icon={
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M12 2v6M12 22v-4M4 12H2M22 12h-2M5 5l1.5 1.5M19 19l-1.5-1.5M5 19l1.5-1.5M19 5l-1.5 1.5" />
@@ -119,25 +118,25 @@ export const LaunchAgentsPanel = () => {
       />
 
       <div className="flex-1 min-h-0 overflow-auto">
-        {error && <div className="p-4 t-danger text-body">Error: {error}</div>}
+        {error && <PanelError error={error} />}
         {!error && !agents && <CenterSpinner />}
         {!error && agents && agents.length === 0 && (
           <EmptyState title="No agents found" />
         )}
         {agents && userAgents.length > 0 && (
           <>
-            <div className="px-4 py-1.5 t-tertiary text-meta uppercase tracking-wider border-b hair">
+            <div className="px-5 pt-2 pb-1.5 stash-section-label">
               User ({userAgents.length})
             </div>
-            <ul className="divide-y hair">{userAgents.map(renderRow)}</ul>
+            <ul className="flex flex-col gap-0.5 py-1">{userAgents.map(renderRow)}</ul>
           </>
         )}
         {agents && systemAgents.length > 0 && (
           <>
-            <div className="px-4 py-1.5 t-tertiary text-meta uppercase tracking-wider border-b hair border-t">
+            <div className="px-5 pt-4 pb-1.5 stash-section-label">
               System ({systemAgents.length})
             </div>
-            <ul className="divide-y hair">{systemAgents.map(renderRow)}</ul>
+            <ul className="flex flex-col gap-0.5 py-1">{systemAgents.map(renderRow)}</ul>
           </>
         )}
       </div>

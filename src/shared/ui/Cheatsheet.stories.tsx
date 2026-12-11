@@ -29,7 +29,7 @@ const Stage = ({ tab }: { tab?: string }) => {
       }}
     >
       <Button tone="accent" onClick={() => setOpen(true)}>
-        Відкрити cheatsheet
+        Open cheatsheet
       </Button>
       <Cheatsheet open={open} onClose={() => setOpen(false)} tab={tab} />
     </div>

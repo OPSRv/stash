@@ -15,8 +15,8 @@ const meta = {
     selected: { control: 'boolean' },
   },
   args: {
-    primary: 'Шпаргалка по Rust',
-    secondary: '12 нотаток · оновлено 2 год тому',
+    primary: 'Rust cheatsheet',
+    secondary: '12 notes · updated 2 h ago',
   },
 } satisfies Meta<typeof Row>;
 

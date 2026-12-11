@@ -10,7 +10,7 @@ const TunerShell = lazy(() =>
 );
 
 export const TunerModal = ({ open, onClose }: { open: boolean; onClose: () => void }) => (
-  <Modal open={open} onClose={onClose} title="Tuner" dataId="tunerModal">
+  <Modal open={open} onClose={onClose} title="Tuner" dataId="tunerModal" wide>
     <Suspense fallback={<CenterSpinner fit="inline" />}>
       <TunerShell />
     </Suspense>

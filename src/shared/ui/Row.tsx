@@ -25,8 +25,8 @@ export const Row = ({
   primary,
   secondary,
   icon,
-  iconTint = 'rgba(255,255,255,0.06)',
-  iconColor = 'rgba(255,255,255,0.85)',
+  iconTint = 'var(--color-surface-raised)',
+  iconColor = 'var(--fg)',
   meta,
   actions,
   active = false,
@@ -37,7 +37,7 @@ export const Row = ({
   className = '',
 }: RowProps) => {
   const classes = [
-    'group row-base mx-2 my-0.5 rounded-lg flex items-center gap-3 px-2.5 py-2 cursor-pointer select-none',
+    'group row-base relative mx-2 rounded-[var(--r-card-inner)] flex items-center gap-3.5 px-3 py-2.5 min-h-14 cursor-pointer select-none',
     selected ? 'row-selected' : '',
     active ? 'row-active' : pinned ? 'row-pinned' : '',
     className,
@@ -55,7 +55,7 @@ export const Row = ({
     >
       {icon && (
         <div
-          className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 overflow-hidden"
+          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 overflow-hidden"
           style={{ background: iconTint, color: iconColor }}
         >
           {icon}
@@ -66,7 +66,7 @@ export const Row = ({
         {secondary && <div className="t-tertiary text-meta truncate">{secondary}</div>}
       </div>
       {actions && (
-        <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+        <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 motion-reduce:transition-none">
           {actions}
         </div>
       )}

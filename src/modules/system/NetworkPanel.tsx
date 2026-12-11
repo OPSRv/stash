@@ -9,6 +9,7 @@ import { useToast } from '../../shared/ui/Toast';
 import { listConnections, killProcess, type NetConnection } from './api';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
 import { usePausedInterval } from './usePausedInterval';
+import { PanelError } from './PanelError';
 
 export const NetworkPanel = () => {
   const [rows, setRows] = useState<NetConnection[] | null>(null);
@@ -79,7 +80,6 @@ export const NetworkPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#5ee2c4', '#2aa3ff']}
         icon={
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M5 12a14 14 0 0 1 14 0M3 8a20 20 0 0 1 18 0M7 16a8 8 0 0 1 10 0" />
@@ -98,7 +98,7 @@ export const NetworkPanel = () => {
       />
 
       <div className="flex-1 min-h-0 flex flex-col">
-        {error && <div className="p-4 t-danger text-body">Error: {error}</div>}
+        {error && <PanelError error={error} />}
         {!error && !rows && <CenterSpinner fit="inline" />}
         {filtered && filtered.length === 0 && <EmptyState title="Nothing found" />}
         {filtered && filtered.length > 0 && (

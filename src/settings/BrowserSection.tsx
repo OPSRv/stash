@@ -34,7 +34,7 @@ export const BrowserSection = ({ settings, onChange }: BrowserSectionProps) => {
   };
 
   return (
-    <SettingsSection label="BROWSER">
+    <SettingsSection label="Browser">
       <SettingRow
         title="Default browser"
         description="Used across the app: as the cookie source for yt-dlp on login-walled content, and as the identity for embedded web views (Music). Safari is the safest choice on macOS."

@@ -10,6 +10,7 @@ import { RevealButton } from '../../shared/ui/RevealButton';
 import { useToast } from '../../shared/ui/Toast';
 import { emptyTrash, listTrashBins } from './api';
 import { formatBytes } from './format';
+import { PanelError } from './PanelError';
 
 export const TrashBinsPanel = () => {
   const { data: bins, error, reload: refresh } = useAsync(listTrashBins);
@@ -47,7 +48,6 @@ export const TrashBinsPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       <PanelHeader
-        gradient={['#ff8a5b', '#ff3a6f']}
         icon={
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d="M3 6h18M8 6l1-3h6l1 3M6 6l1 14h10l1-14M10 11v6M14 11v6" />
@@ -75,26 +75,22 @@ export const TrashBinsPanel = () => {
       />
 
       <div className="flex-1 min-h-0 overflow-auto">
-        {error && <div className="p-4 t-danger text-body">Error: {error}</div>}
+        {error && <PanelError error={error} />}
         {!error && !bins && <CenterSpinner />}
         {bins && bins.length === 0 && (
           <EmptyState title="Trash is empty" description="Nothing found on any volume." />
         )}
         {bins && bins.length > 0 && (
-          <ul className="divide-y hair">
+          <ul className="flex flex-col gap-0.5 py-1">
             {bins.map((b) => (
               <ListItemRow
                 key={b.path}
                 leading={
                   <div
                     aria-hidden
-                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center"
-                    style={{
-                      background: 'linear-gradient(135deg, rgba(255,138,91,0.25), rgba(255,58,111,0.35))',
-                      boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.1)',
-                    }}
+                    className="w-8 h-8 rounded-full inline-flex items-center justify-center accent-fg [background:var(--accent-soft)]"
                   >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ff8080" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                       <path d="M3 6h18M6 6l1 14h10l1-14" />
                     </svg>
                   </div>

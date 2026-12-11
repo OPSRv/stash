@@ -19,7 +19,7 @@ export const Default: Story = {
   render: () => (
     <Stage>
       <LazyMarkdown
-        source={`## Lazy markdown\n\nТой самий рендер, що й \`Markdown\`, але завантажується через \`React.lazy\` — користь для модулів, які **може** потребуватимуть markdown, але не на першому кадрі.\n\n- пункт один\n- пункт два\n\n\`\`\`ts\nexport const ready = true;\n\`\`\``}
+        source={`## Lazy markdown\n\nThe same renderer as \`Markdown\`, but loaded via \`React.lazy\` — useful for modules that **might** need markdown, but not on the first frame.\n\n- item one\n- item two\n\n\`\`\`ts\nexport const ready = true;\n\`\`\``}
       />
     </Stage>
   ),

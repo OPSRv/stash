@@ -1,6 +1,5 @@
 import { memo } from 'react';
 
-import { accent } from '../../shared/theme/accent';
 import { IconButton } from '../../shared/ui/IconButton';
 import { CloseIcon, PauseIcon, PlayIcon } from '../../shared/ui/icons';
 
@@ -44,13 +43,9 @@ export const WebchatNowPlayingBar = memo(
             onOpen();
           }
         }}
-        className="px-2 py-1.5 rounded-lg flex items-center gap-2 cursor-pointer select-none"
-        style={{
-          background: accent(0.08),
-          border: `1px solid ${accent(0.22)}`,
-        }}
+        className="p-2 pr-3 rounded-[var(--r-card)] flex items-center gap-3 cursor-pointer select-none ring-focus [background:var(--bg-pane)] hover:[background:var(--bg-elev)] transition-colors"
       >
-        <div className="w-7 h-7 rounded-md overflow-hidden shrink-0 bg-black/30 flex items-center justify-center">
+        <div className="w-9 h-9 rounded-xl overflow-hidden shrink-0 [background:var(--bg-elev)] flex items-center justify-center">
           {state.artwork ? (
             <img src={state.artwork} alt="" className="w-full h-full object-cover" />
           ) : favicon ? (
@@ -60,10 +55,10 @@ export const WebchatNowPlayingBar = memo(
           )}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="t-primary text-meta font-medium truncate">{title}</div>
+          <div className="t-primary text-body font-medium truncate">{title}</div>
           <div className="t-tertiary text-meta truncate">{subtitle}</div>
         </div>
-        <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <IconButton
             onClick={togglePlay}
             title={state.playing ? 'Pause' : 'Play'}

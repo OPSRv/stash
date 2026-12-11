@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../shared/ui/Button';
+import { Card } from '../../shared/ui/Card';
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog';
+import { EmptyState } from '../../shared/ui/EmptyState';
 import { IconButton } from '../../shared/ui/IconButton';
 import { Input } from '../../shared/ui/Input';
+import { CardGrid, PageCanvas } from '../../shared/ui/PageCanvas';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Toggle } from '../../shared/ui/Toggle';
 import { useToast } from '../../shared/ui/Toast';
@@ -34,6 +37,7 @@ import {
   type PresetKind,
 } from './api';
 import { formatMmSs, transitionText } from './constants';
+import { PostureBadge } from './PostureBadge';
 import { Timeline } from './Timeline';
 import { usePomodoroEngine } from './hooks/usePomodoroEngine';
 import './pomodoro.css';
@@ -314,244 +318,313 @@ export const PomodoroShell = () => {
   };
   void handleRenameInSession; // reserved (editing disabled in playing mode)
 
+  const posturePresetMinutes = (p: Preset) =>
+    Math.round(p.blocks.reduce((s, b) => s + b.duration_sec, 0) / 60);
+
   return (
-    <div ref={rootRef} className="pom-root flex flex-col h-full">
-      {/* --- Header --- */}
-      <header className="flex items-center gap-3 px-4 py-2.5 border-b hair relative z-10">
-        <Input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder={kind === 'session' ? 'Session name…' : 'Daily plan name…'}
-          className="pom-name-input flex-1 min-w-0"
-          disabled={isActive}
-          aria-label="Preset name"
-          size="sm"
-        />
-        <SegmentedControl<PresetKind>
-          size="sm"
-          value={kind}
-          onChange={setKind}
-          options={KIND_OPTIONS}
-          ariaLabel="Preset kind"
-        />
-        <span className="t-tertiary text-meta font-mono tabular-nums shrink-0">
-          {totalMin}m · {shownBlocks.length} {shownBlocks.length === 1 ? 'block' : 'blocks'}
-        </span>
-        <Button
-          onClick={handleSave}
-          disabled={!name.trim() || blocks.length === 0 || isActive}
-          className="pom-save-pill"
-          data-testid="pom-save-preset"
-        >
-          {loadedPresetId != null ? 'Update' : '+ Save'}
-        </Button>
-      </header>
-
-      {/* --- Banner (transition hint) --- */}
-      {banner && (
-        <div className="pom-banner" role="status">
-          <span aria-hidden style={{ fontSize: 16 }}>
-            {banner.to === 'sit' ? '💺' : banner.to === 'stand' ? '🧍' : '🚶'}
-          </span>
-          <span className="t-primary text-body font-medium flex-1">
-            {transitionText(banner.from, banner.to)}
-          </span>
-          <span className="t-tertiary text-meta">→ {banner.block}</span>
-          <Button
-            onClick={() => setBanner(null)}
-            className="pom-pill"
-            style={{ height: 24, padding: '0 10px', fontSize: 10 }}
+    <div ref={rootRef} className="pom-root h-full min-h-0">
+      <PageCanvas>
+        {/* --- Row 1: hero timer + plan/presets --- */}
+        <CardGrid fill style={{ gridTemplateColumns: '1.55fr 1fr' }}>
+          <Card
+            rounded="card"
+            padding="lg"
+            className="pom-hero flex flex-col"
+            headerIcon={<Glyph d={CLOCK_GLYPH} />}
+            heading={isActive && current ? current.name : 'Ready'}
+            subheading={
+              isActive && current
+                ? `Block ${snapshot.current_idx + 1} of ${snapshot.blocks.length}${isPaused ? ' · paused' : ''}`
+                : 'Press Space or Start to begin'
+            }
+            headerAction={isActive && current ? <PostureBadge posture={current.posture} size="md" /> : undefined}
           >
-            Got it
-          </Button>
-        </div>
-      )}
-
-      {/* --- Hero --- */}
-      <div
-        className="pom-hero flex flex-col items-center justify-center gap-3 px-8 py-5"
-        data-running={isRunning}
-      >
-        {isActive && current ? (
-          <>
-            <div className="pom-hero-label relative z-10">
-              Block {snapshot.current_idx + 1} / {snapshot.blocks.length} · {current.name}
-            </div>
-            <div
-              className={`pom-clock-digits relative z-10 ${isPaused ? 'pom-clock-paused' : ''}`}
-              aria-live="polite"
-              aria-label={`${formatMmSs(snapshot.remaining_ms)} remaining`}
-            >
-              {formatMmSs(snapshot.remaining_ms)}
-            </div>
-            <div className="flex items-center gap-2 relative z-10">
-              <IconButton
-                onClick={() => handleJumpTo(snapshot.current_idx - 1)}
-                disabled={!canGoBack}
-                title="Previous block"
-                tooltipSide="bottom"
-              >
-                <PrevIcon size={13} />
-              </IconButton>
-              <Button
-                onClick={handlePauseResume}
-                data-running={isRunning}
-                aria-label={isRunning ? 'Pause' : 'Resume'}
-                className="pom-pill pom-pill-primary"
-                leadingIcon={isRunning ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
-              >
-                <span>{isRunning ? 'PAUSE' : 'RESUME'}</span>
-              </Button>
-              <IconButton
-                onClick={() => handleJumpTo(snapshot.current_idx + 1)}
-                disabled={!canGoForward}
-                title="Next block"
-                tooltipSide="bottom"
-              >
-                <NextIcon size={13} />
-              </IconButton>
-              <IconButton
-                onClick={() => setConfirmStop(true)}
-                title="Stop session"
-                tone="danger"
-                tooltipSide="bottom"
-              >
-                <StopCircleIcon size={13} />
-              </IconButton>
-            </div>
-            <div className="t-tertiary text-meta font-mono tabular-nums relative z-10">
-              {Math.floor(elapsedSec / 60)}m / {totalMin}m
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="pom-hero-label relative z-10">Ready · space to start</div>
-            <div className="pom-clock-digits relative z-10" aria-label="Total duration">
-              {totalMin}
-              <span style={{ fontSize: 40, marginLeft: 6 }}>m</span>
-            </div>
-            <Button
-              onClick={handleStart}
-              disabled={blocks.length === 0}
-              className="pom-pill pom-pill-primary relative z-10"
-              data-testid="pom-start"
-              leadingIcon={<PlayIcon size={12} />}
-            >
-              <span>START</span>
-            </Button>
-          </>
-        )}
-      </div>
-
-      {/* --- Timeline --- */}
-      <Timeline
-        blocks={shownBlocks}
-        mode={isActive ? 'playing' : 'edit'}
-        onChange={handleBlocksChange}
-        onDelete={handleDelete}
-        currentIdx={isActive ? snapshot.current_idx : undefined}
-        progress={isActive ? blockProgress : undefined}
-        onJumpTo={handleJumpTo}
-      />
-
-      {/* --- Palette (edit mode only) --- */}
-      {!isActive && (
-        <div className="pom-palette shrink-0">
-          <span className="section-label shrink-0">Add</span>
-          {PALETTE.map((p) => (
-            <Button
-              key={p.posture}
-              onClick={() => applyPalette(p.posture, p.duration_sec)}
-              data-posture={p.posture}
-              className="pom-palette-btn"
-              data-testid={`pom-palette-${p.posture}`}
-            >
-              <span aria-hidden>{p.emoji}</span>
-              <span>+ {p.label}</span>
-            </Button>
-          ))}
-          <IconButton
-            onClick={() => {
-              setBlocks([]);
-              setLoadedPresetId(null);
-            }}
-            disabled={blocks.length === 0}
-            title="Clear all blocks"
-            tone="danger"
-            tooltipSide="top"
-            data-testid="pom-clear-blocks"
-          >
-            <TrashIcon size={12} />
-          </IconButton>
-          <div className="flex-1" />
-          <span className="t-tertiary text-meta italic">
-            drag to reorder · drag edge to resize · dbl-click to rename · right-click for more
-          </span>
-        </div>
-      )}
-
-      <div className="flex-1" />
-
-      {/* --- Telegram notifications toggle --- */}
-      {tgNotify !== null && (
-        <div
-          className="flex items-center gap-2 px-4 py-1.5 border-t hair shrink-0"
-          data-testid="pom-tg-notify-row"
-        >
-          <span className="text-meta t-secondary">Telegram alerts</span>
-          <span className="t-tertiary text-meta">
-            {tgPaired ? 'on block change + session done' : 'pair a chat in Telegram tab first'}
-          </span>
-          <div className="flex-1" />
-          <div style={{ opacity: tgPaired ? 1 : 0.4, pointerEvents: tgPaired ? 'auto' : 'none' }}>
-            <Toggle
-              checked={tgNotify}
-              onChange={toggleTgNotify}
-              label="Send pomodoro events to Telegram"
-            />
-          </div>
-        </div>
-      )}
-
-      {/* --- Presets chips --- */}
-      <footer className="pom-presets-bar border-t hair mt-auto shrink-0">
-        <span className="section-label shrink-0">Presets</span>
-        <div className="flex items-center gap-2 flex-1 min-w-0 overflow-x-auto nice-scroll">
-          {presets.length === 0 ? (
-            <span className="t-tertiary text-meta italic">
-              No presets yet — compose blocks above and hit Save.
-            </span>
-          ) : (
-            presets.map((p) => (
-              <div key={p.id} className="shrink-0 inline-flex items-center gap-1">
-                <Button
-                  onClick={() => handleLoadPreset(p)}
-                  disabled={isActive}
-                  data-active={loadedPresetId === p.id}
-                  className="pom-preset-chip"
-                  data-testid={`pom-preset-${p.id}`}
-                  title={`${p.kind} · ${p.blocks.length} blocks`}
-                >
-                  <span>{p.name}</span>
-                  <span className="t-tertiary font-mono">
-                    {Math.round(p.blocks.reduce((s, b) => s + b.duration_sec, 0) / 60)}m
-                  </span>
+            {/* Transition hint lives inside the hero instead of a full-bleed strip. */}
+            {banner && (
+              <div className="pom-banner" role="status">
+                <span aria-hidden className="text-title">
+                  {POSTURE_EMOJI[banner.to]}
+                </span>
+                <span className="t-primary text-body font-medium flex-1 min-w-0 truncate">
+                  {transitionText(banner.from, banner.to)}
+                </span>
+                <span className="t-tertiary text-meta shrink-0">→ {banner.block}</span>
+                <Button size="xs" variant="soft" tone="accent" onClick={() => setBanner(null)}>
+                  Got it
                 </Button>
-                <IconButton
-                  onClick={() => setConfirmDelete(p)}
-                  disabled={isActive}
-                  title={`Delete preset ${p.name}`}
-                  tone="danger"
-                  tooltipSide="bottom"
-                >
-                  <TrashIcon size={10} />
-                </IconButton>
               </div>
-            ))
+            )}
+            <div className="flex-1 flex flex-col items-center justify-center gap-5 py-2">
+              {isActive && current ? (
+                <div
+                  className={`pom-clock-digits ${isPaused ? 'pom-clock-paused' : ''}`}
+                  aria-live="polite"
+                  aria-label={`${formatMmSs(snapshot.remaining_ms)} remaining`}
+                >
+                  {formatMmSs(snapshot.remaining_ms)}
+                </div>
+              ) : (
+                <div className="pom-clock-digits" aria-label="Total duration">
+                  {totalMin}
+                  <span className="pom-clock-unit">m</span>
+                </div>
+              )}
+              {isActive && current ? (
+                <div className="flex items-center gap-2">
+                  <IconButton
+                    size="lg"
+                    onClick={() => handleJumpTo(snapshot.current_idx - 1)}
+                    disabled={!canGoBack}
+                    title="Previous block"
+                    tooltipSide="bottom"
+                  >
+                    <PrevIcon size={14} />
+                  </IconButton>
+                  <Button
+                    size="lg"
+                    variant={isRunning ? 'soft' : 'solid'}
+                    tone="accent"
+                    onClick={handlePauseResume}
+                    data-running={isRunning}
+                    aria-label={isRunning ? 'Pause' : 'Resume'}
+                    className="min-w-[132px] justify-center"
+                    leadingIcon={isRunning ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
+                  >
+                    {isRunning ? 'Pause' : 'Resume'}
+                  </Button>
+                  <IconButton
+                    size="lg"
+                    onClick={() => handleJumpTo(snapshot.current_idx + 1)}
+                    disabled={!canGoForward}
+                    title="Next block"
+                    tooltipSide="bottom"
+                  >
+                    <NextIcon size={14} />
+                  </IconButton>
+                  <IconButton
+                    size="lg"
+                    onClick={() => setConfirmStop(true)}
+                    title="Stop session"
+                    tone="danger"
+                    tooltipSide="bottom"
+                  >
+                    <StopCircleIcon size={14} />
+                  </IconButton>
+                </div>
+              ) : (
+                <Button
+                  size="lg"
+                  variant="solid"
+                  tone="accent"
+                  onClick={handleStart}
+                  disabled={blocks.length === 0}
+                  className="min-w-[132px] justify-center"
+                  data-testid="pom-start"
+                  leadingIcon={<PlayIcon size={13} />}
+                >
+                  Start
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-3 t-tertiary text-meta tabular-nums">
+              <span>
+                {isActive
+                  ? `${Math.floor(elapsedSec / 60)}m of ${totalMin}m elapsed`
+                  : `${totalMin}m planned`}
+              </span>
+              <span>
+                {shownBlocks.length} {shownBlocks.length === 1 ? 'block' : 'blocks'}
+              </span>
+            </div>
+          </Card>
+
+          <div className="flex flex-col gap-(--sp-gap) min-w-0">
+            <Card
+              rounded="card"
+              padding="lg"
+              className="flex-1 min-h-0 flex flex-col"
+              headerIcon={<Glyph d={PRESET_GLYPH} />}
+              heading="Presets"
+              subheading={
+                presets.length === 0
+                  ? 'Save the current plan to reuse it'
+                  : `${presets.length} saved`
+              }
+              headerAction={
+                <Button
+                  size="sm"
+                  variant="soft"
+                  tone="accent"
+                  onClick={handleSave}
+                  disabled={!name.trim() || blocks.length === 0 || isActive}
+                  data-testid="pom-save-preset"
+                >
+                  {loadedPresetId != null ? 'Update' : 'Save'}
+                </Button>
+              }
+            >
+              <div className="flex items-center gap-2">
+                <Input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={kind === 'session' ? 'Session name…' : 'Daily plan name…'}
+                  className="flex-1 min-w-0"
+                  disabled={isActive}
+                  aria-label="Preset name"
+                  size="sm"
+                />
+                <SegmentedControl<PresetKind>
+                  size="sm"
+                  value={kind}
+                  onChange={setKind}
+                  options={KIND_OPTIONS}
+                  ariaLabel="Preset kind"
+                />
+              </div>
+              <div className="mt-3 flex-1 min-h-[96px] overflow-y-auto -mx-2">
+                {presets.length === 0 ? (
+                  <EmptyState
+                    variant="compact"
+                    glyph
+                    icon={<Glyph d={PRESET_GLYPH} size={26} />}
+                    title="No presets yet"
+                    description="Name the plan above and hit Save to reuse it later."
+                    className="h-full"
+                  />
+                ) : (
+                  <ul className="flex flex-col gap-0.5">
+                    {presets.map((p) => (
+                      <li key={p.id} className="group relative flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          onClick={() => handleLoadPreset(p)}
+                          disabled={isActive}
+                          data-active={loadedPresetId === p.id}
+                          className="pom-preset-row flex-1 min-w-0"
+                          data-testid={`pom-preset-${p.id}`}
+                          aria-label={`Load preset ${p.name} · ${p.kind} · ${p.blocks.length} blocks`}
+                        >
+                          <span className="t-primary text-body font-medium truncate flex-1 min-w-0 text-left">
+                            {p.name}
+                          </span>
+                          <span className="t-tertiary text-meta capitalize shrink-0">{p.kind}</span>
+                          <span className="t-secondary text-meta tabular-nums shrink-0 w-10 text-right">
+                            {posturePresetMinutes(p)}m
+                          </span>
+                        </Button>
+                        <div className="shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                          <IconButton
+                            onClick={() => setConfirmDelete(p)}
+                            disabled={isActive}
+                            title={`Delete preset ${p.name}`}
+                            tone="danger"
+                            tooltipSide="left"
+                          >
+                            <TrashIcon size={12} />
+                          </IconButton>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </Card>
+
+            {tgNotify !== null && (
+              <div data-testid="pom-tg-notify-row" className="shrink-0">
+                <Card
+                  rounded="card"
+                  padding="lg"
+                  headerIcon={<Glyph d={SEND_GLYPH} />}
+                  heading="Telegram alerts"
+                  subheading={
+                    tgPaired ? 'On block change and session done' : 'Pair a chat in the Telegram tab first'
+                  }
+                  headerAction={
+                    <div
+                      style={{ opacity: tgPaired ? 1 : 0.4, pointerEvents: tgPaired ? 'auto' : 'none' }}
+                    >
+                      <Toggle
+                        checked={tgNotify}
+                        onChange={toggleTgNotify}
+                        label="Send pomodoro events to Telegram"
+                      />
+                    </div>
+                  }
+                />
+              </div>
+            )}
+          </div>
+        </CardGrid>
+
+        {/* --- Row 2: timeline, full width --- */}
+        <Card
+          rounded="card"
+          padding="lg"
+          className="shrink-0"
+          headerIcon={<Glyph d={TIMELINE_GLYPH} />}
+          heading="Timeline"
+          subheading={
+            isActive
+              ? 'Click a block to jump to it'
+              : 'Drag to reorder · drag the edge to resize · double-click to rename · right-click for more'
+          }
+          headerAction={
+            !isActive ? (
+              <>
+                {PALETTE.map((p) => (
+                  <Button
+                    key={p.posture}
+                    size="sm"
+                    onClick={() => applyPalette(p.posture, p.duration_sec)}
+                    data-posture={p.posture}
+                    className="pom-palette-btn"
+                    data-testid={`pom-palette-${p.posture}`}
+                    leadingIcon={<span aria-hidden>{p.emoji}</span>}
+                  >
+                    + {p.label}
+                  </Button>
+                ))}
+                <IconButton
+                  size="lg"
+                  onClick={() => {
+                    setBlocks([]);
+                    setLoadedPresetId(null);
+                  }}
+                  disabled={blocks.length === 0}
+                  title="Clear all blocks"
+                  tone="danger"
+                  tooltipSide="top"
+                  data-testid="pom-clear-blocks"
+                >
+                  <TrashIcon size={14} />
+                </IconButton>
+              </>
+            ) : undefined
+          }
+        >
+          {shownBlocks.length === 0 ? (
+            <EmptyState
+              variant="compact"
+              glyph
+              icon={<Glyph d={TIMELINE_GLYPH} size={26} />}
+              title="No blocks yet"
+              description="Add a Sit, Stand or Walk block above to build a session."
+            />
+          ) : (
+            <Timeline
+              blocks={shownBlocks}
+              mode={isActive ? 'playing' : 'edit'}
+              onChange={handleBlocksChange}
+              onDelete={handleDelete}
+              currentIdx={isActive ? snapshot.current_idx : undefined}
+              progress={isActive ? blockProgress : undefined}
+              onJumpTo={handleJumpTo}
+            />
           )}
-        </div>
-      </footer>
+        </Card>
+      </PageCanvas>
 
       <ConfirmDialog
         open={confirmStop}
@@ -574,3 +647,26 @@ export const PomodoroShell = () => {
     </div>
   );
 };
+
+const POSTURE_EMOJI: Record<Posture, string> = { sit: '💺', stand: '🧍', walk: '🚶' };
+
+const CLOCK_GLYPH = 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z';
+const PRESET_GLYPH = 'M6 4h12v17l-6-4-6 4z';
+const SEND_GLYPH = 'M21 3 3 10.5l7 2.5 2.5 7z';
+const TIMELINE_GLYPH = 'M3 12h18M7 8v8M12 6v12M17 9v6';
+
+const Glyph = ({ d, size = 18 }: { d: string; size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden
+  >
+    <path d={d} />
+  </svg>
+);

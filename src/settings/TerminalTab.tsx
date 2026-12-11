@@ -33,7 +33,7 @@ const updateSnippet = (
 
 export const TerminalTab = ({ settings, onChange }: TerminalTabProps) => (
   <SettingsTab>
-    <SettingsSection label="CLAUDE CODE">
+    <SettingsSection label="Claude Code">
       <SettingRow
         title="Launcher command"
         description="Runs when the Claude Code button in the terminal header is clicked. Add flags to taste — the whole line is written into the PTY verbatim, followed by Enter."
@@ -83,7 +83,7 @@ export const TerminalTab = ({ settings, onChange }: TerminalTabProps) => (
         }
       />
     </SettingsSection>
-    <SettingsSection label="SNIPPETS" divided={false}>
+    <SettingsSection label="Snippets" divided={false}>
       <div className="divide-y divide-white/5 [.light_&]:divide-black/5">
         <SettingRow
           title="Command snippets"

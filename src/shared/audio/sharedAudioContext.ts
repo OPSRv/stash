@@ -5,7 +5,7 @@
  * audio-session category, Bluetooth A2DP↔HFP profile — whenever a *second*
  * `AudioContext` spins up or a microphone opens via `getUserMedia`. A context
  * that is already playing (e.g. the Metronome) caught in that renegotiation
- * drifts and stutters: this is the "metronome тупить the moment the recorder
+ * drifts and stutters: this is the "metronome stutters the moment the recorder
  * starts" bug — the Recorder used to mint its own context + open the mic, which
  * forced the device rate to follow the mic and left the metronome's clock out
  * of sync with the hardware.

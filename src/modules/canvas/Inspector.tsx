@@ -39,8 +39,8 @@ export const Inspector = ({ project, selectedIds }: Props) => {
   const hasFill = node.tool === 'rect' || node.tool === 'oval' || node.tool === 'erase' || node.tool === 'counter';
 
   return (
-    <div className="flex flex-col gap-3.5 px-3 py-3.5">
-      <div className="text-meta t-tertiary">
+    <div className="flex flex-col gap-3.5 p-(--sp-card)">
+      <div className="t-primary text-title font-medium truncate">
         {selected.length > 1 ? `${selected.length} layers` : node.name}
       </div>
 
@@ -107,9 +107,9 @@ const BackdropPanel = ({ project }: { project: CanvasProject }) => {
   const b = project.backdrop;
   const set = (patch: Partial<typeof b>) => canvasStore.setBackdrop(project.id, patch);
   return (
-    <div className="flex flex-col gap-3.5 px-3 py-3.5">
+    <div className="flex flex-col gap-3.5 p-(--sp-card)">
       <div className="flex items-center justify-between">
-        <span className="text-meta t-tertiary">Backdrop</span>
+        <span className="t-primary text-title font-medium">Backdrop</span>
         <Toggle checked={b.enabled} onChange={(enabled) => set({ enabled, preset: '__user__' })} />
       </div>
 

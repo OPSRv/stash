@@ -17,7 +17,7 @@ type RevealButtonProps = {
 /// import + swallowed rejection so each call site just passes the path.
 export const RevealButton = ({
   path,
-  label = 'Показати',
+  label = 'Reveal',
   size = 'sm',
   variant = 'ghost',
   disabled,

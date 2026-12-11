@@ -1,29 +1,46 @@
-/* Recorder widget — embedded in the Valeton editor's tools bay. Visuals lean
-   on the app's global design tokens so it stays theme-correct without
-   depending on valeton.css. */
+/* Recorder card — embedded in the Valeton editor's tools bay. Bento
+   language: one flat card, a big solid record button, a flat level bar,
+   takes as inner `--bg-elev` tiles. No glows, no hairline dividers; theme
+   aware through the global tokens only. */
 
+/* Static recording marker (danger = semantic "rolling"). */
 .recorder-rec-dot {
+  display: inline-block;
   width: 7px;
   height: 7px;
+  flex-shrink: 0;
   border-radius: 9999px;
   background: var(--color-danger-fg);
-  animation: recorder-pulse 1.2s ease-in-out infinite;
 }
 
-@keyframes recorder-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.3;
-  }
+/* Card-header source pickers: the Select icon triggers wear the same filled
+   36 px chip as `IconButton size="lg"`; the camera chip turns solid accent
+   while video takes are on. */
+.recorder-head .icon-btn {
+  width: 36px;
+  height: 36px;
+  background: var(--bg-elev);
+  color: var(--fg);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .recorder-rec-dot {
-    animation: none;
-  }
+.recorder-head .icon-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bg-elev) 86%, var(--fg));
+}
+
+.recorder-head [data-active] .icon-btn,
+.recorder-head [data-active] .icon-btn:hover:not(:disabled) {
+  background: var(--stash-accent);
+  color: var(--accent-fg);
+}
+
+/* Flat input-level bar: neutral track, accent fill while a take rolls. */
+.recorder-meter {
+  position: relative;
+  height: 6px;
+  width: 100%;
+  border-radius: 9999px;
+  background: var(--bg-track);
+  overflow: hidden;
 }
 
 .recorder-meter-fill {
@@ -35,29 +52,55 @@
   transition: width 60ms linear;
 }
 
-/* The divider does double duty: a hairline rule when idle, a level-meter track
-   while recording (its `.recorder-meter-fill` child grows with input level).
-   Kept 2px so the accent fill reads without adding a dedicated meter row. */
-.recorder-divider {
-  position: relative;
-  height: 2px;
-  width: 100%;
+/* Inline notices inside the card — tinted inner surfaces, no borders. */
+.recorder-alert {
+  padding: 10px 12px;
+  border-radius: var(--r-card-inner);
+  color: var(--color-danger-fg);
+  background: var(--color-danger-bg);
+}
+
+.recorder-note {
+  padding: 10px 12px;
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
+}
+
+/* One take = one inner tile on the card. */
+.recorder-take {
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
+  transition: background-color var(--duration-fast, 120ms) var(--easing-standard);
+}
+
+.recorder-take:hover {
+  background: color-mix(in srgb, var(--bg-elev) 92%, var(--fg));
+}
+
+/* Leading glyph chip of an audio take (video takes show their poster). */
+.recorder-take-icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
   border-radius: 9999px;
-  background: var(--hairline);
-  overflow: hidden;
+  color: rgb(var(--stash-accent-rgb));
+  background: var(--accent-soft);
 }
 
-/* Slim transport strip — keep its bare-icon controls (mic source picker) in
-   scale with the compact record button rather than the global 28px. */
-.recorder-transport .icon-btn {
-  width: 24px;
-  height: 24px;
+/* Theme-aware scrim for badges / glyphs laid over video or thumbnails — a
+   translucent window-tone chip with primary ink, so it reads on any picture
+   in both dark and light themes. */
+.recorder-scrim {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bg-window) 72%, transparent);
 }
 
-/* One-shot entrance for a freshly captured take — the row expands its height
-   (0fr → 1fr) while fading in, so the rows below slide down smoothly instead
-   of snapping to make room. The wrapper grid is what makes the collapsible
-   height animatable; the inner row clips its overflow while collapsed. */
+/* One-shot entrance for a freshly captured take — the tile expands its
+   height (0fr → 1fr) while fading in, so the tiles below slide down instead
+   of snapping. The wrapper grid makes the collapsible height animatable; the
+   inner tile clips its overflow while collapsed. */
 @keyframes recorder-row-enter {
   from {
     opacity: 0;
@@ -81,7 +124,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .recorder-meter-fill {
+  .recorder-meter-fill,
+  .recorder-take {
     transition: none;
   }
   .recorder-row-enter {
@@ -89,63 +133,64 @@
   }
 }
 
-/* Round record button — a classic transport control. Idle shows a red
-   disc (record); recording morphs it to a red square (stop) with a
-   pulsing halo. Colours come from the danger token so it stays red
-   regardless of the (blue) accent theme. */
+/* Big round record button — the card's primary action. Idle: solid danger
+   disc with a white record dot. Recording: same disc, the dot morphs into a
+   stop square. Count-in: solid accent with an `--accent-fg` square (=
+   cancel). Danger stays semantic (recording), independent of the accent. */
 .recorder-record-btn {
-  width: 24px;
-  height: 24px;
+  width: 56px;
+  height: 56px;
   border-radius: 9999px;
   display: grid;
   place-items: center;
-  background: var(--bg-hover);
-  border: 1px solid var(--hairline);
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  background: rgb(var(--color-danger-rgb));
   transition:
     transform 120ms ease,
-    background 120ms ease,
-    box-shadow 160ms ease;
+    background-color 120ms ease,
+    filter 120ms ease;
 }
 
-.recorder-record-btn:hover {
-  background: var(--bg-row-active);
+.recorder-record-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
 }
 
-.recorder-record-btn:active {
-  transform: scale(0.93);
+.recorder-record-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.recorder-record-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .recorder-record-glyph {
-  width: 11px;
-  height: 11px;
+  width: 20px;
+  height: 20px;
   border-radius: 9999px;
-  background: rgb(var(--color-danger-rgb));
+  background: #fff;
   transition:
     width 160ms ease,
     height 160ms ease,
-    border-radius 160ms ease;
+    border-radius 160ms ease,
+    background-color 160ms ease;
 }
 
-.recorder-record-btn.is-recording {
-  border-color: var(--color-danger-border);
-  animation: recorder-record-halo 1.4s ease-in-out infinite;
+.recorder-record-btn.is-recording .recorder-record-glyph,
+.recorder-record-btn.is-countin .recorder-record-glyph {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
 }
 
-/* Square glyph = stop. */
-.recorder-record-btn.is-recording .recorder-record-glyph {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
+.recorder-record-btn.is-countin {
+  background: rgb(var(--stash-accent-rgb));
 }
 
-@keyframes recorder-record-halo {
-  0%,
-  100% {
-    box-shadow: 0 0 0 2px rgba(var(--color-danger-rgb), 0.16);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(var(--color-danger-rgb), 0.04);
-  }
+.recorder-record-btn.is-countin .recorder-record-glyph {
+  background: var(--accent-fg);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -153,25 +198,25 @@
   .recorder-record-glyph {
     transition: none;
   }
-  .recorder-record-btn.is-recording {
-    animation: none;
-    box-shadow: 0 0 0 2px rgba(var(--color-danger-rgb), 0.16);
+  .recorder-record-btn:active:not(:disabled) {
+    transform: none;
   }
 }
 
 /* Camera preview for video takes. Mirrored like a selfie view (the saved file
-   is not — only this element is flipped). A danger-toned ring while a take is
-   rolling makes "am I recording?" obvious at a glance. */
+   is not — only this element is flipped). A flat danger outline while a take
+   is rolling makes "am I recording?" obvious at a glance. */
 .recorder-cam {
   width: 100%;
   height: 100%;
-  border: 1px solid var(--hairline);
-  box-shadow: var(--shadow-sm);
-  transition: border-color 160ms ease;
+  border-radius: var(--r-card-inner);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  transition: outline-color 160ms ease;
 }
 
 .recorder-cam[data-recording] {
-  border-color: var(--color-danger-border);
+  outline-color: var(--color-danger-fg);
 }
 
 .recorder-cam-video {
@@ -220,11 +265,18 @@
   gap: 6px 8px;
 }
 
+/* Drawer sections: inner `--bg-elev` surfaces on the drawer pane. */
+.fx-section {
+  padding: 16px;
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
+}
+
 .fx-meter {
   position: relative;
-  height: 4px;
+  height: 6px;
   border-radius: 9999px;
-  background: var(--hairline);
+  background: var(--bg-track);
   overflow: hidden;
 }
 
@@ -242,12 +294,12 @@
 }
 
 .fx-slot {
-  border-radius: var(--r-lg);
+  border-radius: 10px;
 }
 
 .fx-slot:hover,
 .fx-slot:focus-within {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--bg-elev) 88%, var(--fg));
 }
 
 .fx-slot[data-bypassed] .t-primary {
@@ -263,11 +315,11 @@
 }
 
 .fx-browser-row:hover {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--bg-elev) 88%, var(--fg));
 }
 
 .fx-error {
-  border-radius: var(--r-lg);
+  border-radius: var(--r-card-inner);
   color: var(--color-danger-fg);
   background: var(--color-danger-bg);
 }
@@ -308,7 +360,6 @@
 /* Black letterbox regardless of theme — it frames the picture. */
 .take-stage {
   background: #000;
-  border: 0.5px solid var(--hairline-strong);
 }
 
 .take-stage:fullscreen {
@@ -316,11 +367,9 @@
   border-radius: 0;
 }
 
-.take-card {
-  padding: 8px;
-  border-radius: var(--r-lg);
+/* Timeline + transport deck under the stage — a flat card surface. */
+.take-deck {
   background: var(--bg-pane);
-  border: 0.5px solid var(--hairline);
 }
 
 .take-badge {
@@ -344,10 +393,10 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 10px;
-  height: 4px;
+  top: 9px;
+  height: 6px;
   border-radius: 9999px;
-  background: var(--hairline-strong);
+  background: var(--bg-track);
   overflow: hidden;
 }
 
@@ -369,8 +418,7 @@
   height: 12px;
   margin-left: -6px;
   border-radius: 9999px;
-  background: var(--fg);
-  box-shadow: var(--shadow-sm);
+  background: rgb(var(--stash-accent-rgb));
   pointer-events: none;
 }
 
@@ -407,13 +455,6 @@
   pointer-events: none;
   color: var(--fg);
   background: var(--bg-elev);
-  border: 0.5px solid var(--hairline-strong);
-  box-shadow: var(--sh-floating);
-}
-
-.take-transport .icon-btn {
-  width: 26px;
-  height: 26px;
 }
 
 /* Video-take thumbnail in the take list. */
@@ -423,9 +464,8 @@
   height: 36px;
   flex-shrink: 0;
   overflow: hidden;
-  border-radius: 6px;
-  background: var(--bg-hover);
-  border: 0.5px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--bg-track);
 }
 
 .take-thumb-play {
@@ -461,21 +501,29 @@
 }
 
 .recorder-countin[data-variant='transport'] .recorder-countin-num {
-  font-size: var(--text-heading);
+  font-size: var(--text-display);
+  line-height: var(--text-display--line-height);
+  font-weight: 300;
 }
 
-/* Over the camera: big, white with a soft shadow so it reads on any picture. */
+/* Over the camera: big digit on a round theme-aware scrim chip, so it
+   reads on any picture without a glow. */
 .recorder-countin[data-variant='overlay'] .recorder-countin-num {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 9999px;
   font-size: 64px;
-  color: #fff;
-  text-shadow: 0 2px 12px rgb(0 0 0 / 0.55);
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bg-window) 72%, transparent);
 }
 
 .recorder-countin[data-variant='overlay'] .recorder-countin-wait {
   padding: 2px 8px;
   border-radius: 9999px;
-  color: #fff;
-  background: rgb(0 0 0 / 0.55);
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bg-window) 72%, transparent);
 }
 
 /* Accented downbeat. */
@@ -492,18 +540,6 @@
     opacity: 1;
     transform: none;
   }
-}
-
-/* Record button while counting in: accent ring, stop glyph (= cancel). */
-.recorder-record-btn.is-countin {
-  border-color: rgb(var(--stash-accent-rgb));
-}
-
-.recorder-record-btn.is-countin .recorder-record-glyph {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  background: rgb(var(--stash-accent-rgb));
 }
 
 /* Informational save note (auto-trim) — fades out before it is removed. */
@@ -526,23 +562,45 @@
 
 /* ---- Take player: crop frame ---- */
 
-/* The huge spread shadow dims everything outside the frame; the wrapper
-   (sized to the picture's content box) clips it to the image. */
+/* The huge spread shadow is a functional crop mask (dims everything outside
+   the frame); the wrapper (sized to the picture's content box) clips it to
+   the image. Rule-of-thirds guides are two inset pseudo-boxes with hairline
+   borders — no gradients. */
 .take-crop-frame {
   cursor: move;
   touch-action: none;
   outline: none;
-  border: 1px solid #fff;
-  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.55);
-  /* Rule-of-thirds guides. */
-  background-image:
-    linear-gradient(to right, transparent calc(33.333% - 0.5px), rgb(255 255 255 / 0.35) calc(33.333% - 0.5px), rgb(255 255 255 / 0.35) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px)),
-    linear-gradient(to right, transparent calc(66.667% - 0.5px), rgb(255 255 255 / 0.35) calc(66.667% - 0.5px), rgb(255 255 255 / 0.35) calc(66.667% + 0.5px), transparent calc(66.667% + 0.5px)),
-    linear-gradient(to bottom, transparent calc(33.333% - 0.5px), rgb(255 255 255 / 0.35) calc(33.333% - 0.5px), rgb(255 255 255 / 0.35) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px)),
-    linear-gradient(to bottom, transparent calc(66.667% - 0.5px), rgb(255 255 255 / 0.35) calc(66.667% - 0.5px), rgb(255 255 255 / 0.35) calc(66.667% + 0.5px), transparent calc(66.667% + 0.5px));
+  border: 1px solid rgb(var(--stash-accent-rgb));
+  box-shadow: 0 0 0 9999px color-mix(in srgb, var(--bg-window) 62%, transparent);
+}
+
+.take-crop-frame::before,
+.take-crop-frame::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  border: 0 solid rgba(var(--stash-accent-rgb), 0.4);
+}
+
+.take-crop-frame::before {
+  top: 0;
+  bottom: 0;
+  left: 33.333%;
+  right: 33.333%;
+  border-left-width: 1px;
+  border-right-width: 1px;
+}
+
+.take-crop-frame::after {
+  left: 0;
+  right: 0;
+  top: 33.333%;
+  bottom: 33.333%;
+  border-top-width: 1px;
+  border-bottom-width: 1px;
 }
 
 .take-crop-frame:focus-visible {
   /* No ring-focus utility: it would replace the dimming box-shadow. */
-  border: 2px solid rgb(var(--stash-accent-rgb));
+  border-width: 2px;
 }

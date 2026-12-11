@@ -17,7 +17,7 @@ describe('RevealButton', () => {
 
   it('renders the default label in Ukrainian', () => {
     render(<RevealButton path="/tmp/x" />);
-    expect(screen.getByRole('button', { name: 'Показати' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reveal' })).toBeInTheDocument();
   });
 
   it('supports label override', () => {

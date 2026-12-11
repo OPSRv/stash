@@ -34,10 +34,9 @@ import { PresetAiModal } from './components/modals/PresetAiModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { TunerModal } from './components/modals/TunerModal';
 import { SignalChain } from './components/SignalChain';
-import { StatusBar } from './components/StatusBar';
 import { Toolbar } from './components/Toolbar';
 import { CenterSpinner } from '../../shared/ui/CenterSpinner';
-import { ScrollArea } from './components/ui/ScrollArea';
+import { PageCanvas } from '../../shared/ui/PageCanvas';
 import { tapTempo, toggleBlock } from './lib/actions';
 import { BLOCK_BY_KEY } from './lib/blocks';
 import { confirmHandshake } from './lib/connection';
@@ -309,16 +308,9 @@ export const ValetonShell = () => {
   const card = BLOCK_BY_KEY[openCard];
 
   return (
-    <div
-      ref={rootRef}
-      className="valeton-root flex h-full flex-col overflow-hidden px-3"
-    >
-      {/* z-30: lifts the header (and the connect dropdown anchored in it) above
-          <main>, whose pedal cards carry `backdrop-filter` and so paint their
-          own stacking contexts that would otherwise swallow the absolute menu.
-          Stays below modals (z-50). */}
-      <header className="panel-bar relative z-30 -mx-3 shrink-0 border-b border-white/10 px-4 py-1.5">
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-linear-to-r from-transparent via-ve-accent/45 to-transparent" />
+    <div ref={rootRef} className="valeton-root h-full">
+      <PageCanvas scroll={false} ariaLabel="Valeton GP-5 editor">
+        {/* Floating header row: status · patch · levels · actions · view. */}
         <Toolbar
           onOpenPatch={() => setShowPatch(true)}
           onOpenSettings={() => setShowSettings(true)}
@@ -327,12 +319,8 @@ export const ValetonShell = () => {
           tunerLive={tunerLive}
           onToggleTuner={() => setTunerLive((v) => !v)}
         />
-      </header>
 
-      <main className="scroll-area relative min-h-0 flex-1 space-y-4 py-4 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:overflow-hidden">
-        <section
-          className={`flex min-h-0 flex-col gap-4 ${fullWidth ? 'lg:col-span-12' : 'lg:col-span-8'}`}
-        >
+        <main className="relative flex min-h-0 flex-1 flex-col">
           {drumsMounted && (
             <div hidden={!drumsView} className={drumsView ? 'flex min-h-0 flex-1 flex-col' : undefined}>
               <Suspense fallback={<CenterSpinner />}>
@@ -341,63 +329,49 @@ export const ValetonShell = () => {
             </div>
           )}
           {drumsView ? null : liveView ? (
-            <ScrollArea className="pr-1 lg:h-full">
-              <LiveView />
-            </ScrollArea>
+            <LiveView />
           ) : circleView ? (
             <Suspense fallback={<CenterSpinner />}>
               <CircleShell />
             </Suspense>
           ) : null}
-          {/* Chain + tools bay stay mounted (hidden, not unmounted) behind the
+          {/* Chain + tools stay mounted (hidden, not unmounted) behind the
               other views, so a take keeps recording and the click keeps
-              ticking while you switch to the drum machine and back. */}
+              ticking while you switch to the drum machine and back.
+              Composition for 1500×860: left column = signal chain (hero, 5×2)
+              over the metronome + recorder cards; right column = the open
+              block's parameter card at full height. */}
           <div
             hidden={fullWidth}
-            className={fullWidth ? undefined : 'flex min-h-0 flex-1 flex-col gap-4'}
+            className={
+              fullWidth
+                ? undefined
+                : 'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_420px] gap-(--sp-gap)'
+            }
           >
-            {/* No ScrollArea here — the chain is a fixed 2×5 grid that never
-                scrolls; wrapping it only reserved an asymmetric right gutter
-                (scrollbar-gutter + pr-1) that pushed the cards out of line
-                with the tools bay below. */}
-            <div className="shrink-0">
-              <SignalChain />
+            <div className="flex min-h-0 flex-col gap-(--sp-gap)">
+              <div className="flex h-[316px] shrink-0 flex-col">
+                <SignalChain />
+              </div>
+              <div className="grid min-h-0 flex-1 grid-cols-2 gap-(--sp-gap)">
+                <section aria-label="Metronome" className="flex min-h-0 min-w-0">
+                  <MetronomeShell embedded />
+                </section>
+                <section aria-label="Recorder" className="flex min-h-0 min-w-0">
+                  <RecorderShell embedded previewHost={previewHost} />
+                </section>
+              </div>
             </div>
-            {/* Tools bay — metronome on the left, recorder on the right. */}
-            <div className="flex min-h-[220px] flex-1 gap-4">
-              {/* No wrapper frame here — the PedalEnclosure is already a
-                  self-contained framed surface (metal body, rounded corners,
-                  shadow). A border/bg/scroll wrapper would double-frame it and
-                  reserve a scrollbar gutter on the right. */}
-              <section aria-label="Metronome" className="flex min-w-0 flex-1 basis-0">
-                <MetronomeShell embedded />
-              </section>
-              <section
-                aria-label="Recorder"
-                className="ve-panel flex-1 basis-0 overflow-hidden rounded-[10px]"
-              >
-                <RecorderShell embedded previewHost={previewHost} />
-              </section>
-            </div>
-          </div>
-        </section>
-        {!fullWidth && (
-          <aside className="min-h-0 lg:col-span-4">
-            <div className="lg:h-full lg:overflow-hidden">
+            <aside className="min-h-0" aria-label="Block parameters">
               <EffectCard key={card.key} block={card} />
-            </div>
-          </aside>
-        )}
-        {/* Overlay layer for the recorder's floating camera preview — spans
-            every view (chain, drums, live, circle) so the framing stays in
-            sight. Click-through except for the preview itself. */}
-        <div ref={setPreviewHost} className="pointer-events-none absolute inset-0 z-20 !m-0" />
-      </main>
-
-      <footer className="panel-bar relative -mx-3 shrink-0 border-t border-white/10">
-        <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-ve-accent/45 to-transparent" />
-        <StatusBar />
-      </footer>
+            </aside>
+          </div>
+          {/* Overlay layer for the recorder's floating camera preview — spans
+              every view (chain, drums, live, circle) so the framing stays in
+              sight. Click-through except for the preview itself. */}
+          <div ref={setPreviewHost} className="pointer-events-none absolute inset-0 z-20" />
+        </main>
+      </PageCanvas>
 
       <SettingsModal
         open={showSettings}

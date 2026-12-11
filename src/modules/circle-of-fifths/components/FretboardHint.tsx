@@ -23,7 +23,7 @@
  *   with neither it falls back to scale rendering (a dead board reads worse
  *   than a sensible default) plus a one-line hint.
  * - Tonic/root emphasis: the key tonic (scale view) or chord root (chord
- *   view) fills at accent(0.8); other highlighted notes at accent(0.35).
+ *   view) fills solid accent (`--accent-fg` label); other highlighted notes at accent(0.35).
  * - Clicking a dot plays its exact pitch regardless of `soundOn` — a direct
  *   click is explicit intent, same rule as ProgressionBar's Play button.
  * - Keyboard: the board is one tab stop (like CircleSvg). The svg root holds
@@ -32,12 +32,13 @@
 
 import { useId, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { TUNINGS, tuningById } from '../../../shared/music/tunings';
-import { accent } from '../../../shared/theme/accent';
+import { accent, accentSolid } from '../../../shared/theme/accent';
+import { Card } from '../../../shared/ui/Card';
 import { SegmentedControl, type SegmentOption } from '../../../shared/ui/SegmentedControl';
 import { Select, type SelectOption } from '../../../shared/ui/Select';
 import { Toggle } from '../../../shared/ui/Toggle';
 import { playNote } from '../lib/audio';
-import { MODES, chordPitches, modeScale, spellPitch } from '../lib/theory';
+import { MODES, chordName, chordPitches, modeScale, spellPitch } from '../lib/theory';
 import { setState, useStore } from '../store';
 import { pretty } from '../lib/format';
 
@@ -206,45 +207,69 @@ export const FretboardHint = () => {
   const spoken = (label: string): string =>
     label.replace(/#/g, ' sharp').replace(/b/g, ' flat');
 
+  const modeDef = MODES.find((m) => m.id === mode) ?? MODES[0];
+  const caption =
+    view === 'chord' && !chord
+      ? 'No chord yet — hover a chord chip or add one; showing the scale'
+      : chord
+        ? `${pretty(chordName(chord))} chord tones`
+        : `${pretty(spellPitch(key.tonic, key))} ${modeDef.label}${pentatonic ? ' · pentatonic' : ''}`;
+
   return (
-    <section className="flex flex-col gap-1.5 min-w-0" aria-label="Fretboard hints">
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className="text-meta t-tertiary">Tuning</span>
+    <Card
+      rounded="card"
+      padding="lg"
+      className="flex min-w-0 shrink-0 flex-col"
+      ariaLabel="Fretboard hints"
+      heading="Fretboard"
+      subheading={caption}
+      headerAction={
+        <>
           <Select
             size="sm"
             label="Tuning"
             value={tuningId}
             onChange={(next) => setState({ tuningId: next })}
             options={TUNING_OPTIONS}
+            placement="auto"
           />
-        </div>
-        <SegmentedControl
-          size="sm"
-          ariaLabel="Fretboard highlight"
-          value={view}
-          onChange={(next) => setState({ fretboardView: next })}
-          options={VIEW_OPTIONS}
-        />
-        <label className="ml-auto flex items-center gap-1.5 t-secondary text-meta select-none cursor-pointer">
-          <span>Pentatonic</span>
-          <Toggle
-            checked={pentatonic}
-            onChange={(next) => setState({ pentatonic: next })}
-            label="Pentatonic"
+          <SegmentedControl
+            size="sm"
+            ariaLabel="Fretboard highlight"
+            value={view}
+            onChange={(next) => setState({ fretboardView: next })}
+            options={VIEW_OPTIONS}
           />
-        </label>
-      </div>
-
+          <label className="flex items-center gap-2 t-secondary text-meta select-none cursor-pointer">
+            <span>Pentatonic</span>
+            <Toggle
+              checked={pentatonic}
+              onChange={(next) => setState({ pentatonic: next })}
+              label="Pentatonic"
+            />
+          </label>
+        </>
+      }
+    >
       <svg
         viewBox={`0 0 ${VIEW_W} ${viewH}`}
-        className="circle-fretboard"
+        className="circle-fretboard max-h-[150px]"
         role="group"
         aria-label="Fretboard"
         tabIndex={0}
         aria-activedescendant={cursor >= 0 ? dotId(cursor) : undefined}
         onKeyDown={onRootKeyDown}
       >
+        {/* Neck surface — a flat inner tone, like an inner card surface. */}
+        <rect
+          x={PAD_L}
+          y={PAD_T - 6}
+          width={neckW}
+          height={neckH + 12}
+          rx={6}
+          fill="var(--bg-elev)"
+        />
+
         {/* Fret wires (1..FRETS). Fret 0 is the thicker nut. */}
         {Array.from({ length: FRETS }, (_, i) => i + 1).map((fret) => {
           const x = PAD_L + (fret / FRETS) * neckW;
@@ -255,8 +280,8 @@ export const FretboardHint = () => {
               y1={PAD_T - 3}
               x2={x}
               y2={PAD_T + neckH + 3}
-              stroke="var(--hairline)"
-              strokeWidth={1}
+              stroke="var(--bg-track)"
+              strokeWidth={1.5}
             />
           );
         })}
@@ -338,10 +363,16 @@ export const FretboardHint = () => {
               onClick={() => playNote(d.midi)}
               onKeyDown={(e) => onDotKeyDown(e, d.midi)}
             >
-              {/* Opaque backing so wires and the nut don't bleed through the tint. */}
-              <circle cx={x} cy={y} r={DOT_R} fill="var(--bg-pane)" />
-              <circle cx={x} cy={y} r={DOT_R} fill={accent(isRoot ? 0.8 : 0.35)} />
-              <text x={x} y={y + 2.5} textAnchor="middle">
+              {/* Opaque backing (the surface under the dot) so wires and the
+                  nut don't bleed through the tint. */}
+              <circle cx={x} cy={y} r={DOT_R} fill={d.fret === 0 ? 'var(--bg-pane)' : 'var(--bg-elev)'} />
+              <circle cx={x} cy={y} r={DOT_R} fill={isRoot ? accentSolid() : accent(0.35)} />
+              <text
+                x={x}
+                y={y + 2.5}
+                textAnchor="middle"
+                style={isRoot ? { fill: 'var(--accent-fg)' } : undefined}
+              >
                 {pretty(d.label)}
               </text>
             </g>
@@ -349,11 +380,6 @@ export const FretboardHint = () => {
         })}
       </svg>
 
-      {view === 'chord' && !chord && (
-        <p className="text-meta t-tertiary">
-          No chord yet — hover a chord chip or add one to the progression; showing the scale.
-        </p>
-      )}
-    </section>
+    </Card>
   );
 };

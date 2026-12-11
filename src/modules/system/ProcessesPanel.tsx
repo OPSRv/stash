@@ -10,16 +10,17 @@ import { useToast } from '../../shared/ui/Toast';
 import { killProcess, listProcesses, type ProcessInfo } from './api';
 import { HEAVY_RSS_BYTES, formatBytes, formatCpu } from './format';
 import { usePausedInterval } from './usePausedInterval';
+import { PanelError } from './PanelError';
 
 /// Tints the RAM bar green → yellow → red as a process grows heavier. The
 /// thresholds are tuned for typical Mac RAM footprints: under 500 MB is
 /// unremarkable, 1 GB starts to matter, ≥2 GB is actively expensive.
 const rssColour = (bytes: number): string => {
   const gb = bytes / (1024 * 1024 * 1024);
-  if (gb >= 2) return '#ff3a6f';
-  if (gb >= 1) return '#ff914d';
-  if (gb >= 0.5) return '#ffd86b';
-  return '#5ee2c4';
+  if (gb >= 2) return 'var(--color-danger-fg)';
+  if (gb >= 1) return 'var(--color-warning-fg)';
+  if (gb >= 0.5) return 'var(--fg-mute)';
+  return 'var(--color-success-fg)';
 };
 
 const REFRESH_MS = 2000;
@@ -136,26 +137,28 @@ export const ProcessesPanel = () => {
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <SearchInput
-        value={query}
-        onChange={setQuery}
-        placeholder="Filter by name, command, or PID"
-        compact
-        trailing={
-          <div className="flex items-center gap-2 pr-1">
-            <label className="flex items-center gap-1.5 t-secondary text-meta select-none cursor-pointer">
-              <span>≥500 MB</span>
-              <Toggle
-                checked={heavyOnly}
-                onChange={setHeavyOnly}
-                label="Show only heavy processes"
-              />
-            </label>
-          </div>
-        }
-      />
+      <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-2">
+        <SearchInput
+          variant="surface"
+          value={query}
+          onChange={setQuery}
+          placeholder="Filter by name, command, or PID"
+          trailing={
+            <div className="flex items-center gap-2 pr-1">
+              <label className="flex items-center gap-1.5 t-secondary text-meta select-none cursor-pointer">
+                <span>≥500 MB</span>
+                <Toggle
+                  checked={heavyOnly}
+                  onChange={setHeavyOnly}
+                  label="Show only heavy processes"
+                />
+              </label>
+            </div>
+          }
+        />
+      </div>
 
-      <div className="flex items-center justify-between px-3 py-1.5 border-b hair t-secondary text-meta">
+      <div className="flex items-center justify-between px-(--sp-card) py-2 border-b hair t-secondary text-meta">
         <div className="flex items-center gap-2">
           <span>
             Sort:
@@ -176,7 +179,7 @@ export const ProcessesPanel = () => {
                 className={isActive ? 't-primary font-medium' : 't-tertiary'}
               >
                 {label}
-                {isActive && <span aria-hidden className="text-[10px]">{arrow}</span>}
+                {isActive && <span aria-hidden className="text-meta">{arrow}</span>}
               </Button>
             );
           })}
@@ -188,7 +191,7 @@ export const ProcessesPanel = () => {
 
       <div className="flex-1 min-h-0 flex flex-col">
         {error && (
-          <div className="p-4 t-danger text-body">Error: {error}</div>
+          <PanelError error={error} />
         )}
         {!error && rows === null && (
           <div className="flex-1 flex items-center justify-center">
@@ -261,7 +264,6 @@ export const ProcessesPanel = () => {
                             className="w-1.5 h-1.5 rounded-full shrink-0"
                             style={{
                               background: rssColour(p.rss_bytes),
-                              boxShadow: `0 0 6px ${rssColour(p.rss_bytes)}99`,
                             }}
                           />
                           {formatBytes(p.rss_bytes)}

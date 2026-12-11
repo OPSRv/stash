@@ -9,16 +9,16 @@ import { SettingsSection, SettingsTab } from './SettingsLayout';
 /// the popup without two clicks.
 export const TelegramTab = () => (
   <SettingsTab>
-    <SettingsSection label="CONNECTION">
+    <SettingsSection label="Connection">
       <ConnectionPanel />
     </SettingsSection>
-    <SettingsSection label="NOTIFICATIONS">
+    <SettingsSection label="Notifications">
       <NotificationsPanel />
     </SettingsSection>
-    <SettingsSection label="MEMORY">
+    <SettingsSection label="Memory">
       <MemoryPanel />
     </SettingsSection>
-    <SettingsSection label="AI PROMPT">
+    <SettingsSection label="AI prompt">
       <AiPromptPanel />
     </SettingsSection>
   </SettingsTab>

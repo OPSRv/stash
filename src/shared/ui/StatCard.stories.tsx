@@ -20,7 +20,6 @@ export const WiFi: Story = {
   render: () => (
     <div style={{ width: 320 }}>
       <StatCard
-        gradient={['#8ec5ff', '#5561ff']}
         eyebrow={<>Wi-Fi <Badge tone="neutral" className="uppercase ml-1">primary</Badge></>}
         value="1.2 MB/s"
         hint="en0 · ssid Home"
@@ -41,7 +40,6 @@ export const WithSparkline: Story = {
     return (
       <div style={{ width: 320 }}>
         <StatCard
-          gradient={['#7ef7a5', '#17b26a']}
           eyebrow="Ethernet"
           value="340 KB/s"
           hint="en1"
@@ -60,10 +58,10 @@ export const WithSparkline: Story = {
 export const Grid: Story = {
   render: () => (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 300px)', gap: 12 }}>
-      <StatCard gradient={['#ff8a5b', '#ff3a6f']} eyebrow="CPU" value="46%" hint="8 cores" />
-      <StatCard gradient={['#ffd86b', '#ff914d']} eyebrow="RAM" value="62%" hint="pressure" />
-      <StatCard gradient={['#5ee2c4', '#2aa3ff']} eyebrow="Disk" value="214 GB" hint="free of 1 TB" />
-      <StatCard gradient={['#7ef7a5', '#17b26a']} eyebrow="Battery" value="84%" hint="cycle 112" />
+      <StatCard eyebrow="CPU" value="46%" hint="8 cores" />
+      <StatCard eyebrow="RAM" value="62%" hint="pressure" />
+      <StatCard eyebrow="Disk" value="214 GB" hint="free of 1 TB" />
+      <StatCard eyebrow="Battery" value="84%" hint="cycle 112" />
     </div>
   ),
 };

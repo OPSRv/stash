@@ -1,7 +1,14 @@
-import { useMemo } from 'react';
-import { accent } from '../../shared/theme/accent';
+import { useMemo, type ReactNode } from 'react';
+import { Button } from '../../shared/ui/Button';
+import { Card, CardHeader } from '../../shared/ui/Card';
 import { IconButton } from '../../shared/ui/IconButton';
-import { CloseIcon, ExternalIcon, SpeakerIcon, WaveformIcon } from '../../shared/ui/icons';
+import {
+  CloseIcon,
+  DocumentIcon,
+  SpeakerIcon,
+  VideoIcon,
+  WaveformIcon,
+} from '../../shared/ui/icons';
 import type { ConverterPreset } from './api';
 import { isVideoFile } from './api';
 
@@ -15,16 +22,15 @@ type ActionPickerProps = {
   busyKind?: 'convert' | 'transcribe' | null;
 };
 
-/// Inline action grid shown right under the DropZone whenever the user
-/// has a file selected but hasn't picked an action yet. Three columns:
-///   * Convert — one card per preset (audio first, then video).
-///   * Transcribe — runs the active whisper model and writes a `.txt`.
-///   * Separate — cross-tab handoff to the stems module.
+/// "Options" card shown once a file is loaded. The header names the file
+/// (discard on the right); the body groups one-click preset pills:
+///   * Audio — convert / extract (one pill per preset)
+///   * Video — re-encode presets
+///   * More — Transcribe (opens the options modal) and the Stems handoff.
 ///
-/// For video inputs the picker also surfaces "Extract audio (.m4a)"
-/// at the top of the audio column — same backend command, different
-/// label so the user doesn't have to think about which audio preset
-/// matches "I just want the soundtrack out of this clip".
+/// For video inputs the audio group also surfaces "Extract audio (.m4a)"
+/// — same backend command, different label so the user doesn't have to
+/// think about which audio preset matches "I just want the soundtrack".
 export function ActionPicker({
   file,
   presets,
@@ -55,146 +61,104 @@ export function ActionPicker({
     [audio, isVideo],
   );
 
+  const busy = busyKind != null;
+
   return (
-    <div
-      data-testid="converter-action-picker"
-      className="flex flex-col gap-3 rounded-lg border [border-color:var(--hairline)] p-3 [background:var(--bg-row-active)]"
-    >
-      <div className="flex items-center gap-3">
-        <div
-          className="w-8 h-8 rounded-md flex items-center justify-center shrink-0"
-          style={{
-            background: accent(0.18),
-            color: 'rgb(var(--stash-accent-rgb))',
-          }}
-          aria-hidden
-        >
-          {isVideo ? <ExternalIcon size={14} /> : <SpeakerIcon size={14} />}
+    <div data-testid="converter-action-picker" className="flex-1 min-h-0 flex flex-col">
+      <Card
+        rounded="card"
+        padding="none"
+        className="flex-1 min-h-0 flex flex-col overflow-hidden"
+      >
+        <div className="shrink-0 px-(--sp-card) pt-(--sp-card) pb-4">
+          <CardHeader
+            title={filename}
+            subtitle={`${isVideo ? 'Video' : 'Audio'} · pick what to make`}
+            icon={isVideo ? <VideoIcon size={16} /> : <SpeakerIcon size={16} />}
+            action={
+              <IconButton size="lg" title="Discard selection" tooltipSide="left" onClick={onCancel}>
+                <CloseIcon size={14} />
+              </IconButton>
+            }
+          />
         </div>
-        <div className="flex-1 min-w-0">
-          <div className="t-primary text-body truncate font-medium">{filename}</div>
-          <div className="t-tertiary text-meta">
-            {isVideo ? 'Video' : 'Audio'} · pick an action below
-          </div>
+        <div className="flex-1 min-h-0 overflow-y-auto px-(--sp-card) pb-(--sp-card) flex flex-col gap-5">
+          <Group title="Audio" caption="Convert or extract">
+            {audioVisible.map((p) => (
+              <PresetPill key={p.id} preset={p} onPick={onConvert} disabled={busy} />
+            ))}
+          </Group>
+          {video.length > 0 && (
+            <Group title="Video" caption="Re-encode">
+              {video.map((p) => (
+                <PresetPill key={p.id} preset={p} onPick={onConvert} disabled={busy} />
+              ))}
+            </Group>
+          )}
+          <Group title="More" caption="Hand off to another tool">
+            <Button
+              variant="soft"
+              tone="accent"
+              leadingIcon={<DocumentIcon size={14} />}
+              onClick={onTranscribe}
+              loading={busyKind === 'transcribe'}
+              title="Whisper writes a transcript next to the file"
+            >
+              {busyKind === 'transcribe' ? 'Working…' : 'Transcribe…'}
+            </Button>
+            <Button
+              variant="soft"
+              tone="accent"
+              leadingIcon={<WaveformIcon size={14} />}
+              onClick={onSeparate}
+              title="Open the file in the Stems tab"
+            >
+              Separate stems →
+            </Button>
+          </Group>
         </div>
-        <IconButton title="Discard selection" onClick={onCancel}>
-          <CloseIcon size={13} />
-        </IconButton>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <Column
-          title="Audio"
-          subtitle="Convert / extract"
-          presets={audioVisible}
-          onPick={onConvert}
-          disabled={busyKind !== null && busyKind !== undefined}
-        />
-        <Column
-          title="Video"
-          subtitle="Re-encode"
-          presets={video}
-          onPick={onConvert}
-          disabled={busyKind !== null && busyKind !== undefined}
-        />
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        <ActionCard
-          title="Transcribe to .txt"
-          description="Whisper writes a transcript next to the file"
-          icon={<WaveformIcon size={14} />}
-          onClick={onTranscribe}
-          busy={busyKind === 'transcribe'}
-        />
-        <ActionCard
-          title="Separate stems →"
-          description="Hand off to the Stems tab for demucs"
-          icon={<SpeakerIcon size={14} />}
-          onClick={onSeparate}
-        />
-      </div>
+      </Card>
     </div>
   );
 }
 
-type ColumnProps = {
+function Group({
+  title,
+  caption,
+  children,
+}: {
   title: string;
-  subtitle: string;
-  presets: ConverterPreset[];
-  onPick: (presetId: string) => void;
-  disabled?: boolean;
-};
-
-function Column({ title, subtitle, presets, onPick, disabled }: ColumnProps) {
+  caption: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex flex-col gap-2 min-w-0">
-      <div className="flex items-baseline justify-between">
-        <span className="t-primary text-meta font-medium">{title}</span>
-        <span className="t-tertiary text-meta">{subtitle}</span>
+    <section className="flex flex-col gap-2.5" aria-label={title}>
+      <div className="flex items-baseline gap-2">
+        <span className="t-primary text-body font-medium">{title}</span>
+        <span className="t-tertiary text-meta">{caption}</span>
       </div>
-      <div className="flex flex-col gap-1">
-        {presets.map((p) => (
-          <PresetButton key={p.id} preset={p} onPick={onPick} disabled={disabled} />
-        ))}
-      </div>
-    </div>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </section>
   );
 }
 
-type PresetButtonProps = {
+type PresetPillProps = {
   preset: ConverterPreset;
   onPick: (presetId: string) => void;
   disabled?: boolean;
 };
 
-function PresetButton({ preset, onPick, disabled }: PresetButtonProps) {
+function PresetPill({ preset, onPick, disabled }: PresetPillProps) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="solid"
+      tone="neutral"
       disabled={disabled}
       onClick={() => onPick(preset.id)}
+      title={preset.description}
       data-testid={`converter-preset-${preset.id}`}
-      className="group flex flex-col items-start gap-0.5 rounded-md border [border-color:var(--hairline)] px-3 py-2 text-left transition-colors hover:[background:var(--bg-row-hover)] disabled:cursor-not-allowed disabled:opacity-50 ring-focus"
     >
-      <span className="t-primary text-meta font-medium">{preset.label}</span>
-      <span className="t-tertiary text-meta">{preset.description}</span>
-    </button>
-  );
-}
-
-type ActionCardProps = {
-  title: string;
-  description: string;
-  icon: React.ReactNode;
-  onClick: () => void;
-  busy?: boolean;
-};
-
-function ActionCard({ title, description, icon, onClick, busy }: ActionCardProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={busy}
-      className="flex flex-1 items-center gap-3 rounded-md border [border-color:var(--hairline)] px-3 py-2 text-left transition-colors hover:[background:var(--bg-row-hover)] disabled:cursor-not-allowed disabled:opacity-50 ring-focus min-w-0"
-    >
-      <div
-        className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
-        style={{
-          background: accent(0.14),
-          color: 'rgb(var(--stash-accent-rgb))',
-        }}
-        aria-hidden
-      >
-        {icon}
-      </div>
-      <div className="flex flex-col min-w-0">
-        <span className="t-primary text-meta font-medium truncate">
-          {busy ? 'Working…' : title}
-        </span>
-        <span className="t-tertiary text-meta truncate">{description}</span>
-      </div>
-    </button>
+      {preset.label}
+    </Button>
   );
 }

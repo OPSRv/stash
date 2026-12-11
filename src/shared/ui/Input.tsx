@@ -1,6 +1,6 @@
 import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react';
 
-export type InputSize = 'sm' | 'md';
+export type InputSize = 'sm' | 'md' | 'lg';
 export type InputTone = 'default' | 'danger';
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
@@ -11,14 +11,17 @@ type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
   invalid?: boolean;
 };
 
+// Bento redesign: pill fields. sm 32 / md 40 / lg 48 (hero search).
 const wrapperSize: Record<InputSize, string> = {
-  sm: 'h-7 text-xs px-2 gap-1.5',
-  md: 'h-9 text-[13px] px-3 gap-2',
+  sm: 'h-8 text-meta px-3 gap-2',
+  md: 'h-10 text-body px-4 gap-2',
+  lg: 'h-12 text-title px-5 gap-3',
 };
 
 const bareSize: Record<InputSize, string> = {
-  sm: 'h-7 text-xs px-2',
-  md: 'h-9 text-[13px] px-3',
+  sm: 'h-8 text-meta px-3',
+  md: 'h-10 text-body px-4',
+  lg: 'h-12 text-title px-5',
 };
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
@@ -32,7 +35,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     if (leadingIcon != null || trailing != null) {
       return (
         <div
-          className={`input-field ring-focus-within rounded-[var(--r-lg)] flex items-center ${wrapperSize[size]} ${danger} ${dis} ${className}`}
+          className={`input-field ring-focus-within rounded-full flex items-center ${wrapperSize[size]} ${danger} ${dis} ${className}`}
         >
           {leadingIcon != null && <span className="t-tertiary inline-flex shrink-0">{leadingIcon}</span>}
           <input
@@ -50,7 +53,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       <input
         ref={ref}
         disabled={disabled}
-        className={`input-field ring-focus rounded-[var(--r-lg)] ${bareSize[size]} ${danger} ${dis} ${className}`}
+        className={`input-field ring-focus rounded-full ${bareSize[size]} ${danger} ${dis} ${className}`}
         {...rest}
       />
     );

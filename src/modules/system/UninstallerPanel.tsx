@@ -14,6 +14,7 @@ import {
   type Leftover,
 } from './api';
 import { formatBytes } from './format';
+import { PanelError } from './PanelError';
 
 export const UninstallerPanel = () => {
   const [apps, setApps] = useState<Application[] | null>(null);
@@ -99,32 +100,13 @@ export const UninstallerPanel = () => {
   return (
     <div className="flex-1 min-h-0 flex">
       <div className="w-1/2 min-w-0 border-r hair flex flex-col">
-        <header
-          className="px-4 py-3 relative overflow-hidden"
-          style={{
-            background:
-              'linear-gradient(135deg, rgba(208,140,255,0.12), rgba(122,75,255,0.18))',
-            boxShadow: 'inset 0 -1px 0 rgba(255,255,255,0.06)',
-          }}
-        >
-          <div
-            aria-hidden
-            className="absolute -top-10 -right-4 w-32 h-32 rounded-full"
-            style={{
-              background: 'radial-gradient(closest-side, rgba(122,75,255,0.4), transparent)',
-              filter: 'blur(10px)',
-            }}
-          />
+        <header className="px-4 py-3 relative [box-shadow:inset_0_-1px_0_var(--hairline)]">
           <div className="relative flex items-center gap-3">
             <div
               aria-hidden
-              className="w-10 h-10 rounded-xl inline-flex items-center justify-center"
-              style={{
-                background: 'linear-gradient(135deg,#d08cff,#7a4bff)',
-                boxShadow: '0 6px 18px -6px rgba(122,75,255,0.5), inset 0 0 0 1px rgba(255,255,255,0.18)',
-              }}
+              className="w-10 h-10 rounded-full inline-flex items-center justify-center accent-fg [background:var(--accent-soft)]"
             >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M9 7V4h6v3M5 7h14l-1 13H6z" />
               </svg>
             </div>
@@ -143,7 +125,7 @@ export const UninstallerPanel = () => {
           placeholder="Search by name or bundle id"
         />
         <div className="flex-1 min-h-0 overflow-auto">
-          {error && <div className="p-4 t-danger text-body">Error: {error}</div>}
+          {error && <PanelError error={error} />}
           {!error && !apps && (
             <CenterSpinner fit="inline" />
           )}
@@ -196,13 +178,13 @@ export const UninstallerPanel = () => {
               </div>
               <div className="mt-2 flex items-center gap-4">
                 <div>
-                  <div className="t-tertiary text-[10px] uppercase tracking-wider">App</div>
+                  <div className="t-tertiary text-meta uppercase tracking-wider">App</div>
                   <div className="t-primary tabular-nums font-medium">
                     {formatBytes(selected.size_bytes)}
                   </div>
                 </div>
                 <div>
-                  <div className="t-tertiary text-[10px] uppercase tracking-wider">
+                  <div className="t-tertiary text-meta uppercase tracking-wider">
                     Leftovers
                   </div>
                   <div className="t-primary tabular-nums font-medium">
@@ -210,7 +192,7 @@ export const UninstallerPanel = () => {
                   </div>
                 </div>
                 <div>
-                  <div className="t-tertiary text-[10px] uppercase tracking-wider">
+                  <div className="t-tertiary text-meta uppercase tracking-wider">
                     Total
                   </div>
                   <div className="t-primary tabular-nums font-medium">
@@ -230,7 +212,7 @@ export const UninstallerPanel = () => {
               </div>
             </div>
             <div className="flex-1 min-h-0 overflow-auto">
-              <div className="px-4 py-1.5 t-tertiary text-meta uppercase tracking-wider border-b hair">
+              <div className="px-5 pt-2 pb-1.5 stash-section-label">
                 Found leftovers
               </div>
               {leftoversLoading && (

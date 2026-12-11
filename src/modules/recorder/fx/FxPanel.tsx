@@ -77,7 +77,7 @@ const SlotRow = ({
         <Badge tone="neutral">{slot.format === 'au' ? 'AU' : 'VST3'}</Badge>
       </div>
       {error ? (
-        <p className="text-meta text-[color:var(--color-danger-fg)] truncate" title={error}>
+        <p className="text-meta text-[color:var(--color-danger-fg)] truncate">
           {error}
         </p>
       ) : (
@@ -229,10 +229,10 @@ export const FxPanel = ({ open, onClose, fx, recording }: FxPanelProps) => {
 
   return (
     <Drawer open={open} onClose={onClose} ariaLabel="Plugin FX" width={380}>
-      <div className="flex flex-col gap-3 p-3">
+      <div className="flex flex-col gap-(--sp-gap) p-(--sp-card)">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 className="t-primary text-title">Plugin FX</h2>
+            <h2 className="t-primary text-heading font-semibold">Plugin FX</h2>
             <p className="t-tertiary text-meta">
               VST3 and Audio Unit effects, monitored live and recorded into your takes.
             </p>
@@ -244,13 +244,13 @@ export const FxPanel = ({ open, onClose, fx, recording }: FxPanelProps) => {
               label={s.engine ? 'Turn FX off' : 'Turn FX on'}
             />
           )}
-          <IconButton title="Close" onClick={onClose}>
-            <CloseIcon size={13} />
+          <IconButton size="lg" title="Close" onClick={onClose}>
+            <CloseIcon size={14} />
           </IconButton>
         </div>
 
         {fx.error && (
-          <div className="fx-error flex items-start gap-2 px-2 py-1.5">
+          <div className="fx-error flex items-start gap-2 px-3 py-2.5">
             <p className="text-meta flex-1">{fx.error}</p>
             <IconButton title="Dismiss" onClick={fx.clearError}>
               <CloseIcon size={12} />
@@ -263,7 +263,7 @@ export const FxPanel = ({ open, onClose, fx, recording }: FxPanelProps) => {
             <Spinner />
           </div>
         ) : !s.installed ? (
-          <div className="flex flex-col gap-2">
+          <div className="fx-section flex flex-col gap-3">
             <p className="t-secondary text-body">
               Plugins run in a separate low-latency audio engine, so a misbehaving plugin can never
               take Stash down. It's a one-time download (a few MB).
@@ -282,8 +282,8 @@ export const FxPanel = ({ open, onClose, fx, recording }: FxPanelProps) => {
         ) : (
           cfg && (
             <>
-              <section className="flex flex-col gap-2">
-                <span className="section-label">Audio interface</span>
+              <section className="fx-section flex flex-col gap-3" aria-label="Audio interface">
+                <h3 className="t-primary text-title font-medium">Audio interface</h3>
                 <div className="fx-grid">
                   <span className="t-tertiary text-meta">Input</span>
                   <Select
@@ -373,11 +373,11 @@ export const FxPanel = ({ open, onClose, fx, recording }: FxPanelProps) => {
                 )}
               </section>
 
-              <section className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="section-label">Chain</span>
+              <section className="fx-section flex flex-col gap-3" aria-label="Chain">
+                <div className="flex min-h-8 items-center justify-between">
+                  <h3 className="t-primary text-title font-medium">Chain</h3>
                   {!browsing && (
-                    <Button size="xs" variant="ghost" leadingIcon={<PlusIcon size={11} />} onClick={() => setBrowsing(true)}>
+                    <Button size="sm" variant="soft" tone="accent" leadingIcon={<PlusIcon size={12} />} onClick={() => setBrowsing(true)}>
                       Add plugin
                     </Button>
                   )}
@@ -405,8 +405,8 @@ export const FxPanel = ({ open, onClose, fx, recording }: FxPanelProps) => {
                 )}
               </section>
 
-              <section className="flex flex-col gap-1.5">
-                <span className="section-label">Video sync</span>
+              <section className="fx-section flex flex-col gap-3" aria-label="Video sync">
+                <h3 className="t-primary text-title font-medium">Video sync</h3>
                 <div className="flex items-center gap-2">
                   <NumberInput
                     value={cfg.sync_offset_ms}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PanelUnavailable } from './PanelUnavailable';
 import { listen } from '@tauri-apps/api/event';
 
 import { Badge } from '../../../shared/ui/Badge';
@@ -64,7 +65,9 @@ export function ConnectionPanel() {
     }
   };
 
-  if (!status) return null;
+  if (!status) {
+    return error ? <PanelUnavailable title="Telegram unavailable" error={error} /> : null;
+  }
 
   return (
     <>
@@ -272,7 +275,7 @@ function PairingRow({
         <div className="mt-2 flex items-center gap-2">
           <div
             aria-label="pairing code"
-            className="text-3xl font-mono tracking-wider"
+            className="t-primary text-display font-mono tracking-wider"
           >
             {code}
           </div>

@@ -8,7 +8,6 @@ export const svgToImageTool: DevTool = {
   id: 'svg-to-image',
   title: 'SVG → Image',
   description: 'Paste SVG markup, download as PNG, JPG or WebP.',
-  gradient: ['#22d3ee', '#6366f1'],
   icon: (
     <svg
       width="18"

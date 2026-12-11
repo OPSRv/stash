@@ -171,7 +171,9 @@ export const ContextMenu = ({ open, x, y, items, onClose, label }: ContextMenuPr
               background: isDanger
                 ? 'rgb(var(--color-danger-rgb))'
                 : 'rgb(var(--stash-accent-rgb))',
-              color: '#ffffff',
+              // Text on the danger fill stays white; on the accent fill it
+              // follows the preset's contrast colour (dark ink on lime).
+              color: isDanger ? '#ffffff' : 'var(--accent-fg)',
             }
           : {
               color: isDanger ? 'var(--color-danger-fg)' : 'var(--fg)',
@@ -196,7 +198,7 @@ export const ContextMenu = ({ open, x, y, items, onClose, label }: ContextMenuPr
             {it.shortcut && (
               <span
                 className="text-[10.5px] font-mono tabular-nums"
-                style={{ color: active ? 'rgba(255,255,255,0.8)' : 'var(--fg-faint)' }}
+                style={{ color: active ? 'var(--accent-fg)' : 'var(--fg-faint)', opacity: active ? 0.8 : 1 }}
               >
                 {it.shortcut}
               </span>
