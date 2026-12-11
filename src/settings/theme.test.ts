@@ -24,19 +24,18 @@ describe('applyTheme', () => {
     expect(root.classList.contains('dark')).toBe(false);
   });
 
-  it('writes blur and accent CSS variables', () => {
-    applyTheme({ ...DEFAULT_THEME, blur: 20, accent: 'purple' });
+  it('writes accent CSS variables', () => {
+    applyTheme({ ...DEFAULT_THEME, accent: 'purple' });
     const s = document.documentElement.style;
-    expect(s.getPropertyValue('--stash-blur')).toBe('20px');
     expect(s.getPropertyValue('--stash-accent')).toBe(ACCENTS.purple.hex);
     expect(s.getPropertyValue('--stash-accent-rgb')).toBe(ACCENTS.purple.rgb);
   });
 
-  it('clamps blur to 0..60', () => {
+  it('clamps blur to 0..60 before sending it to the window', () => {
     applyTheme({ ...DEFAULT_THEME, blur: -5 });
-    expect(document.documentElement.style.getPropertyValue('--stash-blur')).toBe('0px');
+    expect(invoke).toHaveBeenCalledWith('set_popup_vibrancy', { strength: 0 });
     applyTheme({ ...DEFAULT_THEME, blur: 999 });
-    expect(document.documentElement.style.getPropertyValue('--stash-blur')).toBe('60px');
+    expect(invoke).toHaveBeenCalledWith('set_popup_vibrancy', { strength: 60 });
   });
 
   it('clamps paneOpacity to 0..1 and writes the right variable per mode', () => {
@@ -50,7 +49,7 @@ describe('applyTheme', () => {
     ).toBe('0.000');
   });
 
-  it('pushes blur strength to the native vibrancy command', () => {
+  it('pushes the blur radius to the native window-blur command', () => {
     applyTheme({ ...DEFAULT_THEME, blur: 14 });
     expect(invoke).toHaveBeenCalledWith('set_popup_vibrancy', { strength: 14 });
   });

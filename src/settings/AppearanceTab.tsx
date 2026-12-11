@@ -22,6 +22,9 @@ const themeModeOptions = [
 export const AppearanceTab = ({ settings, onChange }: AppearanceTabProps) => {
   const accentKeys = Object.keys(ACCENTS) as AccentKey[];
   const accent = ACCENTS[settings.themeAccent];
+  // Stored as pane opacity; the slider shows the inverse so that dragging
+  // right means "more see-through", as the label says.
+  const translucency = Math.round((1 - settings.themePaneOpacity) * 100);
 
   return (
     <SettingsTab>
@@ -100,19 +103,19 @@ export const AppearanceTab = ({ settings, onChange }: AppearanceTabProps) => {
       <SettingsSection label="Surface">
         <SliderField
           label="Translucency"
-          description="How much of the desktop shows through."
-          value={Math.round(settings.themePaneOpacity * 100)}
+          description="How much of the desktop shows through. 0 % is solid."
+          value={translucency}
           min={0}
           max={100}
           step={2}
           onChange={(v) =>
-            onChange('themePaneOpacity', Math.max(0, Math.min(1, v / 100)))
+            onChange('themePaneOpacity', Math.max(0, Math.min(1, 1 - v / 100)))
           }
-          display={`${Math.round(settings.themePaneOpacity * 100)} %`}
+          display={`${translucency} %`}
         />
         <SliderField
           label="Blur"
-          description="Frosted-glass strength behind the popup."
+          description="How strongly the desktop behind the popup is blurred."
           value={settings.themeBlur}
           min={0}
           max={60}

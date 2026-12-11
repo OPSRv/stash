@@ -6067,7 +6067,6 @@ dependencies = [
  "uuid",
  "walkdir",
  "whisper-rs",
- "window-vibrancy",
  "zip 2.4.2",
 ]
 

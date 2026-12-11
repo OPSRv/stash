@@ -22,8 +22,8 @@ export type AccentKey =
 
 export type ThemeSettings = {
   mode: ThemeMode;
-  blur: number; // px, 0–60
-  paneOpacity: number; // 0.0–1.0; translucency of the popup background
+  blur: number; // px, 0–60; radius of the window blur behind the popup
+  paneOpacity: number; // 0.0–1.0; 1 = solid, 0 = fully see-through
   accent: AccentKey;
 };
 
@@ -152,21 +152,21 @@ export const applyTheme = (t: ThemeSettings) => {
   root.classList.toggle('light', light);
   root.classList.toggle('dark', !light);
   const blur = Math.max(0, Math.min(60, t.blur));
-  root.style.setProperty('--stash-blur', `${blur}px`);
   const opacity = Math.max(0, Math.min(1, t.paneOpacity));
   root.style.setProperty(
     light ? '--stash-pane-opacity-light' : '--stash-pane-opacity-dark',
     opacity.toFixed(3)
   );
+  root.style.setProperty('--stash-surface-opacity', opacity.toFixed(3));
   const preset = ACCENTS[t.accent] ?? ACCENTS.blue;
   const accent = light ? (preset.light ?? preset) : preset;
   root.style.setProperty('--stash-accent', accent.hex);
   root.style.setProperty('--stash-accent-rgb', accent.rgb);
   root.style.setProperty('--accent-fg', accent.fg);
-  // macOS vibrancy strength — Rust side maps this into an NSVisualEffectMaterial.
+  // Window-level blur radius behind the popup (WindowServer gaussian).
   invoke('set_popup_vibrancy', { strength: blur }).catch(() => {});
-  // Force the popup's NSAppearance to match the in-app theme so the vibrancy
-  // view doesn't show light frost when the system is Light but Stash is Dark.
+  // Keep the popup's NSAppearance in step with the in-app theme (native
+  // menus, form controls and scroll indicators follow it).
   invoke('set_popup_appearance', { mode: t.mode }).catch(() => {});
 };
 

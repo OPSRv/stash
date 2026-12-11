@@ -1454,14 +1454,10 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("popup") {
                 #[cfg(target_os = "macos")]
                 {
-                    use window_vibrancy::{apply_vibrancy, NSVisualEffectState};
-                    if let Err(e) = apply_vibrancy(
-                        &win,
-                        material_for_strength(0),
-                        Some(NSVisualEffectState::Active),
-                        Some(14.0),
-                    ) {
-                        eprintln!("[stash] apply_vibrancy failed: {e}");
+                    // Default blur until the frontend pushes the saved
+                    // Appearance value through `set_popup_vibrancy`.
+                    if let Err(e) = set_window_blur(&win, 30) {
+                        eprintln!("[stash] set_window_blur failed: {e}");
                     }
                     // Subclass the popup NSWindow to a non-activating
                     // NSPanel so toggling the popup doesn't pull focus
@@ -1583,39 +1579,51 @@ fn init_tracing(data_dir: &std::path::Path) {
     });
 }
 
-/// macOS vibrancy material for the popup. UnderWindowBackground is the same
-/// frosted glass macOS Notification/Control Centers use — it's the most
-/// "see-through with blur" material rather than HudWindow (which is dark grey
-/// and reads as solid black/white when the pane background is translucent).
+/// Blur whatever is behind the window with the WindowServer's own gaussian
+/// (`CGSSetWindowBackgroundBlurRadius`, the call Terminal-style apps use).
+/// Unlike an `NSVisualEffectView` it has a real, continuous radius and adds
+/// no tint of its own, so the pane's CSS alpha alone decides how much of
+/// the desktop shows through. The blur follows the window's alpha shape, so
+/// the rounded pane corners stay clean. Radius 0 turns it off.
 #[cfg(target_os = "macos")]
-fn material_for_strength(_strength: u32) -> window_vibrancy::NSVisualEffectMaterial {
-    window_vibrancy::NSVisualEffectMaterial::UnderWindowBackground
+fn set_window_blur(win: &tauri::WebviewWindow, radius: u32) -> Result<(), String> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGSMainConnectionID() -> i32;
+        fn CGSSetWindowBackgroundBlurRadius(conn: i32, window: u32, radius: i32) -> i32;
+    }
+    let ns_window = win.ns_window().map_err(|e| format!("ns_window: {e}"))?
+        as *mut objc2::runtime::AnyObject;
+    if ns_window.is_null() {
+        return Err("popup has no NSWindow".into());
+    }
+    // SAFETY: `ns_window` is the live NSWindow Tauri owns for this webview
+    // window; `windowNumber` is a plain NSInteger getter.
+    let number: isize = unsafe { objc2::msg_send![ns_window, windowNumber] };
+    if number <= 0 {
+        return Err("popup has no window device yet".into());
+    }
+    // SAFETY: both are C functions exported by CoreGraphics; the connection
+    // id is this process's own and the window belongs to it.
+    let err = unsafe {
+        CGSSetWindowBackgroundBlurRadius(CGSMainConnectionID(), number as u32, radius as i32)
+    };
+    if err != 0 {
+        return Err(format!("CGSSetWindowBackgroundBlurRadius: CGError {err}"));
+    }
+    Ok(())
 }
 
-/// Re-apply the vibrancy effect with a material derived from `strength`.
-/// Called from the frontend whenever the user drags the blur slider.
+/// Set the blur radius (px, 0 = none) behind the popup. Called from the
+/// frontend whenever the user drags the Appearance blur slider.
 #[tauri::command]
 fn set_popup_vibrancy(app: tauri::AppHandle, strength: u32) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        use window_vibrancy::{apply_vibrancy, clear_vibrancy, NSVisualEffectState};
         let Some(win) = app.get_webview_window("popup") else {
             return Err("popup window not found".into());
         };
-        if strength == 0 {
-            // Strength 0 means "no vibrancy" — clear the effect view so the window
-            // is actually transparent and `paneOpacity = 0` can let the desktop show.
-            clear_vibrancy(&win).map_err(|e| format!("clear_vibrancy: {e}"))?;
-        } else {
-            let material = material_for_strength(strength);
-            apply_vibrancy(
-                &win,
-                material,
-                Some(NSVisualEffectState::Active),
-                Some(14.0),
-            )
-            .map_err(|e| format!("apply_vibrancy: {e}"))?;
-        }
+        set_window_blur(&win, strength.min(60))?;
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1624,11 +1632,9 @@ fn set_popup_vibrancy(app: tauri::AppHandle, strength: u32) -> Result<(), String
     Ok(())
 }
 
-/// Set the popup window's macOS appearance so the NSVisualEffectView (vibrancy)
-/// follows the in-app theme rather than the system theme. Without this, a user
-/// running macOS in Light mode but Stash in Dark mode would see a light frosted
-/// glass behind the popup — which reads as "translucency makes everything
-/// lighter" instead of "more see-through".
+/// Set the popup window's macOS appearance to match the in-app theme rather
+/// than the system one, so native menus, form controls and text rendering
+/// inside the webview follow the theme the user picked in Stash.
 #[tauri::command]
 fn set_popup_appearance(app: tauri::AppHandle, mode: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
