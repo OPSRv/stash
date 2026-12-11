@@ -1,10 +1,10 @@
-/* DrumsShell — step-sequencer drum machine hosted by the Valeton editor's
- * `Drums` view (no tab of its own, like the Circle of Fifths). Standalone
+/* DrumsShell — step-sequencer drum machine hosted by the Studio tab's
+ * Drums section (no tab of its own, like the Circle of Fifths). Standalone
  * module: own Rust state (`drums.json`), own agent surface
  * (`/drums` + `drums_control` → `drums:remote`).
  *
- * The Valeton shell keeps this mounted once visited and only hides it, so
- * the groove keeps playing while you tweak the pedal chain. */
+ * The Studio shell keeps this mounted once visited and only hides it, so
+ * the groove keeps playing while the section is collapsed. */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { emit, listen } from '@tauri-apps/api/event';

@@ -1,5 +1,5 @@
 //! Tauri commands backing the embedded Recorder widget (hosted inside the
-//! Valeton editor, but a standalone module — own SQLite store, own audio dir,
+//! Studio tab, but a standalone module — own SQLite store, own audio dir,
 //! own agent surface — exactly like the Metronome).
 //!
 //! Capture happens browser-side via `MediaRecorder` (audio-only takes, or
@@ -63,9 +63,14 @@ pub struct Recording {
     pub camera: Option<String>,
     /// A/V sync offset baked into the file, ms (`> 0` = audio delayed).
     pub av_offset_ms: i64,
+    /// A camera-mic reference was captured with this take (auto-sync works).
+    pub has_reference: bool,
     /// One-off message about how the take was saved (e.g. FX mux fallback).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Backing tracks recorded under this take (separate lanes, never baked
+    /// into the file — see `recorder_export_mix`).
+    pub tracks: Vec<super::backing::BackingTrack>,
 }
 
 fn to_recording(row: RecordingRow, audio_dir: &Path) -> Recording {
@@ -82,7 +87,28 @@ fn to_recording(row: RecordingRow, audio_dir: &Path) -> Recording {
         has_video: row.has_video,
         camera: row.camera,
         av_offset_ms: row.av_offset_ms,
+        has_reference: row.ref_file_name.is_some(),
         note: None,
+        tracks: Vec::new(),
+    }
+}
+
+/// [`to_recording`] plus the take's backing tracks (caller holds the repo).
+pub(super) fn to_recording_in(repo: &RecorderRepo, row: RecordingRow, audio_dir: &Path) -> Recording {
+    let tracks = repo
+        .list_tracks(Some(&row.id))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|t| super::backing::to_track(t, audio_dir))
+        .collect();
+    Recording { tracks, ..to_recording(row, audio_dir) }
+}
+
+/// [`to_recording_in`] taking the repo lock itself.
+pub(super) fn recording_of(state: &RecorderState, row: RecordingRow) -> Recording {
+    match state.repo.lock() {
+        Ok(repo) => to_recording_in(&repo, row, &state.audio_dir),
+        Err(_) => to_recording(row, &state.audio_dir),
     }
 }
 
@@ -105,7 +131,7 @@ fn clamp_offset(ms: i64) -> i64 {
 
 /// Monotonic-ish, collision-free take id keyed off the wall clock in nanos —
 /// two takes in the same millisecond still land on distinct files.
-fn new_take_id() -> String {
+pub(super) fn new_take_id() -> String {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -113,7 +139,7 @@ fn new_take_id() -> String {
     format!("rec-{nonce}")
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -126,7 +152,7 @@ pub fn recorder_list(state: State<'_, RecorderState>) -> Result<Vec<Recording>, 
     let rows = repo.list().map_err(|e| e.to_string())?;
     Ok(rows
         .into_iter()
-        .map(|r| to_recording(r, &state.audio_dir))
+        .map(|r| to_recording_in(&repo, r, &state.audio_dir))
         .collect())
 }
 
@@ -134,19 +160,35 @@ pub fn recorder_list(state: State<'_, RecorderState>) -> Result<Vec<Recording>, 
 /// `recorder_chunk` with. The bytes land in `<id>.<ext>.part` and are only
 /// renamed + indexed by `recorder_finish`, so a crash mid-take never leaves a
 /// half-written file masquerading as a finished one in the list.
+///
+/// With `ref_of` (an open take's id) this opens that take's camera-mic
+/// reference sidecar instead (`<take>.ref.<ext>`); its chunks go through
+/// `recorder_chunk` with the returned id and `recorder_finish` of the main
+/// take indexes it.
 #[tauri::command]
-pub fn recorder_begin(state: State<'_, RecorderState>, ext: String) -> Result<String, String> {
+pub fn recorder_begin(
+    state: State<'_, RecorderState>,
+    ext: String,
+    ref_of: Option<String>,
+) -> Result<String, String> {
     std::fs::create_dir_all(&state.audio_dir)
         .map_err(|e| format!("create recorder dir: {e}"))?;
     let ext = sanitize_ext(&ext);
-    let id = new_take_id();
-    let file_name = format!("{id}.{ext}");
+    let mut pending = state.pending.lock().map_err(|e| e.to_string())?;
+    let (id, file_name) = match ref_of.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        // Only an open take may get a reference — never trust a free-form
+        // string into a file name.
+        Some(main) if pending.contains_key(main) => (ref_take_id(main), format!("{main}.ref.{ext}")),
+        Some(main) => return Err(format!("take {main} is not open")),
+        None => {
+            let id = new_take_id();
+            let file_name = format!("{id}.{ext}");
+            (id, file_name)
+        }
+    };
     let part = part_path(&state.audio_dir, &file_name);
     let file = std::fs::File::create(&part).map_err(|e| format!("open take: {e}"))?;
-    state
-        .pending
-        .lock()
-        .map_err(|e| e.to_string())?
+    pending
         .insert(
             id.clone(),
             PendingTake {
@@ -187,6 +229,41 @@ pub fn recorder_chunk(
     Ok(())
 }
 
+/// Pending-map id of take `main`'s reference sidecar.
+fn ref_take_id(main: &str) -> String {
+    format!("{main}.ref")
+}
+
+/// Close a pending reference sidecar: keep it (renamed into place) when
+/// `keep`, otherwise drop its partial file. Returns the kept file name.
+fn finalize_reference(dir: &Path, take: PendingTake, keep: bool) -> Option<String> {
+    let part = part_path(dir, &take.file_name);
+    let _ = take.file.sync_all();
+    drop(take.file);
+    if keep && take.bytes > 0 && std::fs::rename(&part, dir.join(&take.file_name)).is_ok() {
+        return Some(take.file_name);
+    }
+    let _ = std::fs::remove_file(&part);
+    None
+}
+
+/// Capture info for the camera-mic reference of a video take.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RefFinish {
+    /// `performance.now()` of the reference recorder's start minus the main
+    /// recorder's — where the reference's t = 0 sits on the take's clock.
+    pub skew_ms: f64,
+}
+
+/// Session backing tracks played under the take (see `backing.rs`).
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct BackingFinish {
+    /// Where the backing's t = 0 (the downbeat it started on, as heard and
+    /// played along to) sits on the take file's clock, ms — before any A/V
+    /// shift / trim applied while saving.
+    pub anchor_ms: f64,
+}
+
 /// Extra info the frontend sends when the take was recorded through FX.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct FxFinish {
@@ -214,13 +291,19 @@ pub async fn recorder_finish(
     camera: Option<String>,
     av_offset_ms: Option<i64>,
     auto_trim: Option<bool>,
+    reference: Option<RefFinish>,
+    backing: Option<BackingFinish>,
 ) -> Result<Recording, String> {
-    let take = state
-        .pending
-        .lock()
-        .map_err(|e| e.to_string())?
-        .remove(&take_id)
-        .ok_or_else(|| format!("take {take_id} is not open"))?;
+    let (take, ref_take) = {
+        let mut pending = state.pending.lock().map_err(|e| e.to_string())?;
+        let take = pending
+            .remove(&take_id)
+            .ok_or_else(|| format!("take {take_id} is not open"))?;
+        (take, pending.remove(&ref_take_id(&take_id)))
+    };
+    // The sidecar only means something next to a picture.
+    let ref_file = ref_take.and_then(|t| finalize_reference(&state.audio_dir, t, has_video && reference.is_some()));
+    let mut ref_offset_ms = reference.as_ref().map_or(0, |r| r.skew_ms.round() as i64);
     let part = part_path(&state.audio_dir, &take.file_name);
     take.file
         .sync_all()
@@ -249,6 +332,9 @@ pub async fn recorder_finish(
     let fx_lost = fx.is_some() && fx_take.is_none();
     // The A/V offset actually baked into the saved file(s).
     let mut applied_offset = 0;
+    // How far saving moved the take's audio on its timeline (A/V shift, FX
+    // alignment) — backing lanes ride along with the audio.
+    let mut backing_shift: i64 = 0;
     let (files, mut note) = if let (Some(fx), Some(fx_take)) = (fx, fx_take) {
         let sync = app
             .try_state::<super::fx::FxState>()
@@ -274,10 +360,19 @@ pub async fn recorder_finish(
         if done.note.is_none() && done.files.iter().any(|f| f.has_video) {
             applied_offset = av_offset;
         }
+        // The mux lays FX audio on the web recorder's clock (where the
+        // backing anchor was measured), delayed by the sync nudge + A/V
+        // offset. Without web capture the file is the FX host's own clock.
+        if done.note.is_none() && fx.web_start_ms > 0.0 && fx_take.start_unix_ms > 0.0 {
+            backing_shift = (sync + if has_video { av_offset as f64 } else { 0.0 }).round() as i64;
+        }
         (done.files, done.note)
     } else {
         if take.bytes == 0 {
             let _ = std::fs::remove_file(&part);
+            if let Some(f) = &ref_file {
+                let _ = std::fs::remove_file(state.audio_dir.join(f));
+            }
             return Err("empty recording".into());
         }
         let abs = state.audio_dir.join(&take.file_name);
@@ -299,7 +394,12 @@ pub async fn recorder_finish(
             .await
             .map_err(|e| e.to_string())?;
             match res {
-                Ok(()) => applied_offset = av_offset,
+                Ok(()) => {
+                    applied_offset = av_offset;
+                    // A fresh take's streams both start at 0: a positive
+                    // offset delays the audio, a negative one the picture.
+                    backing_shift = av_offset.max(0);
+                }
                 Err(e) => {
                     tracing::warn!("recorder: A/V offset failed: {e}");
                     note = Some(format!("Couldn't apply the A/V sync offset: {e}"));
@@ -316,8 +416,17 @@ pub async fn recorder_finish(
     if auto_trim == Some(true) {
         if let [f] = files.as_slice() {
             let (path, video) = (state.audio_dir.join(&f.file_name), f.has_video);
-            match tauri::async_runtime::spawn_blocking(move || super::edit::auto_trim_in_place(&path, video)).await {
-                Ok(Ok(Some(t))) => {
+            let track_ref = video && ref_file.is_some();
+            match tauri::async_runtime::spawn_blocking(move || {
+                // Where the picture starts, before the cut moves it.
+                let vs = track_ref.then(|| super::tracks::probe_video(&path)).flatten();
+                super::edit::auto_trim_in_place(&path, video).map(|t| t.map(|t| (t, vs)))
+            })
+            .await
+            {
+                Ok(Ok(Some((t, vs)))) => {
+                    ref_offset_ms += ref_shift_for_trim(t.start_ms, vs);
+                    backing_shift -= t.start_ms;
                     trimmed_ms = Some(t.duration_ms);
                     note = Some(append_note(note, &format!("Trimmed {:.1} s of silence", t.cut_ms as f64 / 1000.0)));
                 }
@@ -346,9 +455,19 @@ pub async fn recorder_finish(
         .await;
     }
 
+    // The reference rides with the (first) video file; with none, it's moot.
+    let ref_owner = files.iter().position(|f| f.has_video);
+    let mut ref_file = ref_file;
+    if ref_owner.is_none() {
+        if let Some(f) = ref_file.take() {
+            let _ = std::fs::remove_file(state.audio_dir.join(f));
+        }
+    }
+
     let mut first: Option<Recording> = None;
     let mut repo = state.repo.lock().map_err(|e| e.to_string())?;
     for (i, f) in files.into_iter().enumerate() {
+        let owns_ref = ref_owner == Some(i);
         let abs = state.audio_dir.join(&f.file_name);
         let size = std::fs::metadata(&abs).map(|m| m.len()).unwrap_or(0);
         let row = RecordingRow {
@@ -364,10 +483,15 @@ pub async fn recorder_finish(
             has_video: f.has_video,
             camera: if f.has_video { camera.clone() } else { None },
             av_offset_ms: if f.has_video { applied_offset } else { 0 },
+            ref_file_name: if owns_ref { ref_file.clone() } else { None },
+            ref_offset_ms: if owns_ref { ref_offset_ms } else { 0 },
         };
         if let Err(e) = repo.insert(&row) {
             // Don't leave an orphan file if the metadata write fails.
             let _ = std::fs::remove_file(&abs);
+            if let Some(r) = row.ref_file_name.as_ref() {
+                let _ = std::fs::remove_file(state.audio_dir.join(r));
+            }
             return Err(e.to_string());
         }
         if first.is_none() {
@@ -376,7 +500,16 @@ pub async fn recorder_finish(
             first = Some(rec);
         }
     }
-    first.ok_or_else(|| "empty recording".to_string())
+    // Snapshot the session's backing tracks onto the take (files are shared).
+    let mut first = first.ok_or_else(|| "empty recording".to_string())?;
+    if let Some(b) = backing.filter(|b| b.anchor_ms.is_finite()) {
+        let delta = b.anchor_ms.round() as i64 + backing_shift;
+        if let Err(e) = repo.copy_tracks(None, &take_id, delta, super::backing::new_track_id) {
+            tracing::warn!("recorder: backing snapshot failed: {e}");
+        }
+        first = Recording { note: first.note.take(), ..to_recording_in(&repo, repo.get(&take_id).ok().flatten().ok_or("take vanished")?, &state.audio_dir) };
+    }
+    Ok(first)
 }
 
 /// Drop an open take (capture failed / was cancelled) and its partial file.
@@ -387,12 +520,11 @@ pub async fn recorder_abort(
     state: State<'_, RecorderState>,
     take_id: String,
 ) -> Result<(), String> {
-    let take = state
-        .pending
-        .lock()
-        .map_err(|e| e.to_string())?
-        .remove(&take_id);
-    if let Some(take) = take {
+    let taken = {
+        let mut pending = state.pending.lock().map_err(|e| e.to_string())?;
+        [pending.remove(&take_id), pending.remove(&ref_take_id(&take_id))]
+    };
+    for take in taken.into_iter().flatten() {
         drop(take.file);
         let _ = std::fs::remove_file(part_path(&state.audio_dir, &take.file_name));
     }
@@ -400,6 +532,14 @@ pub async fn recorder_abort(
         let _ = std::fs::remove_file(fx.path);
     }
     Ok(())
+}
+
+/// How far a cut at `start_ms` moves the reference anchor (relative to the
+/// first video frame): only the part of the cut past where the picture
+/// starts (`video_start_ms`) removes frames.
+fn ref_shift_for_trim(start_ms: i64, video: Option<super::tracks::VideoInfo>) -> i64 {
+    let vs = video.map_or(0, |v| v.start_ms.round() as i64);
+    -(start_ms - vs).max(0)
 }
 
 fn append_note(note: Option<String>, msg: &str) -> String {
@@ -429,7 +569,7 @@ pub fn recorder_rename(
         .get(&id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("recording {id} not found"))?;
-    Ok(to_recording(row, &state.audio_dir))
+    Ok(to_recording_in(&repo, row, &state.audio_dir))
 }
 
 #[tauri::command]
@@ -444,7 +584,7 @@ pub fn recorder_set_favorite(
         .get(&id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("recording {id} not found"))?;
-    Ok(to_recording(row, &state.audio_dir))
+    Ok(to_recording_in(&repo, row, &state.audio_dir))
 }
 
 /// Deletes the row *and* the underlying file. A missing file is not an error —
@@ -457,8 +597,15 @@ pub fn recorder_delete(state: State<'_, RecorderState>, id: String) -> Result<()
         let abs = state.audio_dir.join(&row.file_name);
         let _ = std::fs::remove_file(&abs);
         let _ = std::fs::remove_file(super::edit::thumb_path(&abs));
+        if let Some(r) = &row.ref_file_name {
+            let _ = std::fs::remove_file(state.audio_dir.join(r));
+        }
+        super::tracks::purge_cache(&state.audio_dir, &id);
     }
-    repo.delete(&id).map_err(|e| e.to_string())?;
+    let files = repo.delete(&id).map_err(|e| e.to_string())?;
+    for f in files {
+        super::backing::gc_backing_file(&repo, &state.audio_dir, &f);
+    }
     Ok(())
 }
 
@@ -467,7 +614,7 @@ pub fn recorder_delete(state: State<'_, RecorderState>, id: String) -> Result<()
 // Plain fns shared by the Tauri commands and the agent tool
 // (`recorder/agent.rs`). The repo lock is never held across an await.
 
-fn load_row(state: &RecorderState, id: &str) -> Result<RecordingRow, String> {
+pub(super) fn load_row(state: &RecorderState, id: &str) -> Result<RecordingRow, String> {
     state
         .repo
         .lock()
@@ -482,7 +629,7 @@ pub fn latest_take(state: &RecorderState, video_only: bool) -> Result<Recording,
     let rows = state.repo.lock().map_err(|e| e.to_string())?.list().map_err(|e| e.to_string())?;
     rows.into_iter()
         .find(|r| !video_only || r.has_video)
-        .map(|r| to_recording(r, &state.audio_dir))
+        .map(|r| recording_of(state, r))
         .ok_or_else(|| if video_only { "there are no video takes yet" } else { "there are no takes yet" }.to_string())
 }
 
@@ -492,7 +639,7 @@ fn store_media(state: &RecorderState, row: &RecordingRow, duration_ms: i64, av_o
     let mut repo = state.repo.lock().map_err(|e| e.to_string())?;
     repo.update_media(&row.id, duration_ms, size, av_offset_ms).map_err(|e| e.to_string())?;
     let row = repo.get(&row.id).map_err(|e| e.to_string())?.ok_or("recording vanished")?;
-    Ok(to_recording(row, &state.audio_dir))
+    Ok(to_recording_in(&repo, row, &state.audio_dir))
 }
 
 /// Set a video take's total A/V offset to `offset_ms` (clamped to ±2 s),
@@ -505,12 +652,25 @@ pub async fn set_av_offset(state: &RecorderState, id: &str, offset_ms: i64) -> R
     let target = clamp_offset(offset_ms);
     let delta = target - row.av_offset_ms;
     if delta == 0 {
-        return Ok(to_recording(row, &state.audio_dir));
+        return Ok(recording_of(state, row));
     }
     let abs = state.audio_dir.join(&row.file_name);
-    tauri::async_runtime::spawn_blocking(move || super::edit::shift_in_place(&abs, delta))
-        .await
-        .map_err(|e| e.to_string())??;
+    // Backing lanes follow the audio: measure how far the shift moved it.
+    let audio_moved = tauri::async_runtime::spawn_blocking(move || {
+        let before = super::tracks::probe_audio_start_ms(&abs);
+        super::edit::shift_in_place(&abs, delta)?;
+        let after = super::tracks::probe_audio_start_ms(&abs);
+        Ok::<_, String>(match (before, after) {
+            (Some(b), Some(a)) => (a - b).round() as i64,
+            _ => delta.max(0),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    super::tracks::purge_cache(&state.audio_dir, id);
+    if let Ok(mut repo) = state.repo.lock() {
+        let _ = repo.shift_tracks(id, audio_moved);
+    }
     store_media(state, &row, row.duration_ms, target)
 }
 
@@ -520,15 +680,34 @@ pub async fn trim(state: &RecorderState, id: &str, start_ms: i64, end_ms: i64) -
     validate_trim(start_ms, end_ms, row.duration_ms)?;
     let abs = state.audio_dir.join(&row.file_name);
     let has_video = row.has_video;
-    let duration = tauri::async_runtime::spawn_blocking(move || {
+    let track_ref = has_video && row.ref_file_name.is_some();
+    let (duration, video) = tauri::async_runtime::spawn_blocking(move || {
+        // Where the picture starts, before the cut moves it.
+        let video = track_ref.then(|| super::tracks::probe_video(&abs)).flatten();
         super::edit::trim_in_place(&abs, start_ms, end_ms, has_video)?;
         if has_video {
             let _ = super::edit::make_thumbnail(&abs);
         }
-        Ok::<_, String>(super::edit::probe_duration_ms(&abs).unwrap_or(end_ms - start_ms))
+        Ok::<_, String>((super::edit::probe_duration_ms(&abs).unwrap_or(end_ms - start_ms), video))
     })
     .await
     .map_err(|e| e.to_string())??;
+    super::tracks::purge_cache(&state.audio_dir, id);
+    // The cut moves the audio (and the backing lanes with it) earlier.
+    if let Ok(mut repo) = state.repo.lock() {
+        let _ = repo.shift_tracks(id, -start_ms);
+    }
+    if track_ref {
+        let shift = ref_shift_for_trim(start_ms, video);
+        if shift != 0 {
+            state
+                .repo
+                .lock()
+                .map_err(|e| e.to_string())?
+                .shift_ref_offset(id, shift)
+                .map_err(|e| e.to_string())?;
+        }
+    }
     store_media(state, &row, duration, row.av_offset_ms)
 }
 
@@ -536,7 +715,7 @@ pub async fn trim(state: &RecorderState, id: &str, start_ms: i64, end_ms: i64) -
 /// "latest take" default.
 pub fn take_or_latest(state: &RecorderState, id: Option<&str>, video_only: bool) -> Result<Recording, String> {
     match id.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(id) => Ok(to_recording(load_row(state, id)?, &state.audio_dir)),
+        Some(id) => Ok(recording_of(state, load_row(state, id)?)),
         None => latest_take(state, video_only),
     }
 }
@@ -605,17 +784,28 @@ pub async fn crop(
         camera: src.camera.clone(),
         // The sync is baked into the source pixels/audio already.
         av_offset_ms: src.av_offset_ms,
+        // The copy is re-encoded from its own window; it gets no reference.
+        ref_file_name: None,
+        ref_offset_ms: 0,
     };
-    let inserted = state.repo.lock().map_err(|e| e.to_string()).and_then(|mut r| r.insert(&row).map_err(|e| e.to_string()));
+    let inserted = state.repo.lock().map_err(|e| e.to_string()).and_then(|mut r| {
+        r.insert(&row).map_err(|e| e.to_string())?;
+        // The copy keeps the source's backing lanes, moved to its window.
+        let shift = -window.map_or(0, |(s, _)| s);
+        if let Err(e) = r.copy_tracks(Some(&src.id), &row.id, shift, super::backing::new_track_id) {
+            tracing::warn!("recorder: copying backing tracks to the crop failed: {e}");
+        }
+        Ok(())
+    });
     if let Err(e) = inserted {
         let _ = std::fs::remove_file(&out);
         let _ = std::fs::remove_file(edit::thumb_path(&out));
         return Err(e);
     }
-    Ok(to_recording(row, &state.audio_dir))
+    Ok(recording_of(state, row))
 }
 
-fn validate_trim(start_ms: i64, end_ms: i64, duration_ms: i64) -> Result<(), String> {
+pub(super) fn validate_trim(start_ms: i64, end_ms: i64, duration_ms: i64) -> Result<(), String> {
     if start_ms < 0 || end_ms <= start_ms {
         return Err("trim needs 0 ≤ start < end".into());
     }
@@ -692,9 +882,154 @@ pub async fn recorder_thumbnail(
     thumbnail(&state, &id).await
 }
 
+// -------------------- timeline tracks + auto-sync --------------------
+
+/// Which track's peaks `recorder_waveform` returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackKind {
+    /// The take's own (interface) audio.
+    Audio,
+    /// The camera-mic reference of a video take.
+    Reference,
+}
+
+/// Waveform peaks of a take's audio or of its reference, on the take's
+/// timeline. Computed once per file version (cached in `.thumbs`).
+pub async fn waveform(state: &RecorderState, id: &str, track: TrackKind) -> Result<super::tracks::Waveform, String> {
+    let row = load_row(state, id)?;
+    let dir = state.audio_dir.clone();
+    let take = dir.join(&row.file_name);
+    let id = row.id.clone();
+    let reference = row.ref_file_name.clone();
+    let ref_offset = row.ref_offset_ms;
+    tauri::async_runtime::spawn_blocking(move || match track {
+        TrackKind::Audio => {
+            let (peaks, duration_ms) = super::tracks::waveform(&dir, &id, "audio", &take, true)?;
+            Ok(super::tracks::Waveform { peaks, start_ms: 0, duration_ms })
+        }
+        TrackKind::Reference => {
+            let file = reference.ok_or("this take has no reference audio")?;
+            let (peaks, duration_ms) = super::tracks::waveform(&dir, &id, "ref", &dir.join(file), false)?;
+            let video_start = super::tracks::probe_video(&take).unwrap_or_default().start_ms;
+            let start_ms = (video_start + ref_offset as f64).round() as i64;
+            Ok(super::tracks::Waveform { peaks, start_ms, duration_ms })
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Filmstrip frames (JPEG `data:` URLs, evenly spaced, oldest first) plus the
+/// picture's frame rate when known.
+#[derive(Debug, Clone, Serialize)]
+pub struct Filmstrip {
+    pub frames: Vec<String>,
+    pub fps: Option<f64>,
+}
+
+pub async fn filmstrip(state: &RecorderState, id: &str, count: usize) -> Result<Filmstrip, String> {
+    let row = load_row(state, id)?;
+    if !row.has_video {
+        return Err("only video takes have a filmstrip".into());
+    }
+    let dir = state.audio_dir.clone();
+    let take = dir.join(&row.file_name);
+    let id = row.id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine;
+        let paths = super::tracks::filmstrip(&dir, &id, &take, count)?;
+        let fps = super::tracks::probe_video(&take).and_then(|v| v.fps);
+        let read: Vec<Option<String>> = paths
+            .iter()
+            .map(|p| {
+                std::fs::read(p).ok().map(|b| {
+                    format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))
+                })
+            })
+            .collect();
+        // A frame that couldn't be extracted borrows its nearest neighbour.
+        let first = read.iter().flatten().next().cloned().ok_or("couldn't extract any frames")?;
+        let mut last = first;
+        let frames = read
+            .into_iter()
+            .map(|f| {
+                if let Some(f) = f {
+                    last = f;
+                }
+                last.clone()
+            })
+            .collect();
+        Ok(Filmstrip { frames, fps })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Line the take's audio up against its camera-mic reference. Returns the
+/// absolute target offset (for [`set_av_offset`]) and how sure it is; never
+/// changes the file.
+pub async fn autosync(state: &RecorderState, id: &str) -> Result<super::tracks::SyncResult, String> {
+    let row = load_row(state, id)?;
+    if !row.has_video {
+        return Err("auto-sync only applies to video takes".into());
+    }
+    let reference = row
+        .ref_file_name
+        .clone()
+        .ok_or("this take has no reference audio from the camera — record a new video take to use auto-sync")?;
+    let dir = state.audio_dir.clone();
+    let (take, reference) = (dir.join(&row.file_name), dir.join(reference));
+    let (ref_offset, applied) = (row.ref_offset_ms, row.av_offset_ms);
+    tauri::async_runtime::spawn_blocking(move || super::tracks::autosync_files(&take, &reference, ref_offset, applied))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn recorder_waveform(
+    state: State<'_, RecorderState>,
+    id: String,
+    track: TrackKind,
+) -> Result<super::tracks::Waveform, String> {
+    waveform(&state, &id, track).await
+}
+
+#[tauri::command]
+pub async fn recorder_filmstrip(
+    state: State<'_, RecorderState>,
+    id: String,
+    count: usize,
+) -> Result<Filmstrip, String> {
+    filmstrip(&state, &id, count).await
+}
+
+#[tauri::command]
+pub async fn recorder_autosync(
+    state: State<'_, RecorderState>,
+    id: String,
+) -> Result<super::tracks::SyncResult, String> {
+    autosync(&state, &id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trim_moves_the_reference_only_past_the_picture_start() {
+        use super::super::tracks::VideoInfo;
+        let at = |ms: f64| Some(VideoInfo { start_ms: ms, fps: None });
+        assert_eq!(ref_shift_for_trim(1500, None), -1500);
+        assert_eq!(ref_shift_for_trim(1500, at(200.0)), -1300);
+        assert_eq!(ref_shift_for_trim(100, at(200.0)), 0);
+        assert_eq!(ref_shift_for_trim(0, at(0.0)), 0);
+    }
+
+    #[test]
+    fn reference_ids_hang_off_the_take() {
+        assert_eq!(ref_take_id("rec-1"), "rec-1.ref");
+    }
 
     #[test]
     fn sanitize_ext_keeps_known_and_falls_back() {

@@ -19,7 +19,7 @@ let master: DynamicsCompressorNode | null = null;
 
 /* Runs on the app-wide shared context (see sharedAudioContext.ts): a private
  * context here renegotiated the output device and could leave the Metronome
- * sitting next to us in the Valeton tab silent. The compressor is rebuilt
+ * sitting next to us in the Studio tab silent. The compressor is rebuilt
  * whenever the shared context is swapped out from under us. */
 const ensureCtx = (): AudioContext => {
   const shared = getSharedAudioContext();

@@ -1,5 +1,5 @@
 /* CircleShell — the embedded circle-of-fifths workspace hosted inside the
- * Valeton editor (the `Circle` toolbar button), the same arrangement as the
+ * Studio tab (the Circle section), the same arrangement as the
  * Metronome/Recorder shells: no tab of its own, the module stays standalone
  * under `src/modules/circle-of-fifths/`. See CLAUDE.md "Modularity".
  *
@@ -51,8 +51,8 @@ export const CircleShell = () => {
   }, []);
 
   // Assistant pushes (`circle_progression` LLM tool → Rust emit). The
-  // listener lives for the shell's lifetime; pushes made before the Circle
-  // view was first opened are dropped by design — the tool's reply tells
+  // listener lives for the shell's lifetime; pushes made while the Circle
+  // section is closed are dropped by design — the tool's reply tells
   // the user where to look.
   useEffect(() => {
     const un = listen<{ key?: string; chords?: string[]; bpm?: number }>(
@@ -65,8 +65,8 @@ export const CircleShell = () => {
   }, []);
 
   // Document-level shortcuts, active only while the shell is visible (the
-  // Valeton shell stays mounted on other tabs). The inField guard mirrors
-  // ValetonShell's; the contains() guard defers to focused inner widgets
+  // Studio shell stays mounted on other tabs). The inField guard mirrors
+  // the Valeton editor's; the contains() guard defers to focused inner widgets
   // (wheel, fretboard, chips) which handle their own arrows/Enter.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

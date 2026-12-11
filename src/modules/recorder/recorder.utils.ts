@@ -75,3 +75,47 @@ export const containedRect = (
   const height = videoH * scale;
   return { left: (boxW - width) / 2, top: (boxH - height) / 2, width, height };
 };
+
+type DeviceLike = Pick<MediaDeviceInfo, 'deviceId' | 'kind' | 'label' | 'groupId'>;
+
+/** Labels of the Mac's own microphone across models. */
+const BUILT_IN_MIC_RE = /macbook|built-in|imac|mac studio|mac mini/i;
+
+/** "Max’s iPhone Camera" → "max’s iphone" — the part a camera's microphone
+ *  shares with it ("Max’s iPhone Microphone"). */
+const cameraStem = (label: string): string =>
+  label
+    .replace(/\(.*?\)/g, '')
+    .replace(/\b(camera|webcam|video)\b.*$/i, '')
+    .trim()
+    .toLowerCase();
+
+/** The microphone to record the auto-sync reference from: the camera's own
+ *  mic (same device group, else a label that starts like the camera's), else
+ *  the Mac's built-in mic. Never the take's main input — a reference that IS
+ *  the take's audio carries no timing information. `null` = no reference. */
+export const pickReferenceMic = (
+  devices: DeviceLike[],
+  camera: { groupId?: string | null; label?: string | null },
+  main: { deviceId?: string | null; groupId?: string | null },
+): string | null => {
+  const mics = devices.filter(
+    (d) =>
+      d.kind === 'audioinput' &&
+      d.deviceId &&
+      d.deviceId !== 'default' &&
+      !d.deviceId.startsWith('__') &&
+      d.deviceId !== main.deviceId &&
+      !(main.groupId && d.groupId === main.groupId),
+  );
+  if (camera.groupId) {
+    const sameDevice = mics.find((m) => m.groupId === camera.groupId);
+    if (sameDevice) return sameDevice.deviceId;
+  }
+  const stem = cameraStem(camera.label ?? '');
+  if (stem.length >= 3) {
+    const named = mics.find((m) => m.label.toLowerCase().startsWith(stem));
+    if (named) return named.deviceId;
+  }
+  return mics.find((m) => BUILT_IN_MIC_RE.test(m.label))?.deviceId ?? null;
+};

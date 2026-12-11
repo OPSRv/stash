@@ -22,7 +22,52 @@ pub struct RecordingRow {
     /// A/V sync offset already baked into the file, ms. `> 0` = audio was
     /// delayed relative to video; `< 0` = video was delayed.
     pub av_offset_ms: i64,
+    /// Sidecar reference audio captured from the camera's own mic (or the
+    /// built-in mic) alongside a video take — what auto-sync lines the
+    /// interface audio up against. Relative to the audio dir, like `file_name`.
+    pub ref_file_name: Option<String>,
+    /// Where the reference's t = 0 sits relative to the take's first VIDEO
+    /// frame, ms (the reference shares the picture's clock). Kept current
+    /// across trims; A/V shifts copy the video stream, so they leave it alone.
+    pub ref_offset_ms: i64,
 }
+
+/// One backing track (minus): an audio file played under a take, kept as a
+/// separate lane and only mixed in on "Export mix". `recording_id = None`
+/// rows are the pending session — what plays under the next REC; on save
+/// they are snapshotted into rows owned by the new take. Backing files live
+/// under `<audio dir>/backing/` and are shared between rows (a session file
+/// stays referenced by every take recorded over it); a file is deleted only
+/// once no row references it (see `commands::gc_backing_file`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackRow {
+    pub id: String,
+    pub recording_id: Option<String>,
+    /// `"file"` (imported audio) or `"drums"` (rendered Drums groove).
+    pub kind: String,
+    pub name: String,
+    /// Relative to the recorder audio dir (`backing/<id>.<ext>`).
+    pub file_name: String,
+    /// Session rows: delay after the downbeat. Take rows: where the track's
+    /// t = 0 sits on the take's timeline. Negative = starts part-way in.
+    pub offset_ms: i64,
+    /// Linear, 0..=1.
+    pub gain: f64,
+    pub muted: bool,
+    pub position: i64,
+    pub duration_ms: i64,
+}
+
+/// Fields a track edit may change; `None` leaves the column alone.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrackPatch {
+    pub name: Option<String>,
+    pub offset_ms: Option<i64>,
+    pub gain: Option<f64>,
+    pub muted: Option<bool>,
+}
+
+pub const TRACK_GAIN_MAX: f64 = 1.0;
 
 pub struct RecorderRepo {
     conn: Connection,
@@ -52,6 +97,9 @@ impl RecorderRepo {
             ("has_video", "has_video INTEGER NOT NULL DEFAULT 0"),
             ("camera", "camera TEXT"),
             ("av_offset_ms", "av_offset_ms INTEGER NOT NULL DEFAULT 0"),
+            // v4: camera-mic reference audio for auto-sync.
+            ("ref_file_name", "ref_file_name TEXT"),
+            ("ref_offset_ms", "ref_offset_ms INTEGER NOT NULL DEFAULT 0"),
         ] {
             let exists: bool = conn
                 .prepare("SELECT 1 FROM pragma_table_info('recordings') WHERE name = ?1")?
@@ -60,6 +108,23 @@ impl RecorderRepo {
                 conn.execute_batch(&format!("ALTER TABLE recordings ADD COLUMN {ddl};"))?;
             }
         }
+        // v5: backing tracks (session rows have a NULL recording_id).
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS recording_tracks (
+                id           TEXT PRIMARY KEY,
+                recording_id TEXT,
+                kind         TEXT NOT NULL,
+                name         TEXT NOT NULL,
+                file_name    TEXT NOT NULL,
+                offset_ms    INTEGER NOT NULL DEFAULT 0,
+                gain         REAL NOT NULL DEFAULT 1.0,
+                muted        INTEGER NOT NULL DEFAULT 0,
+                position     INTEGER NOT NULL DEFAULT 0,
+                duration_ms  INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE INDEX IF NOT EXISTS idx_recording_tracks_rec
+                ON recording_tracks(recording_id, position);",
+        )?;
         Ok(Self { conn })
     }
 
@@ -67,8 +132,8 @@ impl RecorderRepo {
         self.conn.execute(
             "INSERT INTO recordings
                 (id, name, file_name, ext, duration_ms, size_bytes, device, favorite, created_at,
-                 has_video, camera, av_offset_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                 has_video, camera, av_offset_ms, ref_file_name, ref_offset_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 row.id,
                 row.name,
@@ -82,6 +147,8 @@ impl RecorderRepo {
                 row.has_video as i64,
                 row.camera,
                 row.av_offset_ms,
+                row.ref_file_name,
+                row.ref_offset_ms,
             ],
         )?;
         Ok(())
@@ -92,7 +159,7 @@ impl RecorderRepo {
     pub fn list(&self) -> Result<Vec<RecordingRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, file_name, ext, duration_ms, size_bytes, device, favorite, created_at,
-                    has_video, camera, av_offset_ms
+                    has_video, camera, av_offset_ms, ref_file_name, ref_offset_ms
              FROM recordings
              ORDER BY created_at DESC",
         )?;
@@ -103,7 +170,7 @@ impl RecorderRepo {
     pub fn get(&self, id: &str) -> Result<Option<RecordingRow>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, file_name, ext, duration_ms, size_bytes, device, favorite, created_at,
-                    has_video, camera, av_offset_ms
+                    has_video, camera, av_offset_ms, ref_file_name, ref_offset_ms
              FROM recordings WHERE id = ?1",
         )?;
         let mut rows = stmt.query(params![id])?;
@@ -143,10 +210,192 @@ impl RecorderRepo {
         Ok(())
     }
 
-    pub fn delete(&mut self, id: &str) -> Result<()> {
+    /// Move the reference's anchor by `delta_ms` (a trim cut the picture's head).
+    pub fn shift_ref_offset(&mut self, id: &str, delta_ms: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE recordings SET ref_offset_ms = ref_offset_ms + ?1 WHERE id = ?2",
+            params![delta_ms, id],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes the take and its backing-track rows. Returns the backing
+    /// file names those rows pointed at (candidates for garbage collection).
+    pub fn delete(&mut self, id: &str) -> Result<Vec<String>> {
+        let files = self.delete_tracks_of(id)?;
         self.conn
             .execute("DELETE FROM recordings WHERE id = ?1", params![id])?;
+        Ok(files)
+    }
+
+    // -------------------- backing tracks --------------------
+
+    pub fn insert_track(&mut self, t: &TrackRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO recording_tracks
+                (id, recording_id, kind, name, file_name, offset_ms, gain, muted, position, duration_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                t.id,
+                t.recording_id,
+                t.kind,
+                t.name,
+                t.file_name,
+                t.offset_ms,
+                t.gain.clamp(0.0, TRACK_GAIN_MAX),
+                t.muted as i64,
+                t.position,
+                t.duration_ms,
+            ],
+        )?;
         Ok(())
+    }
+
+    /// Tracks of take `recording_id`, or the pending session with `None`,
+    /// in lane order.
+    pub fn list_tracks(&self, recording_id: Option<&str>) -> Result<Vec<TrackRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, recording_id, kind, name, file_name, offset_ms, gain, muted, position, duration_ms
+             FROM recording_tracks WHERE recording_id IS ?1
+             ORDER BY position, rowid",
+        )?;
+        let rows = stmt.query_map(params![recording_id], Self::map_track)?;
+        rows.collect()
+    }
+
+    pub fn get_track(&self, id: &str) -> Result<Option<TrackRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, recording_id, kind, name, file_name, offset_ms, gain, muted, position, duration_ms
+             FROM recording_tracks WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        match rows.next()? {
+            Some(row) => Ok(Some(Self::map_track(row)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Next free lane position in take `recording_id` (or the session).
+    pub fn next_track_position(&self, recording_id: Option<&str>) -> Result<i64> {
+        self.conn.query_row(
+            "SELECT COALESCE(MAX(position) + 1, 0) FROM recording_tracks WHERE recording_id IS ?1",
+            params![recording_id],
+            |r| r.get(0),
+        )
+    }
+
+    pub fn update_track(&mut self, id: &str, patch: &TrackPatch) -> Result<()> {
+        if let Some(name) = &patch.name {
+            self.conn
+                .execute("UPDATE recording_tracks SET name = ?1 WHERE id = ?2", params![name, id])?;
+        }
+        if let Some(ms) = patch.offset_ms {
+            self.conn
+                .execute("UPDATE recording_tracks SET offset_ms = ?1 WHERE id = ?2", params![ms, id])?;
+        }
+        if let Some(g) = patch.gain {
+            let g = if g.is_finite() { g.clamp(0.0, TRACK_GAIN_MAX) } else { 1.0 };
+            self.conn
+                .execute("UPDATE recording_tracks SET gain = ?1 WHERE id = ?2", params![g, id])?;
+        }
+        if let Some(m) = patch.muted {
+            self.conn.execute(
+                "UPDATE recording_tracks SET muted = ?1 WHERE id = ?2",
+                params![m as i64, id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Delete one track row; returns its file name (for GC) when it existed.
+    pub fn delete_track(&mut self, id: &str) -> Result<Option<String>> {
+        let file = self.get_track(id)?.map(|t| t.file_name);
+        self.conn
+            .execute("DELETE FROM recording_tracks WHERE id = ?1", params![id])?;
+        Ok(file)
+    }
+
+    /// Drop every track of take `recording_id`; returns their file names.
+    pub fn delete_tracks_of(&mut self, recording_id: &str) -> Result<Vec<String>> {
+        let files = self
+            .list_tracks(Some(recording_id))?
+            .into_iter()
+            .map(|t| t.file_name)
+            .collect();
+        self.conn.execute(
+            "DELETE FROM recording_tracks WHERE recording_id = ?1",
+            params![recording_id],
+        )?;
+        Ok(files)
+    }
+
+    /// Copy the tracks of `from` (`None` = the pending session) onto take
+    /// `to`, moving every offset by `delta_ms`. Files are shared, not
+    /// copied. `new_id` mints the copies' ids. Returns how many were copied.
+    pub fn copy_tracks(
+        &mut self,
+        from: Option<&str>,
+        to: &str,
+        delta_ms: i64,
+        mut new_id: impl FnMut() -> String,
+    ) -> Result<usize> {
+        let src = self.list_tracks(from)?;
+        let tx = self.conn.transaction()?;
+        for t in &src {
+            tx.execute(
+                "INSERT INTO recording_tracks
+                    (id, recording_id, kind, name, file_name, offset_ms, gain, muted, position, duration_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    new_id(),
+                    to,
+                    t.kind,
+                    t.name,
+                    t.file_name,
+                    t.offset_ms.saturating_add(delta_ms),
+                    t.gain,
+                    t.muted as i64,
+                    t.position,
+                    t.duration_ms,
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(src.len())
+    }
+
+    /// Move every track of take `recording_id` by `delta_ms` (an edit moved
+    /// the take's audio on its timeline).
+    pub fn shift_tracks(&mut self, recording_id: &str, delta_ms: i64) -> Result<()> {
+        if delta_ms != 0 {
+            self.conn.execute(
+                "UPDATE recording_tracks SET offset_ms = offset_ms + ?1 WHERE recording_id = ?2",
+                params![delta_ms, recording_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Whether any row (session or take) still points at `file_name`.
+    pub fn track_file_in_use(&self, file_name: &str) -> Result<bool> {
+        self.conn
+            .prepare("SELECT 1 FROM recording_tracks WHERE file_name = ?1 LIMIT 1")?
+            .exists(params![file_name])
+    }
+
+    fn map_track(row: &rusqlite::Row<'_>) -> Result<TrackRow> {
+        Ok(TrackRow {
+            id: row.get("id")?,
+            recording_id: row.get("recording_id")?,
+            kind: row.get("kind")?,
+            name: row.get("name")?,
+            file_name: row.get("file_name")?,
+            offset_ms: row.get("offset_ms")?,
+            gain: row.get("gain")?,
+            muted: row.get::<_, i64>("muted")? != 0,
+            position: row.get("position")?,
+            duration_ms: row.get("duration_ms")?,
+        })
     }
 
     fn map_row(row: &rusqlite::Row<'_>) -> Result<RecordingRow> {
@@ -163,6 +412,8 @@ impl RecorderRepo {
             has_video: row.get::<_, i64>("has_video")? != 0,
             camera: row.get("camera")?,
             av_offset_ms: row.get("av_offset_ms")?,
+            ref_file_name: row.get("ref_file_name")?,
+            ref_offset_ms: row.get("ref_offset_ms")?,
         })
     }
 }
@@ -189,6 +440,8 @@ mod tests {
             has_video: false,
             camera: None,
             av_offset_ms: 0,
+            ref_file_name: None,
+            ref_offset_ms: 0,
         }
     }
 
@@ -241,6 +494,7 @@ mod tests {
         assert!(!old.has_video);
         assert_eq!(old.camera, None);
         assert_eq!(old.av_offset_ms, 0);
+        assert_eq!((old.ref_file_name, old.ref_offset_ms), (None, 0));
         // Re-opening an already-migrated schema must be a no-op.
         let r = RecorderRepo::new(r.conn).unwrap();
         assert_eq!(r.list().unwrap().len(), 1);
@@ -280,6 +534,101 @@ mod tests {
         let v = r.get("v").unwrap().unwrap();
         assert!(v.has_video);
         assert_eq!((v.camera, v.av_offset_ms), (None, 0));
+    }
+
+    #[test]
+    fn reference_roundtrips_and_shifts() {
+        let mut r = repo();
+        let mut v = sample("v", 100);
+        v.has_video = true;
+        v.ref_file_name = Some("v.ref.m4a".into());
+        v.ref_offset_ms = 12;
+        r.insert(&v).unwrap();
+        r.shift_ref_offset("v", -500).unwrap();
+        let got = r.get("v").unwrap().unwrap();
+        assert_eq!((got.ref_file_name.as_deref(), got.ref_offset_ms), (Some("v.ref.m4a"), -488));
+    }
+
+    fn track(id: &str, rec: Option<&str>, file: &str, position: i64) -> TrackRow {
+        TrackRow {
+            id: id.into(),
+            recording_id: rec.map(str::to_string),
+            kind: "file".into(),
+            name: format!("Track {id}"),
+            file_name: format!("backing/{file}.wav"),
+            offset_ms: 0,
+            gain: 1.0,
+            muted: false,
+            position,
+            duration_ms: 4000,
+        }
+    }
+
+    #[test]
+    fn session_and_take_tracks_are_separate_and_ordered() {
+        let mut r = repo();
+        r.insert_track(&track("s2", None, "b", 1)).unwrap();
+        r.insert_track(&track("s1", None, "a", 0)).unwrap();
+        r.insert_track(&track("t1", Some("rec-1"), "a", 0)).unwrap();
+        let session: Vec<_> = r.list_tracks(None).unwrap().into_iter().map(|t| t.id).collect();
+        assert_eq!(session, ["s1", "s2"]);
+        assert_eq!(r.list_tracks(Some("rec-1")).unwrap().len(), 1);
+        assert_eq!(r.next_track_position(None).unwrap(), 2);
+        assert_eq!(r.next_track_position(Some("rec-9")).unwrap(), 0);
+    }
+
+    #[test]
+    fn track_patch_updates_only_given_fields_and_clamps_gain() {
+        let mut r = repo();
+        r.insert_track(&track("s1", None, "a", 0)).unwrap();
+        r.update_track("s1", &TrackPatch { gain: Some(3.0), muted: Some(true), ..Default::default() })
+            .unwrap();
+        r.update_track("s1", &TrackPatch { offset_ms: Some(-250), ..Default::default() }).unwrap();
+        let t = r.get_track("s1").unwrap().unwrap();
+        assert_eq!((t.gain, t.muted, t.offset_ms, t.name.as_str()), (1.0, true, -250, "Track s1"));
+        r.update_track("s1", &TrackPatch { gain: Some(f64::NAN), ..Default::default() }).unwrap();
+        assert_eq!(r.get_track("s1").unwrap().unwrap().gain, 1.0);
+    }
+
+    #[test]
+    fn snapshot_copies_session_onto_a_take_with_shift() {
+        let mut r = repo();
+        let mut s = track("s1", None, "a", 0);
+        s.offset_ms = 100;
+        s.muted = true;
+        r.insert_track(&s).unwrap();
+        let mut n = 0;
+        let copied = r
+            .copy_tracks(None, "rec-1", 2400, || {
+                n += 1;
+                format!("t{n}")
+            })
+            .unwrap();
+        assert_eq!(copied, 1);
+        let t = &r.list_tracks(Some("rec-1")).unwrap()[0];
+        assert_eq!((t.id.as_str(), t.offset_ms, t.muted, t.file_name.as_str()), ("t1", 2500, true, "backing/a.wav"));
+        // The session itself is untouched.
+        assert_eq!(r.list_tracks(None).unwrap().len(), 1);
+        r.shift_tracks("rec-1", -500).unwrap();
+        assert_eq!(r.list_tracks(Some("rec-1")).unwrap()[0].offset_ms, 2000);
+    }
+
+    #[test]
+    fn deleting_a_take_drops_its_tracks_and_reports_files() {
+        let mut r = repo();
+        r.insert(&sample("rec-1", 100)).unwrap();
+        r.insert_track(&track("s1", None, "a", 0)).unwrap();
+        r.insert_track(&track("t1", Some("rec-1"), "a", 0)).unwrap();
+        r.insert_track(&track("t2", Some("rec-1"), "b", 1)).unwrap();
+        let files = r.delete("rec-1").unwrap();
+        assert_eq!(files, ["backing/a.wav", "backing/b.wav"]);
+        assert!(r.list_tracks(Some("rec-1")).unwrap().is_empty());
+        // `a` is still used by the session row, `b` is free.
+        assert!(r.track_file_in_use("backing/a.wav").unwrap());
+        assert!(!r.track_file_in_use("backing/b.wav").unwrap());
+        assert_eq!(r.delete_track("s1").unwrap().as_deref(), Some("backing/a.wav"));
+        assert_eq!(r.delete_track("s1").unwrap(), None);
+        assert!(!r.track_file_in_use("backing/a.wav").unwrap());
     }
 
     #[test]

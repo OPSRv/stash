@@ -35,7 +35,7 @@ interface ToolbarProps {
   onToggleTuner: () => void;
 }
 
-type View = 'chain' | 'live' | 'circle' | 'drums';
+type View = 'chain' | 'live';
 
 /** Editor header — a floating row on the canvas (no edge-to-edge strip):
  *  connection status pill · patch pill (prev / name / next) · master levels ·
@@ -57,8 +57,6 @@ export const Toolbar = ({
   const locked = useStore((s) => s.locked);
   const saveEnabled = useStore((s) => s.saveEnabled);
   const liveView = useStore((s) => s.liveView);
-  const circleView = useStore((s) => s.circleView);
-  const drumsView = useStore((s) => s.drumsView);
   const patchNames = useStore((s) => s.patchNames);
   const currentPatchNumber = useStore((s) => s.currentPatchNumber);
   const notify = useNotify();
@@ -71,9 +69,8 @@ export const Toolbar = ({
       ? 'Connecting…'
       : 'Connect GP-5';
 
-  const view: View = drumsView ? 'drums' : circleView ? 'circle' : liveView ? 'live' : 'chain';
-  const setView = (v: View) =>
-    setState({ liveView: v === 'live', circleView: v === 'circle', drumsView: v === 'drums' });
+  const view: View = liveView ? 'live' : 'chain';
+  const setView = (v: View) => setState({ liveView: v === 'live' });
 
   const dotClass = connected ? 'on' : connecting ? 'connecting' : '';
   const pill = 've-status-pill inline-flex h-12 min-w-0 items-center gap-2.5 rounded-full px-5 text-body font-medium whitespace-nowrap';
@@ -272,9 +269,8 @@ export const Toolbar = ({
         </IconButton>
       </div>
 
-      {/* ── View switch. Circle / Drums are standalone tools with no GP-5
-             dependency, so they stay reachable while the editor is locked;
-             Live mirrors the device and keeps the lock. ── */}
+      {/* ── View switch. Live mirrors the device and keeps the lock.
+             (Circle / Drums live in the Studio tab.) ── */}
       <SegmentedControl<View>
         ariaLabel="Editor view"
         className="ve-view-switch shrink-0"
@@ -283,8 +279,6 @@ export const Toolbar = ({
         options={[
           { value: 'chain', label: 'Chain', title: 'Signal chain editor' },
           { value: 'live', label: 'Live', title: 'Live performance view', disabled: locked && !liveView },
-          { value: 'circle', label: 'Circle', title: 'Circle of fifths' },
-          { value: 'drums', label: 'Drums', title: 'Drum machine' },
         ]}
       />
     </div>

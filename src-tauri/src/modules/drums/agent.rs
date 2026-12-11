@@ -1,6 +1,6 @@
 //! Agent surface — Drums: `/drums` + `drums_control`.
 //!
-//! The drum machine lives in the Valeton editor tab (Drums view) and owns
+//! The drum machine lives in the Studio tab (Drums section) and owns
 //! the patterns and audio engine; Rust only validates intent and forwards a
 //! `drums:remote` patch. The `drums_control` tool converts its typed args to
 //! the slash grammar, so `build_remote` is the single payload builder.
@@ -391,7 +391,7 @@ fn drums_card(remote: &DrumsRemote, ack: Option<&Value>, persisted: &DrumsState)
     let playing = ack.and_then(|v| v.get("playing")).and_then(Value::as_bool);
     match ack {
         None if is_status_only(remote) => {}
-        None => lines.push("⚠️ Драм-машина не відповіла — відкрий Stash → Valeton → Drums.".into()),
+        None => lines.push("⚠️ Драм-машина не відповіла — відкрий Stash → Studio → Drums.".into()),
         Some(a) => {
             if let Some(err) = a.get("error").and_then(Value::as_str).filter(|e| !e.is_empty()) {
                 lines.push(format!("⚠️ {err}"));
@@ -423,7 +423,7 @@ fn drums_card(remote: &DrumsRemote, ack: Option<&Value>, persisted: &DrumsState)
         lines.push(format!("💾 Експортовано: {path}"));
     }
     if ack.is_none() && is_status_only(remote) {
-        lines.push("💤 Драм-машина не відкрита — Stash → Valeton → Drums.".into());
+        lines.push("💤 Драм-машина не відкрита — Stash → Studio → Drums.".into());
     }
     Reply {
         text: lines.join("\n"),
@@ -466,7 +466,7 @@ impl CommandHandler for DrumsCmd {
         };
         let status_only = is_status_only(&remote);
         if !status_only {
-            reveal_tab(&ctx.app, "valeton-editor");
+            reveal_tab(&ctx.app, "studio");
         }
         let window = if remote.export.is_some() {
             std::time::Duration::from_secs(20)
@@ -592,7 +592,7 @@ impl Tool for DrumsControl {
         "drums_control"
     }
     fn description(&self) -> &'static str {
-        "Full control of the drum machine (step sequencer in the Valeton tab's Drums view) — \
+        "Full control of the drum machine (step sequencer in the Studio tab's Drums section) — \
          playback, BPM (absolute or relative), built-in preset grooves, meter, drum kit (acoustic = recorded jazz/studio, rock = big punchy recorded rock, electronic = synthesized analog drum machine), 1 or 2 bars, \
          swing, per-voice step patterns, clearing rows, per-voice mute and volume, master \
          volume, and audio export (WAV/MP3 into ~/Music/Stash/Drums). Any field you omit is left \

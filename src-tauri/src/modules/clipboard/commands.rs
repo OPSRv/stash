@@ -309,8 +309,9 @@ pub fn clipboard_paste(
         .unwrap_or(0);
     let item = to_string_err(paste_prepare(&state, id, now))?;
 
-    if let Some(win) = tauri::Manager::get_webview_window(&app, "popup") {
-        let _ = win.hide();
+    // Ghosts (alpha 0) instead of ordering out while a take is recording.
+    if let Some(win) = crate::resolve_popup(&app) {
+        crate::popup_ghost::hide(&app, &win);
     }
 
     let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;

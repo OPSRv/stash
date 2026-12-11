@@ -149,6 +149,24 @@ export const TAB_ICONS: Record<string, ReactNode> = {
       <path d="M20 16H6m0 0 3-3m-3 3 3 3" />
     </svg>
   ),
+  studio: (
+    /* Studio microphone on a stand — the recording / practice workspace. */
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="9" y="2.5" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0" />
+      <path d="M12 17.5V21.5M8.5 21.5h7" />
+    </svg>
+  ),
   'valeton-editor': (
     /* Guitar stompbox / multi-FX pedal — rounded chassis with two control
        knobs up top and a round footswitch below. Reads as a Valeton GP-5

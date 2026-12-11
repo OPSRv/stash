@@ -10,12 +10,13 @@ import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { Select } from '../../shared/ui/Select';
 import { Toggle } from '../../shared/ui/Toggle';
 import { IconButton } from '../../shared/ui/IconButton';
-import { MicIcon, SlidersIcon, VideoIcon } from '../../shared/ui/icons';
+import { MicIcon, PictureInPictureIcon, SlidersIcon, VideoIcon } from '../../shared/ui/icons';
 import { formatDuration } from '../../shared/format/duration';
 import { revealFile } from '../../shared/util/revealFile';
-import { GAIN_MAX, GAIN_MIN } from './recorder.constants';
+import { GAIN_MAX, GAIN_MIN, type DrumsRenderer } from './recorder.constants';
 import {
   recorderDelete,
+  recorderExportMix,
   recorderFinish,
   recorderList,
   recorderRename,
@@ -23,10 +24,14 @@ import {
 } from './api';
 import { cameraAvOffset } from './recorder.utils';
 import { useRecorderEngine } from './hooks/useRecorderEngine';
+import { useSessionTracks } from './hooks/useSessionTracks';
+import { getSharedAudioContext } from '../../shared/audio/sharedAudioContext';
 import { CameraPreview } from './components/CameraPreview';
 import { CountInDisplay } from './components/CountInDisplay';
 import { RecordingRow } from './components/RecordingRow';
+import { SessionTracks } from './components/SessionTracks';
 import { FxPanel } from './fx/FxPanel';
+import { useFloatPreview } from './float/useFloatPreview';
 import { useFx, useFxMeter } from './fx/useFx';
 import type { InputChannel, Recording, RecordMode } from './recorder.constants';
 import './recorder.css';
@@ -43,12 +48,14 @@ type RecorderRemote = {
   count_in?: number | null;
   /** Trim silence at the take's start & end when it's saved. */
   auto_trim?: boolean | null;
+  /** Show the camera in the floating preview window instead of the popup. */
+  float?: boolean | null;
   /** Echoed back on `recorder:remote:ack`; re-emits reuse the same id. */
   ack_id?: number | null;
 };
 
 // The player is only needed on demand — keep it (and its CSS-heavy tree) out of
-// the Valeton tab's initial chunk.
+// the Studio tab's initial chunk.
 const TakePlayer = lazy(() =>
   import('./components/TakePlayer').then((m) => ({ default: m.TakePlayer })),
 );
@@ -78,19 +85,36 @@ const CHANNEL_OPTIONS = [
 ] as const;
 
 type RecorderShellProps = {
-  /** When true the shell is hosted inside another tab (Valeton editor) — it
+  /** When true the shell is hosted inside another tab (Studio) — it
    *  sizes to its host panel and skips global keyboard shortcuts. Mirrors the
    *  Metronome's `embedded` contract. */
   embedded?: boolean;
   /** Where the live camera preview floats. The host passes an overlay layer
-   *  that stays visible across its views (pedal chain, drum machine), so the
-   *  framing is visible whatever you're playing along to. Falls back to the
+   *  that stays visible across its tool panes (metronome, drum machine), so
+   *  the framing is visible whatever you're playing along to. Falls back to the
    *  top of the panel itself. */
   previewHost?: HTMLElement | null;
+  /** Renders the Drum machine's groove for "+ Track → Drums groove". The
+   *  host injects it (Studio composes both modules); without it the option
+   *  is disabled. */
+  renderDrums?: DrumsRenderer;
 };
 
-export const RecorderShell = ({ embedded = false, previewHost = null }: RecorderShellProps) => {
+export const RecorderShell = ({
+  embedded = false,
+  previewHost = null,
+  renderDrums,
+}: RecorderShellProps) => {
   const engine = useRecorderEngine();
+  const session = useSessionTracks(renderDrums);
+  // The engine reads the session lanes at REC through a stable handle.
+  useEffect(() => {
+    engine.setBackingSource({
+      hasTracks: () => session.backingRef.current.hasTracks(),
+      prepare: (ctx) => session.backingRef.current.prepare(ctx),
+    });
+    return () => engine.setBackingSource(null);
+  }, [engine.setBackingSource, session.backingRef]);
   const fx = useFx();
   const [fxOpen, setFxOpen] = useState(false);
   const [saveNote, setSaveNote] = useState<SaveNote | null>(null);
@@ -145,6 +169,22 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
     refresh();
   }, [refresh]);
 
+  // Lanes of a saved take changed (player edit, assistant) — keep its row's
+  // copy current so the player / "Export mix" see the same lanes.
+  useEffect(() => {
+    // Debounced: a dragged gain slider in the player emits a change per step.
+    let timer: number | null = null;
+    const un = listen<{ recording_id?: string | null }>('recorder:tracks', (e) => {
+      if (!e.payload?.recording_id) return;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(refresh, 250);
+    });
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      void un.then((f) => f()).catch(() => {});
+    };
+  }, [refresh]);
+
   /** Prepend a new take (fresh capture or a cropped export) with its one-shot
    *  entrance animation. */
   const addRecording = useCallback((rec: Recording) => {
@@ -177,6 +217,9 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
         avOffsetMs: take.hasVideo ? cameraAvOffset(take.camera) : undefined,
         fx: take.fx,
         autoTrim: take.autoTrim,
+        reference: take.refSkewMs !== undefined ? { skew_ms: take.refSkewMs } : undefined,
+        backing:
+          take.backingAnchorMs !== undefined ? { anchor_ms: take.backingAnchorMs } : undefined,
       });
       if (saved.note) {
         setSaveNote({
@@ -193,16 +236,27 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
 
   // Agent surface — start/stop from the assistant / CLI, mirroring the
   // Metronome's `metronome:remote`. Only fires while this shell is mounted
-  // (i.e. the Valeton tab has been opened); capture is inherently UI-bound.
+  // (i.e. the Studio tab has been opened); capture is inherently UI-bound.
   // Bound once (engine + save read through refs) so there's no unsubscribe
   // gap on re-render; every payload is acked with the resulting phase so
   // Rust stops re-emitting, and re-emits are deduped by `ack_id`.
   const engineRef = useRef(engine);
   const stopAndSaveRef = useRef(stopAndSave);
+  const addRecordingRef = useRef(addRecording);
   useLayoutEffect(() => {
     engineRef.current = engine;
     stopAndSaveRef.current = stopAndSave;
+    addRecordingRef.current = addRecording;
   });
+  // A take created without the UI (assistant "export mix") — show it.
+  useEffect(() => {
+    const un = listen<Recording>('recorder:created', (e) => {
+      if (e.payload?.id) addRecordingRef.current(e.payload);
+    });
+    return () => {
+      void un.then((f) => f()).catch(() => {});
+    };
+  }, []);
   const lastAckRef = useRef<number | null>(null);
   useEffect(() => {
     const unlisten = listen<RecorderRemote>('recorder:remote', (e) => {
@@ -223,6 +277,7 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
         if (typeof p.backing === 'boolean') eng.setBacking(p.backing);
         if (typeof p.count_in === 'number') eng.setCountIn(p.count_in);
         if (typeof p.auto_trim === 'boolean') eng.setAutoTrim(p.auto_trim);
+        if (typeof p.float === 'boolean') setFloatRef.current(p.float);
         const wantStop = p.action === 'stop' || (p.action === 'toggle' && recording);
         const wantStart = p.action === 'start' || (p.action === 'toggle' && !recording);
         if (wantStop && recording) {
@@ -267,6 +322,19 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
         .catch(() => {});
     },
     [],
+  );
+
+  const [mixingId, setMixingId] = useState<string | null>(null);
+  const exportMix = useCallback(
+    (rec: Recording) => {
+      setMixingId(rec.id);
+      setSaveError(null);
+      recorderExportMix(rec.id)
+        .then(addRecording)
+        .catch((e) => setSaveError(`export mix: ${String(e)}`))
+        .finally(() => setMixingId(null));
+    },
+    [addRecording],
   );
 
   /** The player rewrote a take's file — swap it in and bump its revision. */
@@ -325,8 +393,29 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
   const fxLevel = useFxMeter(fx.active && recording, 'out');
   const level = fx.active ? fxLevel : engine.level;
 
+  const float = useFloatPreview({
+    video,
+    preview: engine.preview,
+    cameraId: engine.cameraId,
+    openPreview: engine.openPreview,
+    live: {
+      phase:
+        engine.phase === 'countin' || engine.phase === 'recording' || engine.phase === 'saving'
+          ? engine.phase
+          : 'idle',
+      elapsedMs: engine.elapsedMs,
+      level: recording ? level : 0,
+      countInBeat: countingIn ? engine.countInBeat : null,
+    },
+  });
+  const setFloatRef = useRef(float.setEnabled);
+  setFloatRef.current = float.setEnabled;
+
   // Release the camera once its preview can't be seen (host tab switched
   // away). An in-flight take keeps it — `closePreview` no-ops while recording.
+  // With "Float preview" on this only drops the popup's own (unshown) stream:
+  // the floating window owns a separate one and stays up (see
+  // `useFloatPreview`).
   const closePreviewRef = useRef(engine.closePreview);
   closePreviewRef.current = engine.closePreview;
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -357,7 +446,8 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
     void engine.openPreview();
   };
 
-  const preview = video && engine.preview && (
+  // With "Float preview" on, the camera shows in its own window instead.
+  const preview = video && engine.preview && !float.enabled && (
     <CameraPreview
       stream={engine.preview}
       recording={recording}
@@ -504,6 +594,18 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
       </span>
       <IconButton
         size="lg"
+        title={
+          float.enabled
+            ? 'Floating camera preview on — click to show it in the window'
+            : 'Float camera preview (always on top, any monitor)'
+        }
+        active={float.enabled}
+        onClick={() => float.setEnabled(!float.enabled)}
+      >
+        <PictureInPictureIcon size={18} />
+      </IconButton>
+      <IconButton
+        size="lg"
         title={fx.active ? `Plugin FX on · ${fxInput ?? 'interface'}` : 'Plugin FX (VST3 / AU)'}
         active={fx.active}
         onClick={() => setFxOpen(true)}
@@ -548,6 +650,10 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
             <Tooltip label={recordLabel}>
               <button
                 type="button"
+                // Warm the backing decode so REC never waits on it.
+                onPointerEnter={() => {
+                  if (!busy && session.tracks.length > 0) session.prefetch(getSharedAudioContext());
+                }}
                 onClick={() =>
                   recording || countingIn ? void stopAndSave() : void engine.start()
                 }
@@ -627,11 +733,26 @@ export const RecorderShell = ({ embedded = false, previewHost = null }: Recorder
                     onPlayVideo={() => setPlayingId(rec.id)}
                     revision={revisions[rec.id] ?? 0}
                     onDelete={() => requestDelete(rec)}
+                    onExportMix={() => exportMix(rec)}
+                    mixing={mixingId === rec.id}
                   />
                 ))}
               </div>
             )}
           </div>
+
+          <SessionTracks
+            tracks={session.tracks}
+            busy={session.busy}
+            error={session.error}
+            locked={busy}
+            canRenderDrums={session.canRenderDrums}
+            onAddFile={() => void session.addFile()}
+            onAddDrums={(bars) => void session.addDrums(bars).catch(() => {})}
+            onUpdate={session.update}
+            onRemove={session.remove}
+            onDismissError={session.clearError}
+          />
         </div>
       </Card>
 

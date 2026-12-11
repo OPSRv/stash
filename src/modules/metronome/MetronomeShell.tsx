@@ -47,7 +47,7 @@ const reshapeAccents = (current: boolean[], n: number): boolean[] => {
 };
 
 type MetronomeShellProps = {
-  /** When true the shell is hosted inside another tab (Valeton editor).
+  /** When true the shell is hosted inside another tab (Studio).
    *  The card fills its slot and manages its own overflow (the setup bay
    *  slides over the face), so the host needs no scroll wrapper; the global
    *  keyboard shortcuts are skipped — the host owns the keyboard. */
@@ -240,9 +240,9 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
   }, [patch]);
 
   // Keyboard shortcuts (only when this tab is active and no input is focused).
-  // Skipped when embedded — the host tab (Valeton editor) owns the keyboard
-  // and binds Space / digits / arrows to its own actions; sharing them would
-  // make both fire on one keypress.
+  // Skipped when embedded — the host tab (Studio) also hosts the Drums
+  // (Space) and Circle (arrows / Enter) shortcuts; sharing them would make
+  // two tools fire on one keypress.
   useEffect(() => {
     if (embedded) return;
     const onKey = (e: KeyboardEvent) => {

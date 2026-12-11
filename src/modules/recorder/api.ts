@@ -1,11 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { CropRect, Recording } from './recorder.constants';
+import type { BackingTrack, CropRect, Recording } from './recorder.constants';
 import type { FxDevices, FxPatch, FxPlugin, FxParam, FxStatus } from './fx/fx.types';
 
 export const recorderList = (): Promise<Recording[]> => invoke('recorder_list');
 
-/** Open a streamed take on disk; returns the take id for `recorderChunk`. */
-export const recorderBegin = (ext: string): Promise<string> => invoke('recorder_begin', { ext });
+/** Open a streamed take on disk; returns the take id for `recorderChunk`.
+ *  With `refOf` (an open take's id) it opens that take's camera-mic
+ *  reference sidecar instead — indexed by the main take's `recorderFinish`. */
+export const recorderBegin = (ext: string, refOf?: string): Promise<string> =>
+  invoke('recorder_begin', { ext, refOf });
 
 /** Append an encoded chunk. Sent as a raw IPC body — no JSON number array —
  *  so a 1080p camera stream stays cheap. */
@@ -29,6 +32,13 @@ export const recorderFinish = (args: {
   /** Cut leading / trailing silence (count-in pre-roll, the reach for Stop).
    *  When it trims, the returned `note` says how much. */
   autoTrim?: boolean;
+  /** A camera-mic reference was captured alongside (video takes): where its
+   *  t = 0 sits on the take's clock (reference start − main start, ms). */
+  reference?: { skew_ms: number };
+  /** Session backing tracks played under the take: where their t = 0 (the
+   *  downbeat, as heard and played along to) sits on the take file's clock
+   *  (ms). The backend snapshots the session lanes onto the take with it. */
+  backing?: { anchor_ms: number };
 }): Promise<Recording> => invoke('recorder_finish', args);
 
 /** Drop an open take and its partial file. */
@@ -63,6 +73,75 @@ export const recorderCrop = (args: {
 /** JPEG poster (`data:` URL) for a video take; null when unavailable. */
 export const recorderThumbnail = (id: string): Promise<string | null> =>
   invoke('recorder_thumbnail', { id });
+
+/** Peaks (0..255) of one track, placed on the take's timeline. */
+export type TrackWaveform = {
+  peaks: number[];
+  /** Where the track's t = 0 sits on the take's timeline (ms). */
+  start_ms: number;
+  duration_ms: number;
+};
+
+/** Waveform of the take's own audio or of its camera-mic reference — cached
+ *  on disk per file version, so only the first call decodes. */
+export const recorderWaveform = (id: string, track: 'audio' | 'reference'): Promise<TrackWaveform> =>
+  invoke('recorder_waveform', { id, track });
+
+/** `count` evenly spaced frames (`data:` JPEGs) + the take's frame rate. */
+export type TakeFilmstrip = { frames: string[]; fps: number | null };
+
+export const recorderFilmstrip = (id: string, count: number): Promise<TakeFilmstrip> =>
+  invoke('recorder_filmstrip', { id, count });
+
+/** Absolute target A/V offset (ms, > 0 = audio delayed) found by lining the
+ *  audio up with the camera-mic reference. Never changes the file. */
+export type AutoSyncResult = { offset_ms: number; confidence: number; confident: boolean };
+
+export const recorderAutosync = (id: string): Promise<AutoSyncResult> =>
+  invoke('recorder_autosync', { id });
+
+// ---- Backing tracks ----
+
+/** Lanes of take `recordingId`, or the pending session with `null`. */
+export const recorderTracks = (recordingId: string | null): Promise<BackingTrack[]> =>
+  invoke('recorder_tracks', { recordingId });
+
+/** Copy an audio file into the recorder's backing folder and add it as a lane
+ *  (of the session unless `recordingId`). */
+export const recorderTrackImport = (path: string, recordingId?: string): Promise<BackingTrack> =>
+  invoke('recorder_track_import', { path, recordingId });
+
+/** Add a rendered WAV (Drums groove) as a session lane. Raw IPC body; the
+ *  metadata rides in ASCII headers. */
+export const recorderTrackAddWav = (
+  wav: Uint8Array,
+  meta: { kind: 'drums' | 'file'; durationMs: number; bars?: number; bpm?: number },
+): Promise<BackingTrack> =>
+  invoke('recorder_track_add_wav', wav, {
+    headers: {
+      'x-track-kind': meta.kind,
+      'x-track-duration-ms': String(Math.round(meta.durationMs)),
+      ...(meta.bars ? { 'x-track-bars': String(meta.bars) } : {}),
+      ...(meta.bpm ? { 'x-track-bpm': String(meta.bpm) } : {}),
+    },
+  });
+
+export type BackingPatch = Partial<Pick<BackingTrack, 'name' | 'offset_ms' | 'gain' | 'muted'>>;
+
+export const recorderTrackUpdate = (id: string, patch: BackingPatch): Promise<BackingTrack> =>
+  invoke('recorder_track_update', { id, patch });
+
+/** Remove a lane; its file is deleted once no take references it. */
+export const recorderTrackRemove = (id: string): Promise<void> =>
+  invoke('recorder_track_remove', { id });
+
+/** Peaks of a backing file (cached on disk); `start_ms` is 0. */
+export const recorderTrackWaveform = (id: string): Promise<TrackWaveform> =>
+  invoke('recorder_track_waveform', { id });
+
+/** Render the take with its unmuted lanes mixed in as a NEW take. */
+export const recorderExportMix = (id: string): Promise<Recording> =>
+  invoke('recorder_export_mix', { id });
 
 export const recorderDelete = (id: string): Promise<void> =>
   invoke('recorder_delete', { id });
@@ -122,3 +201,46 @@ export const fxSetParam = (key: string, id: number, value: number): Promise<void
 /** Start capturing the processed signal into an open take. */
 export const fxRecordStart = (takeId: string): Promise<void> =>
   invoke('recorder_fx_record_start', { takeId });
+
+// ---- Floating camera preview + hidden-popup capture safety ----
+
+/** Tell Rust a take is counting in / recording / saving. While active the
+ *  popup is never ordered out (hidden = alpha 0 ghost) so WKWebView keeps
+ *  capturing at full speed. `phase` is re-broadcast app-wide as
+ *  `recorder:capture` (the screen fill light's auto mode listens). */
+export const recorderSetCaptureActive = (active: boolean, phase: string): Promise<void> =>
+  invoke('recorder_set_capture_active', { active, phase });
+
+// ---- Screen fill light (floating preview's light button) ----
+// The Light module owns these commands; the camera window calls them by name
+// so its bundle never pulls the Light module in.
+
+/** Light on/off snapshot (subset of `light:state`). */
+export type FloatLightState = { on: boolean };
+
+/** Event the Light module broadcasts on every change. */
+export const LIGHT_STATE_EVENT = 'light:state';
+
+export const floatLightGet = (): Promise<FloatLightState> => invoke('light_get');
+
+export const floatLightToggle = (): Promise<FloatLightState> => invoke('light_toggle');
+
+/** Show (or re-target) the floating preview on this camera. */
+export const cameraFloatOpen = (deviceId: string | null): Promise<void> =>
+  invoke('camera_float_open', { config: { deviceId } });
+
+/** Hide the floating preview and release its camera. */
+export const cameraFloatClose = (): Promise<void> => invoke('camera_float_close');
+
+/** Camera the floating preview should show right now (`null` = none). */
+export const cameraFloatConfig = (): Promise<{ deviceId: string | null } | null> =>
+  invoke('camera_float_config');
+
+/** Resize the floating preview (aspect locked, clamped by Rust). */
+export const cameraFloatResize = (width: number): Promise<[number, number]> =>
+  invoke('camera_float_resize', { width });
+
+/** REC / Stop / Show Stash from the floating preview. */
+export const cameraFloatCommand = (
+  action: 'start' | 'stop' | 'toggle' | 'show_stash',
+): Promise<void> => invoke('camera_float_command', { action });

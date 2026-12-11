@@ -1,17 +1,8 @@
-/* Recorder card — embedded in the Valeton editor's tools bay. Bento
-   language: one flat card, a big solid record button, a flat level bar,
-   takes as inner `--bg-elev` tiles. No glows, no hairline dividers; theme
-   aware through the global tokens only. */
-
-/* Static recording marker (danger = semantic "rolling"). */
-.recorder-rec-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: 9999px;
-  background: var(--color-danger-fg);
-}
+/* Recorder card — hosted by the Studio tab. Bento language: one flat card,
+   a big solid record button, a flat level bar, takes as inner `--bg-elev`
+   tiles. No glows, no hairline dividers; theme aware through the global
+   tokens only. The REC dot and count-in readout live in
+   `components/liveBadges.css` (shared with the floating camera window). */
 
 /* Card-header source pickers: the Select icon triggers wear the same filled
    36 px chip as `IconButton size="lg"`; the camera chip turns solid accent
@@ -223,7 +214,7 @@
   transform: scaleX(-1);
 }
 
-/* Floating variant — the host (Valeton editor) gives us a full-size overlay
+/* Floating variant — the host (Studio) gives us a full-size overlay
    layer; the preview docks in its top-right corner, 16:9, and only the preview
    itself takes pointer events so the views underneath stay usable. */
 .recorder-cam-float {
@@ -372,69 +363,173 @@
   background: var(--bg-pane);
 }
 
-.take-badge {
-  padding: 0 6px;
-  border-radius: 9999px;
-  color: rgb(var(--stash-accent-rgb));
-  background: var(--accent-soft);
-}
+/* ---- Take player tracks (ruler, filmstrip, audio, camera-mic reference) ---- */
 
-/* Timeline: a 24px hit area around a 4px rail. */
-.take-tl {
-  position: relative;
-  height: 24px;
-  flex-shrink: 0;
-  cursor: pointer;
-  touch-action: none;
-  border-radius: var(--r-md);
-}
-
-.take-tl-rail {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 9px;
-  height: 6px;
-  border-radius: 9999px;
-  background: var(--bg-track);
+/* Lanes sit on a nested `--bg-elev` surface inside the deck card (concentric
+   inner radius). Hairlines between lanes stay — they are the timeline grid,
+   not decoration. */
+.take-tracks-body {
+  border-radius: var(--r-card-inner);
+  background: var(--bg-elev);
   overflow: hidden;
 }
 
-.take-tl-played {
-  height: 100%;
-  background: rgb(var(--stash-accent-rgb));
+.take-tr-gutter {
+  width: 64px;
+  padding-left: 8px;
+  border-right: 0.5px solid var(--hairline);
 }
 
-.take-tl-region {
+.take-tr-ruler-gap {
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.take-tr-label {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-top: 0.5px solid var(--hairline);
+}
+
+/* The offset badge sits flush with the label column. */
+.take-tr-badge {
+  margin-left: -6px;
+}
+
+.take-tr-ruler {
+  position: relative;
+  height: 20px;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.take-tr-tick {
+  position: absolute;
+  top: 2px;
+  padding-left: 3px;
+  white-space: nowrap;
+  pointer-events: none;
+  border-left: 0.5px solid var(--hairline-strong);
+  line-height: 14px;
+}
+
+.take-tr-lane {
+  position: relative;
+  overflow: hidden;
+  border-top: 0.5px solid var(--hairline);
+  touch-action: none;
+}
+
+.take-tr-audio {
+  cursor: grab;
+}
+
+.take-tr-audio[data-dragging] {
+  cursor: grabbing;
+}
+
+.take-tr-audio[data-locked] {
+  cursor: default;
+}
+
+.take-lane-canvas {
+  color: var(--fg-mute);
+}
+
+.take-lane-canvas[data-tone='audio'] {
+  color: rgb(var(--stash-accent-rgb));
+}
+
+.take-lane-canvas[data-tone='backing'] {
+  color: var(--fg);
+  opacity: 0.7;
+}
+
+/* A muted backing lane stays draggable but reads as off. */
+.take-tr-backing[data-muted] .take-lane-canvas {
+  opacity: 0.25;
+}
+
+/* Session backing strip (under the take list): each lane is an inner
+   `--bg-elev` tile, like a take. */
+.recorder-backing-row {
+  background: var(--bg-elev);
+}
+
+.recorder-backing-row:hover {
+  background: color-mix(in srgb, var(--bg-elev) 92%, var(--fg));
+}
+
+.recorder-backing-row[data-muted] > span:first-child {
+  color: var(--fg-faint);
+}
+
+.take-film-tile {
+  background-size: cover;
+  background-position: center;
+  border-right: 0.5px solid var(--hairline);
+}
+
+/* Loading placeholder: fixed lane height, so data arriving never shifts layout. */
+@keyframes take-lane-shimmer {
+  from {
+    background-position: -240px 0;
+  }
+  to {
+    background-position: calc(100% + 240px) 0;
+  }
+}
+
+.take-lane-skeleton {
+  background: linear-gradient(90deg, transparent 0, var(--bg-hover) 120px, transparent 240px) no-repeat;
+  background-size: 240px 100%;
+  animation: take-lane-shimmer 1.4s linear infinite;
+}
+
+/* Loop / trim region: shade across every lane, grip strip on the ruler. */
+.take-tr-region {
   position: absolute;
   top: 0;
   bottom: 0;
 }
 
-.take-tl-head {
+.take-tr-region-grip {
   position: absolute;
-  top: 6px;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
-  border-radius: 9999px;
-  background: rgb(var(--stash-accent-rgb));
-  pointer-events: none;
+  bottom: 0;
+  height: 5px;
+  cursor: grab;
+  border-radius: 2px;
+}
+
+.take-tr-region-grip[data-dragging] {
+  cursor: grabbing;
+}
+
+.take-tr-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--fg);
 }
 
 /* IN / OUT markers: thin accent posts with a grab area wider than they look. */
-.take-tl-handle {
+.take-tr-handle {
   position: absolute;
-  top: 2px;
+  top: 0;
   width: 10px;
   height: 20px;
   margin-left: -5px;
   cursor: ew-resize;
   border-radius: 3px;
   outline: none;
+  z-index: 1;
 }
 
-.take-tl-handle::after {
+.take-tr-handle::after {
   content: '';
   position: absolute;
   left: 4px;
@@ -445,16 +540,26 @@
   background: rgb(var(--stash-accent-rgb));
 }
 
-.take-tl-hover {
+.take-tr-hover {
   position: absolute;
-  bottom: calc(100% + 2px);
+  top: calc(100% + 2px);
   transform: translateX(-50%);
   padding: 1px 6px;
   border-radius: var(--r-md);
   white-space: nowrap;
   pointer-events: none;
+  z-index: 2;
   color: var(--fg);
   background: var(--bg-elev);
+  border: 0.5px solid var(--hairline-strong);
+  box-shadow: var(--sh-floating);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .take-lane-skeleton {
+    animation: none;
+    background: var(--bg-hover);
+  }
 }
 
 /* Video-take thumbnail in the take list. */
@@ -484,64 +589,6 @@
   }
 }
 
-/* ---- Count-in ---- */
-
-.recorder-countin {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-.recorder-countin-num {
-  display: inline-block;
-  font-weight: 600;
-  color: var(--fg);
-  animation: recorder-countin-pop 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-
-.recorder-countin[data-variant='transport'] .recorder-countin-num {
-  font-size: var(--text-display);
-  line-height: var(--text-display--line-height);
-  font-weight: 300;
-}
-
-/* Over the camera: big digit on a round theme-aware scrim chip, so it
-   reads on any picture without a glow. */
-.recorder-countin[data-variant='overlay'] .recorder-countin-num {
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 96px;
-  border-radius: 9999px;
-  font-size: 64px;
-  color: var(--fg);
-  background: color-mix(in srgb, var(--bg-window) 72%, transparent);
-}
-
-.recorder-countin[data-variant='overlay'] .recorder-countin-wait {
-  padding: 2px 8px;
-  border-radius: 9999px;
-  color: var(--fg);
-  background: color-mix(in srgb, var(--bg-window) 72%, transparent);
-}
-
-/* Accented downbeat. */
-.recorder-countin .recorder-countin-num[data-downbeat] {
-  color: rgb(var(--stash-accent-rgb));
-}
-
-@keyframes recorder-countin-pop {
-  from {
-    opacity: 0.4;
-    transform: scale(1.35);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 /* Informational save note (auto-trim) — fades out before it is removed. */
 .recorder-note-transient {
   animation: recorder-note-out 600ms ease 4400ms forwards;
@@ -554,7 +601,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .recorder-countin-num,
   .recorder-note-transient {
     animation: none;
   }

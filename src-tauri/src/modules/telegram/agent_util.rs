@@ -87,6 +87,7 @@ pub const KNOWN_TABS: &[&str] = &[
     "ai",
     "telegram",
     "valeton-editor",
+    "studio",
     "music",
     "downloads",
     "pomodoro",
@@ -692,10 +693,11 @@ mod tests {
     }
 
     #[test]
-    fn known_tabs_include_valeton_and_pomodoro() {
+    fn known_tabs_include_valeton_studio_and_pomodoro() {
         // The metronome no longer has its own tab — it lives inside the
-        // Valeton editor — so `/metronome` reveals `valeton-editor`.
+        // Studio tab — so `/metronome` reveals `studio`.
         assert!(KNOWN_TABS.contains(&"valeton-editor"));
+        assert!(KNOWN_TABS.contains(&"studio"));
         assert!(KNOWN_TABS.contains(&"pomodoro"));
         assert!(!KNOWN_TABS.contains(&"metronome"));
     }

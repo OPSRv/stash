@@ -244,7 +244,7 @@ const HELP_CATEGORIES: &[(&str, &[&str])] = &[
     ),
     (
         "🎵 Музика",
-        &["music", "metronome", "drums", "tuner", "record", "valeton", "stems", "bpm"],
+        &["music", "metronome", "drums", "tuner", "record", "fx", "light", "valeton", "stems", "bpm"],
     ),
     ("📁 Файли та медіа", &["dl", "tr"]),
     (
@@ -542,6 +542,7 @@ mod tests {
             include_str!("../downloader/agent.rs"),
             include_str!("../drums/agent.rs"),
             include_str!("../keepawake/agent.rs"),
+            include_str!("../light/agent.rs"),
             include_str!("../metronome/agent.rs"),
             include_str!("../music/agent.rs"),
             include_str!("../notes/agent.rs"),

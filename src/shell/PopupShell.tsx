@@ -33,6 +33,7 @@ import {
 } from '../modules/downloader/api';
 import { setTranslatorSettings } from '../modules/translator/api';
 import { canvasSetCaptureShortcuts } from '../modules/canvas/api';
+import { lightOff, subscribeLightOn } from '../modules/light/api';
 import { Cheatsheet } from '../shared/ui/Cheatsheet';
 import { GlobeLoader } from '../shared/ui/GlobeLoader';
 import { GlobalSearch } from '../shared/ui/GlobalSearch';
@@ -376,6 +377,17 @@ export const PopupShell = () => {
     };
   }, []);
 
+  // Screen fill light: while it's on, Esc turns it off instead of hiding the
+  // popup (a ref, so the keydown handler stays synchronous).
+  const lightOnRef = useRef(false);
+  useEffect(
+    () =>
+      subscribeLightOn((on) => {
+        lightOnRef.current = on;
+      }),
+    [],
+  );
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -392,6 +404,13 @@ export const PopupShell = () => {
         // A local handler already absorbed the Escape (cancel rename,
         // clear search, dismiss banner, modal close, etc.) — defer to it.
         if (e.defaultPrevented) return;
+        // Light on → the first Esc puts it out; the next one hides as usual.
+        if (lightOnRef.current) {
+          e.preventDefault();
+          lightOnRef.current = false;
+          void lightOff().catch(() => {});
+          return;
+        }
         // Esc always dismisses the popup, regardless of focus target —
         // including inside inputs / textareas. Use Tab or click-out to
         // blur without hiding.

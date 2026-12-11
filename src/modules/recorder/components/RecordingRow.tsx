@@ -10,6 +10,7 @@ import {
   StarIcon,
   TrashIcon,
   VideoIcon,
+  WaveformIcon,
 } from '../../../shared/ui/icons';
 import { formatDuration } from '../../../shared/format/duration';
 import { shortDeviceLabel } from '../../../shared/util/deviceLabel';
@@ -29,6 +30,11 @@ type Props = {
   onPlayVideo: () => void;
   /** Bumped when the file was rewritten in place — busts the poster cache. */
   revision?: number;
+  /** Render the take with its backing lanes mixed in as a new take. Shown
+   *  only when the take has an audible lane. */
+  onExportMix?: () => void;
+  /** An export of this take is running. */
+  mixing?: boolean;
 };
 
 const formatWhen = (epochMs: number): string => {
@@ -50,6 +56,8 @@ export const RecordingRow = ({
   onDelete,
   onPlayVideo,
   revision = 0,
+  onExportMix,
+  mixing = false,
 }: Props) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(rec.name);
@@ -161,6 +169,22 @@ export const RecordingRow = ({
         {rec.has_video && (
           <IconButton onClick={onPlayVideo} title="Play video">
             <PlayIcon size={13} />
+          </IconButton>
+        )}
+
+        {onExportMix && rec.tracks?.some((t) => !t.muted && t.gain > 0) && (
+          <IconButton
+            onClick={onExportMix}
+            disabled={mixing}
+            title={
+              mixing
+                ? 'Exporting the mix…'
+                : `Export mix — a new take with ${rec.tracks.length} backing track${
+                    rec.tracks.length === 1 ? '' : 's'
+                  } mixed in`
+            }
+          >
+            <WaveformIcon size={13} className={mixing ? 'motion-safe:animate-pulse' : undefined} />
           </IconButton>
         )}
 

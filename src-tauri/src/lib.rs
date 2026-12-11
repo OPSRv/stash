@@ -2,6 +2,8 @@ mod backup;
 mod modules;
 #[cfg(target_os = "macos")]
 mod nspanel;
+mod platform;
+mod popup_ghost;
 mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,6 +63,9 @@ impl PopupPositionState {
 /// snaps under the tray icon. Always sets `suppress_next_moved` so the move
 /// we just performed isn't mistaken for a user drag.
 fn position_popup(win: &tauri::Window, state: &PopupPositionState) {
+    // Every show path runs through here: drop a recording-time ghost first
+    // so the shown popup is visible and clickable again.
+    popup_ghost::reveal(win.app_handle());
     let snapshot = state.data.lock().unwrap().clone();
     state.suppress_next_moved.store(true, Ordering::SeqCst);
     if snapshot.user_moved {
@@ -103,7 +108,7 @@ fn popup_position_status(state: tauri::State<'_, Arc<PopupPositionState>>) -> bo
 #[tauri::command]
 fn hide_popup(app: tauri::AppHandle) {
     if let Some(win) = resolve_popup(&app) {
-        let _ = win.hide();
+        popup_ghost::hide(&app, &win);
     }
 }
 
@@ -123,26 +128,14 @@ fn set_popup_pinned(app: tauri::AppHandle, pinned: bool) {
     if let Some(auto_hide) = app.try_state::<Arc<PopupAutoHide>>() {
         auto_hide.0.store(!pinned, Ordering::SeqCst);
     }
-    #[cfg(target_os = "macos")]
-    {
-        use tauri_nspanel::ManagerExt;
-        if let Ok(panel) = app.get_webview_panel("popup") {
-            // NSStatusWindowLevel = 25, above normal windows (0), floating
-            // panels (3) and the menu bar (24). Combined with the
-            // `FullScreenAuxiliary` collection behaviour set at panel
-            // creation, the popup stays above fullscreen apps too. When
-            // unpinned we drop back to NSFloatingWindowLevel = 3 (the
-            // floating-panel default).
-            let level: i64 = if pinned { 25 } else { 3 };
-            panel.set_level(level);
-            // Re-pin "stay visible when this app deactivates". We set it
-            // once at panel creation, but AppKit can reset the flag when
-            // the level changes, and missing this is why a pinned popup
-            // would disappear the moment the user clicked into Xcode /
-            // Chrome / Finder. Explicit re-apply keeps the contract.
-            panel.set_hides_on_deactivate(false);
-        }
-    }
+    // NSStatusWindowLevel = 25, above normal windows (0), floating panels
+    // (3) and the menu bar (24). Combined with the `FullScreenAuxiliary`
+    // collection behaviour set at panel creation, the popup stays above
+    // fullscreen apps too. Unpinned drops back to NSFloatingWindowLevel = 3;
+    // while the screen fill light is on the popup sits above the light
+    // either way. `hidesOnDeactivate` is re-applied with the level. See
+    // `platform::window_level`.
+    platform::window_level::set_popup_pinned(&app, pinned);
     #[cfg(not(target_os = "macos"))]
     if let Some(win) = resolve_popup(&app) {
         let _ = win.set_always_on_top(pinned);
@@ -210,8 +203,12 @@ use modules::recorder::commands::{
     recorder_abort, recorder_begin, recorder_chunk, recorder_crop, recorder_delete, recorder_finish,
     recorder_list,
     recorder_rename, recorder_set_av_offset, recorder_set_favorite, recorder_thumbnail,
-    recorder_trim,
+    recorder_trim, recorder_waveform, recorder_filmstrip, recorder_autosync,
     RecorderState,
+};
+use modules::recorder::backing::{
+    recorder_export_mix, recorder_track_add_wav, recorder_track_import, recorder_track_remove,
+    recorder_track_update, recorder_track_waveform, recorder_tracks,
 };
 use modules::recorder::fx::commands::{
     recorder_fx_add, recorder_fx_bypass, recorder_fx_devices, recorder_fx_enable,
@@ -219,7 +216,14 @@ use modules::recorder::fx::commands::{
     recorder_fx_plugins, recorder_fx_record_start, recorder_fx_remove, recorder_fx_set_config,
     recorder_fx_set_param, recorder_fx_status,
 };
+use modules::recorder::float::{
+    camera_float_close, camera_float_command, camera_float_config, camera_float_open,
+    camera_float_resize, recorder_set_capture_active, CameraFloatState,
+};
 use modules::recorder::repo::RecorderRepo;
+use modules::light::commands::{
+    light_displays, light_get, light_off, light_on, light_set, light_toggle, light_window_config,
+};
 use modules::valeton::commands::{
     valeton_connect_ble, valeton_connect_usb, valeton_disconnect, valeton_generate_preset,
     valeton_save_file, valeton_send, valeton_usb_present, ValetonState,
@@ -428,7 +432,7 @@ pub fn run() {
                     // tray / ⌘⇧V toggle / parent's Esc handler.
                     "hide" => {
                         if let Some(win) = resolve_popup(app) {
-                            let _ = win.hide();
+                            popup_ghost::hide(app, &win);
                         }
                     }
                     // Meta-chorded keys captured inside the child webview and
@@ -544,6 +548,14 @@ pub fn run() {
                         // switch" feel a lot better than redirecting
                         // through a tab.
                         let _ = modules::voice::popup::voice_popup_toggle(app.clone());
+                    } else if shortcut.matches(
+                        Modifiers::CONTROL | Modifiers::ALT,
+                        tauri_plugin_global_shortcut::Code::KeyL,
+                    ) {
+                        // ⌃⌥L: screen fill light on / off from anywhere.
+                        // Runs on the main thread — hand off to the light's
+                        // worker (window work waits on the main thread).
+                        modules::light::toggle_async(app);
                     } else if modules::canvas::shortcuts::is_image(app, shortcut) {
                         // Capture → Image. screencapture blocks until the user
                         // finishes selecting, so run it off the shortcut thread;
@@ -783,6 +795,29 @@ pub fn run() {
             recorder_trim,
             recorder_thumbnail,
             recorder_crop,
+            recorder_waveform,
+            recorder_filmstrip,
+            recorder_autosync,
+            recorder_tracks,
+            recorder_track_import,
+            recorder_track_add_wav,
+            recorder_track_update,
+            recorder_track_remove,
+            recorder_track_waveform,
+            recorder_export_mix,
+            recorder_set_capture_active,
+            camera_float_open,
+            camera_float_close,
+            camera_float_config,
+            camera_float_resize,
+            camera_float_command,
+            light_displays,
+            light_get,
+            light_set,
+            light_on,
+            light_off,
+            light_toggle,
+            light_window_config,
             recorder_fx_status,
             recorder_fx_install,
             recorder_fx_plugins,
@@ -1081,7 +1116,7 @@ pub fn run() {
             let tuner_path = data_dir.join("tuner.json");
             app.manage(TunerStateHandle::new(tuner_path));
 
-            // Recorder — embedded in the Valeton editor. Metadata in its own
+            // Recorder — embedded in the Studio tab. Metadata in its own
             // SQLite store, the encoded takes on disk under `recorder/`. That
             // dir is registered as an Audio + Video root (camera takes are
             // `.mp4`/`.webm`) so playback rides the shared media server via
@@ -1102,6 +1137,13 @@ pub fn run() {
             // Plugin FX: the VST3/AU host sidecar lives under `fxhost/` and is
             // only spawned when the user turns FX on.
             app.manage(modules::recorder::fx::FxState::new(data_dir.join("fxhost")));
+            // Floating camera preview window — geometry persisted across runs.
+            app.manage(CameraFloatState::load(data_dir.join("camera_float.json")));
+            // Screen fill light — settings in light.json; restores any display
+            // brightness a crashed run left boosted, then follows the
+            // Recorder's capture lifecycle for auto mode.
+            app.manage(modules::light::LightState::load(&data_dir));
+            modules::light::init(app.handle());
 
             // Valeton GP-5 editor — USB-MIDI / BLE transport bridge state.
             app.manage(ValetonState::new());
@@ -1208,6 +1250,7 @@ pub fn run() {
             modules::drums::agent::register_commands(&telegram_state, app.handle());
             modules::tuner::agent::register_commands(&telegram_state, app.handle());
             modules::recorder::agent::register_commands(&telegram_state, app.handle());
+            modules::light::agent::register_commands(&telegram_state, app.handle());
             modules::valeton::agent::register_commands(&telegram_state, app.handle());
 
             modules::notes::agent::register_commands(&telegram_state, app.handle());
@@ -1347,6 +1390,12 @@ pub fn run() {
                 app.global_shortcut().register(toggle)?;
                 app.global_shortcut().register(notes)?;
                 app.global_shortcut().register(voice)?;
+                // ⌃⌥L toggles the screen fill light. Best-effort: another app
+                // owning the combo mustn't abort boot.
+                let light = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL);
+                if let Err(e) = app.global_shortcut().register(light) {
+                    tracing::warn!(error = %e, "light: ⌃⌥L shortcut unavailable");
+                }
                 // Canvas capture shortcuts are user-rebindable (Settings →
                 // Canvas), so they're registered through the canvas module's
                 // state rather than hardcoded. Defaults avoid the native macOS
@@ -1359,6 +1408,7 @@ pub fn run() {
                 );
             }
 
+            app.manage(popup_ghost::PopupGhost::default());
             let auto_hide = Arc::new(PopupAutoHide(AtomicBool::new(true)));
             app.manage(Arc::clone(&auto_hide));
             let voice_auto_hide = Arc::new(VoicePopupAutoHide::default());
@@ -1413,7 +1463,8 @@ pub fn run() {
                 win.on_window_event(move |event| match event {
                     WindowEvent::Focused(false) => {
                         if auto_hide_clone.0.load(Ordering::SeqCst) {
-                            let _ = win_clone.hide();
+                            // Ghosts instead of hiding while a take records.
+                            popup_ghost::hide(&app_handle, &win_clone.as_ref().window());
                         }
                     }
                     WindowEvent::Moved(pos) => {
@@ -1475,6 +1526,12 @@ pub fn run() {
                 if let Some(media) = app_handle.try_state::<Arc<MediaServerState>>() {
                     media.stop();
                 }
+                // Flush the floating preview's last (throttled) move / resize.
+                if let Some(float) = app_handle.try_state::<CameraFloatState>() {
+                    float.save();
+                }
+                // Put displays the light boosted back to their own brightness.
+                modules::light::shutdown(app_handle);
             }
         });
 }
@@ -1800,11 +1857,11 @@ fn run_monitor(
 }
 
 fn toggle_popup(win: &tauri::Window, pos_state: &PopupPositionState) {
-    match win.is_visible() {
-        Ok(true) => {
-            let _ = win.hide();
-        }
-        _ => {
+    let app = win.app_handle();
+    // A recording-time ghost counts as hidden, so the hotkey brings it back.
+    match popup_ghost::is_shown(app, win) {
+        true => popup_ghost::hide(app, win),
+        false => {
             position_popup(win, pos_state);
             let _ = win.show();
             let _ = win.set_focus();

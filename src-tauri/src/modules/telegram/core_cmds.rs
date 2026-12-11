@@ -227,6 +227,7 @@ fn dashboard_keyboard(page: u8) -> InlineKeyboard {
                 InlineButton::new("🛠 Dev", "navigate:dev"),
                 InlineButton::new("🔧 Settings", "navigate:settings"),
             ],
+            vec![InlineButton::new("🎙 Studio", "navigate:studio")],
         ],
     };
     // Footer row is shared: Refresh self + paginate. Arrows wrap around

@@ -1,4 +1,4 @@
-/* Drums step grid — bento flat language. Cells are flat neutral tiles on
+/* Drums step grid (hosted by the Studio tab) — bento flat language. Cells are flat neutral tiles on
  * the pattern card: off = `--bg-elev` (every other beat group on
  * `--bg-track` so the eye counts beats), hit = half-strength accent,
  * accent = solid accent. The sounding column is marked with flat fills
