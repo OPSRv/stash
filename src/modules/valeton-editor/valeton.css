@@ -146,7 +146,7 @@
   -webkit-backdrop-filter: var(--ve-glass-blur-soft);
   box-shadow: var(--ve-glass-hi);
 }
-/* Напівпрозора скляна панель (recorder-слот, модалка). */
+/* Напівпрозора скляна панель (модалка). */
 .valeton-root .ve-panel {
   border: 1px solid var(--ve-glass-border);
   background: linear-gradient(160deg, var(--ve-glass-2) 0%, var(--ve-glass) 100%);

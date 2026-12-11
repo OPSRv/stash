@@ -25,7 +25,14 @@ export const foldTail = (data: Float32Array, loopFrames: number): Float32Array =
   return data.subarray(0, loopFrames);
 };
 
-export const renderLoopWav = async (s: DrumsState, bars: number): Promise<Uint8Array> => {
+/** `seamless: false` keeps the tail at the end instead of folding it onto the
+ *  start — a one-shot groove (a backing track under a take) must begin on a
+ *  clean first beat and ring out naturally after the last bar. */
+export const renderLoopWav = async (
+  s: DrumsState,
+  bars: number,
+  { seamless = true }: { seamless?: boolean } = {},
+): Promise<Uint8Array> => {
   const loopS = loopSeconds(s, bars);
   const loopFrames = Math.round(loopS * SAMPLE_RATE);
   const total = loopFrames + Math.ceil(MAX_TAIL_S * SAMPLE_RATE);
@@ -48,7 +55,9 @@ export const renderLoopWav = async (s: DrumsState, bars: number): Promise<Uint8A
   }
   const rendered = await ctx.startRendering();
 
-  const channels = [0, 1].map((c) => foldTail(rendered.getChannelData(c), loopFrames));
+  const channels = [0, 1].map((c) =>
+    seamless ? foldTail(rendered.getChannelData(c), loopFrames) : rendered.getChannelData(c),
+  );
   // Clip guard: the compressor tames peaks but a dense pattern + accents
   // can still poke over full scale once tails are folded in.
   let peak = 0;

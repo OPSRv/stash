@@ -96,14 +96,29 @@ const terminalShortcuts: ShortcutGroup = {
   ],
 };
 
+/** Global shortcuts plus the per-tab ones (all tabs when `tab` is unset). */
+const appGroups = (tab?: string): ShortcutGroup[] => {
+  const groups: ShortcutGroup[] = [globalShortcuts];
+  if (!tab || tab === 'clipboard') groups.push(clipboardShortcuts);
+  if (!tab || tab === 'web') groups.push(webShortcuts);
+  if (!tab || tab === 'downloads') groups.push(downloadsShortcuts);
+  if (!tab || tab === 'terminal') groups.push(terminalShortcuts);
+  if (!tab || tab === 'canvas') groups.push(canvasShortcuts);
+  return groups;
+};
+
 export const Cheatsheet = ({
   open,
   onClose,
   tab,
+  groups: customGroups,
 }: {
   open: boolean;
   onClose: () => void;
   tab?: string;
+  /** Show only these groups instead of the global + per-tab ones — for a
+   *  modal surface with its own keyboard map (e.g. the take player). */
+  groups?: ShortcutGroup[];
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(panelRef, open, { initialFocus: 'first' });
@@ -121,12 +136,7 @@ export const Cheatsheet = ({
 
   if (!open) return null;
 
-  const groups: ShortcutGroup[] = [globalShortcuts];
-  if (!tab || tab === 'clipboard') groups.push(clipboardShortcuts);
-  if (!tab || tab === 'web') groups.push(webShortcuts);
-  if (!tab || tab === 'downloads') groups.push(downloadsShortcuts);
-  if (!tab || tab === 'terminal') groups.push(terminalShortcuts);
-  if (!tab || tab === 'canvas') groups.push(canvasShortcuts);
+  const groups: ShortcutGroup[] = customGroups ?? appGroups(tab);
 
   return (
     <div

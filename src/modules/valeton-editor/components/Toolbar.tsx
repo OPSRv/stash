@@ -67,8 +67,6 @@ export const Toolbar = ({
   const locked = useStore((s) => s.locked);
   const saveEnabled = useStore((s) => s.saveEnabled);
   const liveView = useStore((s) => s.liveView);
-  const circleView = useStore((s) => s.circleView);
-  const drumsView = useStore((s) => s.drumsView);
   const patchNames = useStore((s) => s.patchNames);
   const currentPatchNumber = useStore((s) => s.currentPatchNumber);
   const notify = useNotify();
@@ -289,36 +287,9 @@ export const Toolbar = ({
             disabled={locked}
             aria-pressed={liveView}
             title="Live performance view"
-            onClick={() => setState({ liveView: !liveView, circleView: false, drumsView: false })}
+            onClick={() => setState({ liveView: !liveView })}
           >
             Live
-          </button>
-          {/* Circle of fifths is a standalone music-theory tool (its own
-              store + Rust command) with no dependency on the GP-5 — so it
-              stays reachable while the editor is `locked` (no device / still
-              connecting). Live, by contrast, mirrors the device's live state
-              and keeps the lock. */}
-          <button
-            type="button"
-            data-id="circle_switch"
-            className={`seg-btn px-3 ${circleView ? 'active' : ''}`}
-            aria-pressed={circleView}
-            title="Circle of fifths"
-            onClick={() => setState({ circleView: !circleView, liveView: false, drumsView: false })}
-          >
-            Circle
-          </button>
-          {/* Drum machine — standalone like Circle, so it stays reachable
-              without a connected GP-5. */}
-          <button
-            type="button"
-            data-id="drums_switch"
-            className={`seg-btn px-3 ${drumsView ? 'active' : ''}`}
-            aria-pressed={drumsView}
-            title="Drum machine"
-            onClick={() => setState({ drumsView: !drumsView, liveView: false, circleView: false })}
-          >
-            Drums
           </button>
         </div>
 

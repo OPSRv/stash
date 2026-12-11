@@ -552,3 +552,11 @@ export const CropIcon = ({ size = 14, className }: IconProps) => (
     <path d="M18 22V8a2 2 0 0 0-2-2H2" />
   </svg>
 );
+
+/** Picture-in-picture — pop a view out into a floating window. */
+export const PictureInPictureIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" />
+  </svg>
+);

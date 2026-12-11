@@ -34,6 +34,7 @@ export const TAB_ICON_COLORS: Record<string, string> = {
   web: '#818cf8',
   telegram: '#3ba9ee',
   music: '#fb7185',
+  studio: '#e879f9',
   separator: '#22d3ee',
   converter: '#facc15',
   'valeton-editor': '#5b9dff',
@@ -169,6 +170,24 @@ export const TAB_ICONS: Record<string, ReactNode> = {
     >
       <path d="M4 8h14m0 0-3-3m3 3-3 3" />
       <path d="M20 16H6m0 0 3-3m-3 3 3 3" />
+    </svg>
+  ),
+  studio: (
+    /* Studio microphone on a stand — the recording / practice workspace. */
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="9" y="2.5" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0" />
+      <path d="M12 17.5V21.5M8.5 21.5h7" />
     </svg>
   ),
   'valeton-editor': (

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import { Button } from '../../../shared/ui/Button';
 import { CenterSpinner } from '../../../shared/ui/CenterSpinner';
+import { Cheatsheet, type ShortcutGroup } from '../../../shared/ui/Cheatsheet';
 import { ConfirmDialog } from '../../../shared/ui/ConfirmDialog';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { Input } from '../../../shared/ui/Input';
@@ -28,19 +29,35 @@ import {
 } from '../../../shared/ui/icons';
 import { formatDuration } from '../../../shared/format/duration';
 import { revealFile } from '../../../shared/util/revealFile';
-import { recorderCrop, recorderSetAvOffset, recorderStreamUrlAt, recorderTrim } from '../api';
-import { AV_OFFSET_LIMIT_MS, FRAME_SEC, PLAYER_MIRROR_KEY } from '../recorder.constants';
-import type { CropRect, Recording } from '../recorder.constants';
+import {
+  recorderAutosync,
+  recorderCrop,
+  recorderExportMix,
+  recorderSetAvOffset,
+  recorderStreamUrlAt,
+  recorderTrackUpdate,
+  recorderTrim,
+  type BackingPatch,
+} from '../api';
+import {
+  AV_OFFSET_LIMIT_MS,
+  FRAME_SEC,
+  PLAYER_MIRROR_KEY,
+  SHOW_REFERENCE_KEY,
+} from '../recorder.constants';
+import type { BackingTrack, CropRect, Recording } from '../recorder.constants';
 import {
   clampCropCenter,
   containedRect,
   cropFrameSize,
-  formatAvOffset,
   formatPreciseTime,
   rememberCameraAvOffset,
 } from '../recorder.utils';
+import { formatOffsetBadge } from '../tracks.utils';
 import { useAvPreview } from '../hooks/useAvPreview';
-import { TakeTimeline } from './TakeTimeline';
+import { useBackingWaves, useTakeTracks } from '../hooks/useTakeTracks';
+import { useBackingPlayback } from '../hooks/useBackingPlayback';
+import { TakeTracks } from './TakeTracks';
 import { CropFrame } from './CropFrame';
 
 type Speed = '0.5' | '0.75' | '1';
@@ -69,12 +86,70 @@ const SPEED_OPTIONS = [
   { value: '1', label: '1×', title: 'Normal speed' },
 ] as const;
 
-const FRAME_MS = Math.round(FRAME_SEC * 1000);
 /** Regions this close to the take's edges count as "the whole take". */
 const EDGE_EPS_SEC = 0.01;
 const MIN_REGION_SEC = 0.1;
 
 type Region = { start: number; end: number };
+
+/** How long an auto-sync hint stays in the tracks toolbar (ms). */
+const HINT_MS = 6000;
+/** Auto-sync glide of the audio lane into place (ms). */
+const AUTO_GLIDE_MS = 320;
+
+const PLAYER_SHORTCUTS: ShortcutGroup[] = [
+  {
+    title: 'Playback',
+    items: [
+      { keys: ['Space'], label: 'Play / pause' },
+      { keys: [',', '.'], label: 'Previous / next frame' },
+      { keys: ['I', 'O'], label: 'Set loop / trim in / out at the playhead' },
+      { keys: ['L'], label: 'Loop' },
+      { keys: ['M'], label: 'Mute' },
+      { keys: ['F'], label: 'Fullscreen' },
+      { keys: ['C'], label: 'Crop frame' },
+      { keys: ['↑', '↓'], label: 'Previous / next video take' },
+    ],
+  },
+  {
+    title: 'A/V sync',
+    items: [
+      { keys: ['←', '→'], label: 'Audio one frame earlier / later' },
+      { keys: ['⇧←', '⇧→'], label: 'Audio 10 ms earlier / later' },
+      { keys: ['A'], label: 'Auto-sync to the camera mic' },
+      { keys: ['↵'], label: 'Apply the pending offset' },
+      { keys: ['Esc'], label: 'Cancel the pending offset (then close)' },
+      { keys: ['Drag'], label: 'Audio lane: shift — snaps to frames' },
+      { keys: ['⌥ Drag'], label: 'Audio lane: shift in 1 ms steps' },
+      { keys: ['Wheel', 'Pinch'], label: 'Zoom the tracks · sideways scroll pans' },
+    ],
+  },
+  {
+    title: 'Backing',
+    items: [
+      { keys: ['Drag'], label: 'Backing lane: move it — snaps to frames' },
+      { keys: ['⌥ Drag'], label: 'Backing lane: move it in 1 ms steps' },
+    ],
+  },
+  { title: 'Help', items: [{ keys: ['?'], label: 'This cheatsheet' }] },
+];
+
+const readShowReference = (): boolean => {
+  try {
+    return localStorage.getItem(SHOW_REFERENCE_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' &&
+  (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+
+/** Enter on these keeps its native meaning (activate / submit) instead of Apply. */
+const isInteractive = (el: Element | null): boolean =>
+  el instanceof HTMLElement &&
+  el.closest('button, a, input, select, textarea, [role="button"], [role="slider"], [role="tab"]') !== null;
 type Resume = { t: number; play: boolean };
 
 type Props = {
@@ -186,6 +261,19 @@ export const TakePlayer = ({
   const [cropDone, setCropDone] = useState<Recording | null>(null);
   const [videoDims, setVideoDims] = useState<{ w: number; h: number } | null>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number } | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  const [showReference, setShowReference] = useState(readShowReference);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [lanes, setLanes] = useState<BackingTrack[]>(rec.tracks ?? []);
+  const [mixBusy, setMixBusy] = useState(false);
+  const [mixError, setMixError] = useState<string | null>(null);
+  const [mixDone, setMixDone] = useState<Recording | null>(null);
+  // The parent's copy is the truth (refreshed on `recorder:tracks` and after
+  // every edit) — follow it.
+  useEffect(() => {
+    setLanes(rec.tracks ?? []);
+  }, [rec.tracks]);
 
   // A different take was opened (prev / next): reset per-take state.
   const [shownId, setShownId] = useState(rec.id);
@@ -194,6 +282,7 @@ export const TakePlayer = ({
     setRegion(null);
     setPending(rec.av_offset_ms);
     setSyncError(null);
+    setHint(null);
     setTrimError(null);
     setRenaming(false);
     setCurrent(0);
@@ -202,6 +291,8 @@ export const TakePlayer = ({
     setCropError(null);
     setCropDone(null);
     setVideoDims(null);
+    setMixError(null);
+    setMixDone(null);
   }
 
   const duration =
@@ -237,6 +328,49 @@ export const TakePlayer = ({
 
   useAvPreview({ videoRef, src: url, deltaMs: pending - applied, volume, muted });
 
+  const hasReference = rec.has_reference === true;
+  const tracks = useTakeTracks({
+    id: rec.id,
+    revision,
+    durationMs: rec.duration_ms,
+    hasVideo: rec.has_video,
+    withReference: showReference && hasReference,
+    ready: url !== null,
+  });
+  const laneWaves = useBackingWaves(lanes, url !== null);
+  useBackingPlayback({ videoRef, tracks: lanes, ready: url !== null, volume, muted });
+
+  /** Gain / mute / offset of a backing lane: instant locally, persisted in
+   *  the background; a failure falls back to the parent's copy. */
+  const updateLane = useCallback(
+    (id: string, patch: BackingPatch) => {
+      setLanes((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+      recorderTrackUpdate(id, patch).catch(() => setLanes(rec.tracks ?? []));
+    },
+    [rec.tracks],
+  );
+
+  const exportMix = async () => {
+    const id = rec.id;
+    setMixBusy(true);
+    setMixError(null);
+    setMixDone(null);
+    try {
+      const created = await recorderExportMix(id);
+      onCreated(created);
+      if (recIdRef.current === id) setMixDone(created);
+    } catch (e) {
+      if (recIdRef.current === id) setMixError(String(e));
+    } finally {
+      setMixBusy(false);
+    }
+  };
+  const audibleLanes = lanes.some((t) => !t.muted && t.gain > 0);
+
+  /** One frame of THIS take (its own rate once the filmstrip reports it). */
+  const frameSec = tracks.filmstrip?.fps ? 1 / tracks.filmstrip.fps : FRAME_SEC;
+  const frameMs = frameSec * 1000;
+
   // ---- transport ----
 
   const regionRef = useRef(region);
@@ -271,9 +405,9 @@ export const TakePlayer = ({
       const v = videoRef.current;
       if (!v) return;
       v.pause();
-      seek(v.currentTime + dir * FRAME_SEC);
+      seek(v.currentTime + dir * frameSec);
     },
-    [seek],
+    [seek, frameSec],
   );
 
   const skip = useCallback(
@@ -400,12 +534,91 @@ export const TakePlayer = ({
 
   // ---- A/V sync ----
 
-  const nudge = useCallback((ms: number) => {
-    setPending((p) => clampOffset(p + ms));
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const glideRef = useRef<number | null>(null);
+  const stopGlide = () => {
+    if (glideRef.current !== null) cancelAnimationFrame(glideRef.current);
+    glideRef.current = null;
+  };
+  useEffect(() => stopGlide, []);
+
+  /** Any user change of the pending offset (drag, keys, typed value). */
+  const changePending = useCallback((ms: number) => {
+    stopGlide();
+    setPending(clampOffset(ms));
     setSyncError(null);
   }, []);
 
+  const nudge = useCallback(
+    (ms: number) => changePending(pendingRef.current + ms),
+    [changePending],
+  );
+
+  /** Ease the audio lane into `target` — instant with reduced motion. */
+  const glideTo = useCallback((target: number) => {
+    stopGlide();
+    const from = pendingRef.current;
+    if (from === target || prefersReducedMotion()) {
+      setPending(target);
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / AUTO_GLIDE_MS);
+      const eased = 1 - (1 - k) ** 3;
+      setPending(Math.round(from + (target - from) * eased));
+      glideRef.current = k < 1 ? requestAnimationFrame(step) : null;
+    };
+    glideRef.current = requestAnimationFrame(step);
+  }, []);
+
+  const cancelPending = useCallback(() => changePending(applied), [changePending, applied]);
+
+  useEffect(() => {
+    if (!hint) return;
+    const t = window.setTimeout(() => setHint(null), HINT_MS);
+    return () => window.clearTimeout(t);
+  }, [hint]);
+
+  const autoSync = async () => {
+    if (!hasReference || autoBusy || syncBusy || trimBusy) return;
+    const id = rec.id;
+    setAutoBusy(true);
+    setHint(null);
+    try {
+      const found = await recorderAutosync(id);
+      if (recIdRef.current !== id) return;
+      if (!found.confident) {
+        setHint('Couldn’t find a sync point — clap once at the start of the take');
+      } else if (found.offset_ms === pendingRef.current) {
+        setHint('Already in sync');
+      } else {
+        setSyncError(null);
+        glideTo(found.offset_ms);
+        setHint(`Found ${formatOffsetBadge(found.offset_ms)} — Apply to keep it`);
+      }
+    } catch (e) {
+      if (recIdRef.current === id) setHint(`Auto-sync failed: ${String(e)}`);
+    } finally {
+      setAutoBusy(false);
+    }
+  };
+
+  const toggleReference = useCallback(() => {
+    setShowReference((on) => {
+      try {
+        localStorage.setItem(SHOW_REFERENCE_KEY, on ? '0' : '1');
+      } catch {
+        // best-effort preference
+      }
+      return !on;
+    });
+  }, []);
+
   const applySync = async () => {
+    if (pending === applied || syncBusy) return;
+    stopGlide();
     const v = videoRef.current;
     const id = rec.id;
     const target = pending;
@@ -576,17 +789,24 @@ export const TakePlayer = ({
           // In fullscreen, Esc leaves fullscreen first (the browser does it).
           const doc = document as FullscreenDoc;
           if (doc.fullscreenElement ?? doc.webkitFullscreenElement) return true;
-          // Layered dismiss: an open crop frame goes first.
-          if (cropOn) setCropOn(false);
+          // Layered dismiss: a pending offset, then the crop frame, then the player.
+          if (pending !== applied) cancelPending();
+          else if (cropOn) setCropOn(false);
           else onClose();
           return true;
         }
+        case 'Enter':
+          if (pending !== applied) void applySync();
+          return true;
+        case '?':
+          setSheetOpen(true);
+          return true;
         case ' ':
           if (!e.repeat) togglePlay();
           return true;
         case 'ArrowLeft':
         case 'ArrowRight':
-          skip((e.shiftKey ? 1 : 5) * (k === 'ArrowLeft' ? -1 : 1));
+          if (!syncBusy) nudge((e.shiftKey ? 10 : frameMs) * (k === 'ArrowLeft' ? -1 : 1));
           return true;
         case ',':
         case '<':
@@ -595,12 +815,6 @@ export const TakePlayer = ({
         case '.':
         case '>':
           stepFrame(1);
-          return true;
-        case '[':
-          nudge(-10);
-          return true;
-        case ']':
-          nudge(10);
           return true;
         case 'ArrowUp':
         case 'PageUp':
@@ -630,16 +844,22 @@ export const TakePlayer = ({
         case 'c':
           toggleCrop();
           return true;
+        case 'a':
+          void autoSync();
+          return true;
       }
       return false;
     };
   });
 
-  // Window capture listener: runs before PopupShell / Valeton / Drums handlers
+  // Window capture listener: runs before PopupShell / Studio tool / Drums handlers
   // and shields them while the player is open (a modal surface). Suspended
-  // while the trim confirmation owns the keyboard.
+  // while the trim confirmation owns the keyboard; the cheatsheet gets only
+  // Esc / ? (to close it) and Tab (its focus trap).
   const trimAskRef = useRef(trimAsk);
   trimAskRef.current = trimAsk;
+  const sheetOpenRef = useRef(sheetOpen);
+  sheetOpenRef.current = sheetOpen;
   useEffect(() => {
     const shield = (e: KeyboardEvent) => {
       e.stopPropagation();
@@ -647,11 +867,19 @@ export const TakePlayer = ({
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (trimAskRef.current) return;
+      if (sheetOpenRef.current) {
+        if (e.key === 'Escape' || e.key === '?') {
+          e.preventDefault();
+          setSheetOpen(false);
+        }
+        if (e.key !== 'Tab') shield(e);
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = document.activeElement;
       if (isTextField(target)) return;
       if (NAV_KEYS.has(e.key) && ownsNavKeys(target)) return;
-      if (e.key === 'Tab' || e.key === 'Enter') return;
+      if (e.key === 'Tab' || (e.key === 'Enter' && isInteractive(target))) return;
       if (keysRef.current(e)) {
         e.preventDefault();
         shield(e);
@@ -663,7 +891,8 @@ export const TakePlayer = ({
     };
     // A focused button would otherwise activate on Space's keyup.
     const onKeyUp = (e: KeyboardEvent) => {
-      if (trimAskRef.current || e.key !== ' ' || isTextField(document.activeElement)) return;
+      if (trimAskRef.current || sheetOpenRef.current) return;
+      if (e.key !== ' ' || isTextField(document.activeElement)) return;
       e.preventDefault();
       shield(e);
     };
@@ -675,7 +904,6 @@ export const TakePlayer = ({
     };
   }, []);
 
-  const previewing = pending !== applied;
   const camera = rec.camera ?? null;
   const meta = [
     formatWhen(rec.created_at),
@@ -941,119 +1169,103 @@ export const TakePlayer = ({
             )}
           </section>
 
-          <section className="take-card flex flex-col gap-1.5" aria-label="Audio / video sync">
-            <div className="flex items-center justify-between">
-              <span className="text-meta font-medium uppercase tracking-wider t-tertiary">
-                A/V sync
-              </span>
-              {previewing && (
-                <span className="take-badge text-meta" title="Previewing the pending offset">
-                  Preview
-                </span>
-              )}
-            </div>
-            <div className="text-body tabular-nums t-primary" aria-live="polite">
-              {formatAvOffset(pending)}
-              {previewing && (
-                <span className="text-meta t-tertiary"> · saved {formatAvOffset(applied)}</span>
-              )}
-            </div>
-            <div className="grid grid-cols-4 gap-1">
-              <Button
-                size="xs"
-                variant="soft"
-                onClick={() => nudge(-FRAME_MS)}
-                disabled={syncBusy}
-                title="Audio one frame earlier"
-                aria-label="Audio one frame earlier"
-                className="justify-center"
-              >
-                −1 fr
-              </Button>
-              <Button
-                size="xs"
-                variant="soft"
-                onClick={() => nudge(-10)}
-                disabled={syncBusy}
-                title="Audio 10 ms earlier ([)"
-                aria-label="Audio 10 ms earlier"
-                className="justify-center"
-              >
-                −10
-              </Button>
-              <Button
-                size="xs"
-                variant="soft"
-                onClick={() => nudge(10)}
-                disabled={syncBusy}
-                title="Audio 10 ms later (])"
-                aria-label="Audio 10 ms later"
-                className="justify-center"
-              >
-                +10
-              </Button>
-              <Button
-                size="xs"
-                variant="soft"
-                onClick={() => nudge(FRAME_MS)}
-                disabled={syncBusy}
-                title="Audio one frame later"
-                aria-label="Audio one frame later"
-                className="justify-center"
-              >
-                +1 fr
-              </Button>
-            </div>
-            <div className="flex items-center gap-1">
+          {lanes.length > 0 && (
+            <section className="take-card flex flex-col gap-1.5" aria-label="Backing tracks">
+              <div className="text-meta font-medium uppercase tracking-wider t-tertiary">Backing</div>
+              {lanes.map((t) => (
+                <div key={t.id} className="flex items-center gap-1">
+                  <span
+                    className={`min-w-0 flex-1 truncate text-meta ${t.muted ? 't-tertiary' : 't-secondary'}`}
+                    title={t.name}
+                  >
+                    {t.name}
+                  </span>
+                  <RangeSlider
+                    label={`${t.name} volume`}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={t.gain}
+                    onChange={(gain) => updateLane(t.id, { gain })}
+                    className="w-14 shrink-0"
+                  />
+                  <IconButton
+                    onClick={() => updateLane(t.id, { muted: !t.muted })}
+                    active={t.muted}
+                    title={t.muted ? `Unmute ${t.name}` : `Mute ${t.name}`}
+                    tooltipSide="left"
+                  >
+                    {t.muted ? <SpeakerMutedIcon size={13} /> : <SpeakerIcon size={13} />}
+                  </IconButton>
+                </div>
+              ))}
               <Button
                 size="sm"
-                onClick={() => setPending(0)}
-                disabled={syncBusy || pending === 0}
-                title="Back to no offset"
-              >
-                Reset
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => setPending(applied)}
-                disabled={syncBusy || !previewing}
-                title="Discard the pending change"
-              >
-                Revert
-              </Button>
-              <Button
-                size="sm"
-                variant="solid"
+                variant="soft"
                 tone="accent"
-                className="ml-auto"
-                disabled={!previewing}
-                loading={syncBusy}
-                onClick={() => void applySync()}
-                title="Rewrite the take with this offset and remember it for this camera"
+                fullWidth
+                disabled={!audibleLanes || trimBusy || syncBusy}
+                loading={mixBusy}
+                onClick={() => void exportMix()}
+                title={
+                  audibleLanes
+                    ? 'Save a new take with the unmuted backing mixed in — the original stays'
+                    : 'Unmute a backing lane to mix it in'
+                }
               >
-                Apply
+                Export mix
               </Button>
-            </div>
-            <p className="text-meta leading-relaxed t-tertiary">
-              Hit a sharp muted strum or pick one note where the camera sees your picking hand, then nudge until the sound lands on the hit.
-            </p>
-            {syncError && (
-              <p className="text-meta text-[color:var(--color-danger-fg)]" role="alert">
-                Couldn&rsquo;t apply: {syncError}
-              </p>
-            )}
-          </section>
+              {mixError && (
+                <p className="text-meta text-[color:var(--color-danger-fg)]" role="alert">
+                  Couldn&rsquo;t export: {mixError}
+                </p>
+              )}
+              {mixDone && (
+                <div className="flex items-center gap-1" role="status">
+                  <span className="min-w-0 flex-1 truncate text-meta t-secondary" title={mixDone.name}>
+                    Saved &ldquo;{mixDone.name}&rdquo;
+                  </span>
+                  {mixDone.has_video && (
+                    <Button size="xs" variant="soft" onClick={() => onOpenTake(mixDone.id)}>
+                      Open
+                    </Button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
         </aside>
       </div>
 
-      {/* Timeline */}
-      <TakeTimeline
+      {/* Tracks: ruler + loop / trim region, filmstrip, audio, reference */}
+      <TakeTracks
         duration={duration}
         current={current}
         region={region}
         loop={loop}
         onSeek={seek}
         onRegionChange={(start, end) => setRegion({ start, end })}
+        hasVideo={rec.has_video}
+        videoAspect={videoDims ? videoDims.w / videoDims.h : null}
+        frameSec={frameSec}
+        applied={applied}
+        pending={pending}
+        onPendingChange={changePending}
+        audio={tracks.audio}
+        filmstrip={tracks.filmstrip}
+        reference={tracks.reference}
+        hasReference={hasReference}
+        showReference={showReference}
+        onToggleReference={toggleReference}
+        onAutoSync={() => void autoSync()}
+        autoBusy={autoBusy}
+        hint={syncError ? `Couldn’t apply: ${syncError}` : hint}
+        onApply={() => void applySync()}
+        onCancel={cancelPending}
+        applyBusy={syncBusy}
+        locked={syncBusy || trimBusy}
+        backing={lanes.map((track) => ({ track, wave: laneWaves[track.id] }))}
+        onBackingOffset={(id, offsetMs) => updateLane(id, { offset_ms: offsetMs })}
       />
 
       {/* Transport */}
@@ -1067,10 +1279,10 @@ export const TakePlayer = ({
         <IconButton onClick={() => stepFrame(1)} title="Next frame (.)" tooltipSide="top">
           <ChevronRightIcon size={14} />
         </IconButton>
-        <Button size="sm" onClick={() => skip(-5)} aria-label="Back 5 seconds" title="Back 5 s (←, Shift ← 1 s)">
+        <Button size="sm" onClick={() => skip(-5)} aria-label="Back 5 seconds" title="Back 5 s">
           −5s
         </Button>
-        <Button size="sm" onClick={() => skip(5)} aria-label="Forward 5 seconds" title="Forward 5 s (→, Shift → 1 s)">
+        <Button size="sm" onClick={() => skip(5)} aria-label="Forward 5 seconds" title="Forward 5 s">
           +5s
         </Button>
         <span className="ml-1 text-meta tabular-nums t-secondary">
@@ -1122,6 +1334,11 @@ export const TakePlayer = ({
           <IconButton onClick={toggleFullscreen} title="Fullscreen (F)" tooltipSide="top">
             <FullscreenIcon size={14} />
           </IconButton>
+          <IconButton onClick={() => setSheetOpen(true)} title="Keyboard shortcuts (?)" tooltipSide="top">
+            <span className="text-body font-medium leading-none" aria-hidden>
+              ?
+            </span>
+          </IconButton>
         </div>
       </div>
 
@@ -1140,6 +1357,7 @@ export const TakePlayer = ({
         onConfirm={() => void doTrim()}
         onCancel={() => setTrimAsk(false)}
       />
+      <Cheatsheet open={sheetOpen} onClose={() => setSheetOpen(false)} groups={PLAYER_SHORTCUTS} />
     </div>,
     document.body,
   );

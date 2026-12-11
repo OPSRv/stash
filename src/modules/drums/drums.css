@@ -1,5 +1,5 @@
-/* Drums step grid. Hosted inside the Valeton editor, so it uses the
- * editor's studio-dark `ve-` palette; the accent follows the app theme. */
+/* Drums step grid. Hosted inside the Studio tab; uses the
+ * studio-dark `ve-` palette; the accent follows the app theme. */
 
 .drums-root .drum-cell {
   flex: 1 1 0;

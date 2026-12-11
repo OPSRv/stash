@@ -2,6 +2,7 @@ mod backup;
 mod modules;
 #[cfg(target_os = "macos")]
 mod nspanel;
+mod popup_ghost;
 mod tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,6 +62,9 @@ impl PopupPositionState {
 /// snaps under the tray icon. Always sets `suppress_next_moved` so the move
 /// we just performed isn't mistaken for a user drag.
 fn position_popup(win: &tauri::Window, state: &PopupPositionState) {
+    // Every show path runs through here: drop a recording-time ghost first
+    // so the shown popup is visible and clickable again.
+    popup_ghost::reveal(win.app_handle());
     let snapshot = state.data.lock().unwrap().clone();
     state.suppress_next_moved.store(true, Ordering::SeqCst);
     if snapshot.user_moved {
@@ -103,7 +107,7 @@ fn popup_position_status(state: tauri::State<'_, Arc<PopupPositionState>>) -> bo
 #[tauri::command]
 fn hide_popup(app: tauri::AppHandle) {
     if let Some(win) = resolve_popup(&app) {
-        let _ = win.hide();
+        popup_ghost::hide(&app, &win);
     }
 }
 
@@ -210,14 +214,22 @@ use modules::recorder::commands::{
     recorder_abort, recorder_begin, recorder_chunk, recorder_crop, recorder_delete, recorder_finish,
     recorder_list,
     recorder_rename, recorder_set_av_offset, recorder_set_favorite, recorder_thumbnail,
-    recorder_trim,
+    recorder_trim, recorder_waveform, recorder_filmstrip, recorder_autosync,
     RecorderState,
+};
+use modules::recorder::backing::{
+    recorder_export_mix, recorder_track_add_wav, recorder_track_import, recorder_track_remove,
+    recorder_track_update, recorder_track_waveform, recorder_tracks,
 };
 use modules::recorder::fx::commands::{
     recorder_fx_add, recorder_fx_bypass, recorder_fx_devices, recorder_fx_enable,
     recorder_fx_install, recorder_fx_move, recorder_fx_open_editor, recorder_fx_params,
     recorder_fx_plugins, recorder_fx_record_start, recorder_fx_remove, recorder_fx_set_config,
     recorder_fx_set_param, recorder_fx_status,
+};
+use modules::recorder::float::{
+    camera_float_close, camera_float_command, camera_float_config, camera_float_open,
+    camera_float_resize, recorder_set_capture_active, CameraFloatState,
 };
 use modules::recorder::repo::RecorderRepo;
 use modules::valeton::commands::{
@@ -428,7 +440,7 @@ pub fn run() {
                     // tray / ⌘⇧V toggle / parent's Esc handler.
                     "hide" => {
                         if let Some(win) = resolve_popup(app) {
-                            let _ = win.hide();
+                            popup_ghost::hide(app, &win);
                         }
                     }
                     // Meta-chorded keys captured inside the child webview and
@@ -783,6 +795,22 @@ pub fn run() {
             recorder_trim,
             recorder_thumbnail,
             recorder_crop,
+            recorder_waveform,
+            recorder_filmstrip,
+            recorder_autosync,
+            recorder_tracks,
+            recorder_track_import,
+            recorder_track_add_wav,
+            recorder_track_update,
+            recorder_track_remove,
+            recorder_track_waveform,
+            recorder_export_mix,
+            recorder_set_capture_active,
+            camera_float_open,
+            camera_float_close,
+            camera_float_config,
+            camera_float_resize,
+            camera_float_command,
             recorder_fx_status,
             recorder_fx_install,
             recorder_fx_plugins,
@@ -1081,7 +1109,7 @@ pub fn run() {
             let tuner_path = data_dir.join("tuner.json");
             app.manage(TunerStateHandle::new(tuner_path));
 
-            // Recorder — embedded in the Valeton editor. Metadata in its own
+            // Recorder — embedded in the Studio tab. Metadata in its own
             // SQLite store, the encoded takes on disk under `recorder/`. That
             // dir is registered as an Audio + Video root (camera takes are
             // `.mp4`/`.webm`) so playback rides the shared media server via
@@ -1102,6 +1130,8 @@ pub fn run() {
             // Plugin FX: the VST3/AU host sidecar lives under `fxhost/` and is
             // only spawned when the user turns FX on.
             app.manage(modules::recorder::fx::FxState::new(data_dir.join("fxhost")));
+            // Floating camera preview window — geometry persisted across runs.
+            app.manage(CameraFloatState::load(data_dir.join("camera_float.json")));
 
             // Valeton GP-5 editor — USB-MIDI / BLE transport bridge state.
             app.manage(ValetonState::new());
@@ -1359,6 +1389,7 @@ pub fn run() {
                 );
             }
 
+            app.manage(popup_ghost::PopupGhost::default());
             let auto_hide = Arc::new(PopupAutoHide(AtomicBool::new(true)));
             app.manage(Arc::clone(&auto_hide));
             let voice_auto_hide = Arc::new(VoicePopupAutoHide::default());
@@ -1413,7 +1444,8 @@ pub fn run() {
                 win.on_window_event(move |event| match event {
                     WindowEvent::Focused(false) => {
                         if auto_hide_clone.0.load(Ordering::SeqCst) {
-                            let _ = win_clone.hide();
+                            // Ghosts instead of hiding while a take records.
+                            popup_ghost::hide(&app_handle, &win_clone.as_ref().window());
                         }
                     }
                     WindowEvent::Moved(pos) => {
@@ -1474,6 +1506,10 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(media) = app_handle.try_state::<Arc<MediaServerState>>() {
                     media.stop();
+                }
+                // Flush the floating preview's last (throttled) move / resize.
+                if let Some(float) = app_handle.try_state::<CameraFloatState>() {
+                    float.save();
                 }
             }
         });
@@ -1800,11 +1836,11 @@ fn run_monitor(
 }
 
 fn toggle_popup(win: &tauri::Window, pos_state: &PopupPositionState) {
-    match win.is_visible() {
-        Ok(true) => {
-            let _ = win.hide();
-        }
-        _ => {
+    let app = win.app_handle();
+    // A recording-time ghost counts as hidden, so the hotkey brings it back.
+    match popup_ghost::is_shown(app, win) {
+        true => popup_ghost::hide(app, win),
+        false => {
             position_popup(win, pos_state);
             let _ = win.show();
             let _ = win.set_focus();

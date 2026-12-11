@@ -4,7 +4,14 @@ import { resumeSharedAudioContext } from '../../../shared/audio/sharedAudioConte
 import { getSessionTempo } from '../../../shared/audio/sessionTempo';
 import { useSharedAudioHold } from '../../../shared/audio/useSharedAudioHold';
 import { shortDeviceLabel } from '../../../shared/util/deviceLabel';
-import { fxRecordStart, recorderAbort, recorderBegin, recorderChunk } from '../api';
+import {
+  fxRecordStart,
+  recorderAbort,
+  recorderBegin,
+  recorderChunk,
+  recorderSetCaptureActive,
+} from '../api';
+import { scheduleBacking, type BackingVoice } from '../backingAudio';
 import { beatTime, scheduleCountIn, type CountInPlan } from '../countIn';
 import {
   AUDIO_BITRATE,
@@ -21,11 +28,14 @@ import {
   GAIN_PREF_KEY,
   MIC_PREF_KEY,
   MODE_PREF_KEY,
+  REF_AUDIO_BITRATE,
   VIDEO_BITRATE,
   pickRecordFormat,
   type InputChannel,
   type RecordMode,
 } from '../recorder.constants';
+import { pickReferenceMic } from '../recorder.utils';
+import type { SessionBacking } from './useSessionTracks';
 
 export type RecorderPhase = 'idle' | 'countin' | 'recording' | 'saving' | 'denied' | 'error';
 
@@ -57,6 +67,25 @@ export type CapturedTake = {
   fx?: { web_start_ms: number; web_has_audio: boolean };
   /** Trim leading / trailing silence when indexing (setting at stop time). */
   autoTrim: boolean;
+  /** Video takes with a camera-mic reference: reference start − main start
+   *  (ms) — where the reference's t = 0 sits on the take's clock. */
+  refSkewMs?: number;
+  /** Session backing lanes played under the take: where their t = 0 sits on
+   *  the take file's clock (ms), latency-compensated. Undefined when the
+   *  session had no lanes. */
+  backingAnchorMs?: number;
+};
+
+/** Camera-mic reference recorder running beside a video take (auto-sync). */
+type RefCapture = {
+  /** Pending sidecar id for `recorderChunk`. */
+  id: string;
+  rec: MediaRecorder;
+  stream: MediaStream;
+  chain: Promise<void>;
+  failed: boolean;
+  /** `performance.now()` of `start()`, refined by the recorder's `start` event. */
+  startedAt: number | null;
 };
 
 /** Plugin FX capture: the FX host owns the interface input, so the WebView
@@ -148,9 +177,26 @@ const readLevel = (analyser: AnalyserNode, buf: Uint8Array): number => {
  *  the backing feed into the take by the sum lines both up on the timeline. */
 const roundTripLatency = (ctx: AudioContext, track: MediaStreamTrack | undefined): number => {
   const out = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+  return Math.min(0.5, Math.max(0, out + inputLatency(track)));
+};
+
+/** Input-side latency the capture track reports (s), 0 when unknown. */
+const inputLatency = (track: MediaStreamTrack | undefined): number => {
   const settings = (track?.getSettings?.() ?? {}) as MediaTrackSettings & { latency?: number };
-  const inp = typeof settings.latency === 'number' ? settings.latency : 0;
-  return Math.min(0.5, Math.max(0, out + inp));
+  return typeof settings.latency === 'number' && Number.isFinite(settings.latency)
+    ? Math.min(0.5, Math.max(0, settings.latency))
+    : 0;
+};
+
+/** Gap between starting the encoder and the backing's first sample when
+ *  there's no count-in — the encoder is already rolling when it lands. */
+const BACKING_LEAD_SEC = 0.15;
+
+/** A context the idle-suspend / autoplay policy left suspended has a frozen
+ *  clock — give `resume()` a moment before scheduling against it. */
+const ensureRunning = async (ctx: AudioContext): Promise<void> => {
+  if (ctx.state === 'running') return;
+  await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => window.setTimeout(r, 400))]);
 };
 
 /** In FX mode the input never passes through WebAudio, so only the speaker
@@ -199,6 +245,15 @@ const isPermissionError = (e: unknown): boolean => {
 export const useRecorderEngine = () => {
   const [phase, setPhase] = useState<RecorderPhase>('idle');
   useSharedAudioHold('recorder', phase === 'recording' || phase === 'countin');
+  // Hidden-popup safety: while a take is armed, rolling or draining to disk,
+  // Rust keeps the popup ordered in (alpha 0 when "hidden") instead of
+  // ordering it out, so WKWebView never throttles MediaRecorder / timers
+  // mid-take. See `popup_ghost.rs`.
+  const captureLive = phase === 'countin' || phase === 'recording' || phase === 'saving';
+  useEffect(() => {
+    void recorderSetCaptureActive(captureLive).catch(() => {});
+  }, [captureLive]);
+  useEffect(() => () => void recorderSetCaptureActive(false).catch(() => {}), []);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [level, setLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -236,6 +291,10 @@ export const useRecorderEngine = () => {
   /** `performance.now()` the encoder actually started — the file's t = 0,
    *  one beat before the downbeat with a count-in. */
   const recStartedAtRef = useRef(0);
+  /** `performance.now()` the main recorder reported its `start` event (falls
+   *  back to the `start()` call) — the reference skew is measured from it. */
+  const mainStartRef = useRef<number | null>(null);
+  const refCapRef = useRef<RefCapture | null>(null);
   /** Bumped to invalidate an in-flight `start` (count-in cancelled). */
   const genRef = useRef(0);
   /** Cancels a running count-in (clicks + timers). */
@@ -257,6 +316,13 @@ export const useRecorderEngine = () => {
   // Per-take FX bookkeeping: set when the take is routed through the FX host.
   const fxTakeRef = useRef<{ webStartMs: number; webHasAudio: boolean } | null>(null);
   const probedRef = useRef<Set<'audio' | 'video'>>(new Set());
+  // Session backing lanes (see `useSessionTracks`): where they come from, the
+  // stopper of the ones playing, the `performance.now()` their t = 0 is
+  // heard, and the capture input's own latency (ms) for the take's anchor.
+  const backingSourceRef = useRef<SessionBacking | null>(null);
+  const backingStopRef = useRef<(() => void) | null>(null);
+  const backingHeardRef = useRef<number | null>(null);
+  const inputLatencyMsRef = useRef(0);
 
   const refreshDevices = useCallback(async () => {
     try {
@@ -332,6 +398,8 @@ export const useRecorderEngine = () => {
    *  separate (`closePreview`) so it can stay up between takes. */
   const teardown = useCallback(() => {
     countInRef.current?.();
+    backingStopRef.current?.();
+    backingStopRef.current = null;
     stopMeter();
     const rec = recorderRef.current;
     if (rec && rec.state !== 'inactive') {
@@ -344,6 +412,17 @@ export const useRecorderEngine = () => {
       }
     }
     recorderRef.current = null;
+    const ref = refCapRef.current;
+    refCapRef.current = null;
+    if (ref) {
+      ref.rec.ondataavailable = null;
+      try {
+        if (ref.rec.state !== 'inactive') ref.rec.stop();
+      } catch {
+        /* already stopped */
+      }
+      ref.stream.getTracks().forEach((t) => t.stop());
+    }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     recordStreamRef.current?.getAudioTracks().forEach((t) => t.stop());
@@ -415,8 +494,117 @@ export const useRecorderEngine = () => {
   const abortTake = useCallback(() => {
     const id = takeIdRef.current;
     takeIdRef.current = null;
+    // Also drops the take's reference sidecar on the Rust side.
     if (id) void recorderAbort(id).catch(() => {});
   }, []);
+
+  /** Arm a second, audio-only recorder on the camera's own microphone (or
+   *  the built-in mic) for auto-sync. Best effort: any failure just means the
+   *  take has no reference. Started in the same tick as the main recorder
+   *  (`startRecorders`), so both share the picture's clock; the residual
+   *  start skew is measured from their `start` events. */
+  const armReference = useCallback(
+    async (takeId: string, camera: MediaStream | null, mainTrack: MediaStreamTrack | undefined) => {
+      refCapRef.current = null;
+      const nav = globalThis.navigator;
+      const camTrack = camera?.getVideoTracks()[0];
+      if (!camTrack || !nav?.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return;
+      let stream: MediaStream | null = null;
+      try {
+        const all = await nav.mediaDevices.enumerateDevices();
+        const cam = camTrack.getSettings?.() ?? {};
+        const camInfo = all.find((d) => d.kind === 'videoinput' && d.deviceId === cam.deviceId);
+        const main = mainTrack?.getSettings?.() ?? {};
+        const micId = pickReferenceMic(
+          all,
+          { groupId: cam.groupId ?? camInfo?.groupId, label: camTrack.label || camInfo?.label },
+          { deviceId: main.deviceId, groupId: main.groupId },
+        );
+        if (!micId) return;
+        stream = await nav.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: { exact: micId },
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+            channelCount: { ideal: 1 },
+          },
+        });
+        const fmt = pickRecordFormat('audio');
+        const id = await recorderBegin(fmt.ext, takeId);
+        const opts: MediaRecorderOptions = { audioBitsPerSecond: REF_AUDIO_BITRATE };
+        if (fmt.mime) opts.mimeType = fmt.mime;
+        const rec = new MediaRecorder(stream, opts);
+        const cap: RefCapture = { id, rec, stream, chain: Promise.resolve(), failed: false, startedAt: null };
+        rec.addEventListener('start', () => {
+          cap.startedAt = performance.now();
+        });
+        rec.ondataavailable = (e) => {
+          if (!e.data || e.data.size === 0) return;
+          const blob = e.data;
+          cap.chain = cap.chain
+            .then(() => blob.arrayBuffer())
+            .then((buf) => recorderChunk(id, new Uint8Array(buf)))
+            .catch(() => {
+              cap.failed = true;
+            });
+        };
+        refCapRef.current = cap;
+      } catch {
+        stream?.getTracks().forEach((t) => t.stop());
+      }
+    },
+    [],
+  );
+
+  /** Start the main recorder and the reference in the same tick. */
+  const startRecorders = (rec: MediaRecorder | null) => {
+    recStartedAtRef.current = performance.now();
+    mainStartRef.current = recStartedAtRef.current;
+    if (rec) {
+      rec.addEventListener(
+        'start',
+        () => {
+          mainStartRef.current = performance.now();
+        },
+        { once: true },
+      );
+      rec.start(CHUNK_MS);
+    }
+    const ref = refCapRef.current;
+    if (!ref) return;
+    try {
+      ref.startedAt = performance.now();
+      ref.rec.start(CHUNK_MS);
+    } catch {
+      ref.stream.getTracks().forEach((t) => t.stop());
+      refCapRef.current = null;
+    }
+  };
+
+  /** Stop the reference and drain its chunks; resolves its start skew (ms)
+   *  or undefined when it didn't make it (the sidecar is then discarded). */
+  const finishReference = async (): Promise<number | undefined> => {
+    const cap = refCapRef.current;
+    refCapRef.current = null;
+    if (!cap) return undefined;
+    if (cap.rec.state !== 'inactive') {
+      const stopped = new Promise<void>((resolve) => {
+        cap.rec.onstop = () => resolve();
+      });
+      try {
+        cap.rec.stop();
+        await stopped;
+      } catch {
+        cap.failed = true;
+      }
+    }
+    await cap.chain;
+    cap.stream.getTracks().forEach((t) => t.stop());
+    const main = mainStartRef.current;
+    if (cap.failed || cap.startedAt === null || main === null) return undefined;
+    return cap.startedAt - main;
+  };
 
   // Unmount: drop an in-flight take (it can't be finished without the UI) and
   // release every device.
@@ -520,6 +708,11 @@ export const useRecorderEngine = () => {
     [teardown, abortTake],
   );
 
+  /** Where the session's backing lanes come from (read at REC). */
+  const setBackingSource = useCallback((src: SessionBacking | null) => {
+    backingSourceRef.current = src;
+  }, []);
+
   /** Route the next takes through the plugin FX host (or back to WebAudio). */
   const setFx = useCallback((fx: FxCapture) => {
     fxRef.current = fx;
@@ -549,15 +742,15 @@ export const useRecorderEngine = () => {
    *  auto-trim removes the silence). Resolves the `performance.now()` of the
    *  downbeat, or null when cancelled. */
   const playCountIn = useCallback(
-    async (ctx: AudioContext, bars: number, preRoll: () => void): Promise<number | null> => {
-      // A context the idle-suspend / autoplay policy left suspended has a
-      // frozen clock — give `resume()` a moment before scheduling against it.
-      if (ctx.state !== 'running') {
-        await Promise.race([
-          ctx.resume().catch(() => {}),
-          new Promise((r) => window.setTimeout(r, 400)),
-        ]);
-      }
+    async (
+      ctx: AudioContext,
+      bars: number,
+      preRoll: () => void,
+      /** Called once with the downbeat's context time, as soon as it's known —
+       *  backing lanes are scheduled against it sample-accurately. */
+      onDownbeat?: (t: number) => void,
+    ): Promise<number | null> => {
+      await ensureRunning(ctx);
       return new Promise<number | null>((resolve) => {
         const { bpm, beatsPerBar } = getSessionTempo();
         const plan: CountInPlan = {
@@ -584,6 +777,7 @@ export const useRecorderEngine = () => {
         }
         at(beatTime(plan, plan.beats - 1), preRoll);
         const downbeat = beatTime(plan, plan.beats);
+        onDownbeat?.(downbeat);
         let settled = false;
         const finish = (value: number | null) => {
           if (settled) return;
@@ -600,6 +794,38 @@ export const useRecorderEngine = () => {
     },
     [],
   );
+
+  /** Which backing feed the session wants: decoded audible lanes, `[]` when
+   *  every lane is muted, `null` without any lane (nothing to snapshot).
+   *  Throws when a lane can't be decoded — recording "over" a backing that
+   *  silently didn't play would be worse than not starting. */
+  const prepareBacking = async (ctx: AudioContext): Promise<BackingVoice[] | null> => {
+    const src = backingSourceRef.current;
+    if (!src?.hasTracks()) return null;
+    try {
+      return await src.prepare(ctx);
+    } catch (e) {
+      throw new Error(`Couldn't load the backing tracks: ${(e as Error)?.message ?? String(e)}`);
+    }
+  };
+
+  /** Start the lanes at context time `at` and remember when that is heard. */
+  const startBacking = (ctx: AudioContext, voices: BackingVoice[], at: number) => {
+    backingStopRef.current?.();
+    backingStopRef.current = voices.length > 0 ? scheduleBacking(ctx, voices, at) : null;
+    backingHeardRef.current = contextToPerf(ctx)(at);
+  };
+
+  /** Where the backing's t = 0 sits on the take file's clock (ms): heard at
+   *  `backingHeardRef`, played along to, and the answer reaches the encoder
+   *  `inputLatencyMsRef` later; the file's t = 0 is the encoder start. */
+  const takeBackingAnchor = (): number | undefined => {
+    const heard = backingHeardRef.current;
+    backingHeardRef.current = null;
+    if (heard === null) return undefined;
+    const t0 = mainStartRef.current ?? recStartedAtRef.current;
+    return Math.round(heard - t0 + inputLatencyMsRef.current);
+  };
 
   /** FX take: the FX host records the processed interface input; the WebView
    *  only captures what the host can't — camera video and the backing bus. */
@@ -634,6 +860,19 @@ export const useRecorderEngine = () => {
       } catch (e) {
         return fail(e);
       }
+      // The FX host timestamps the guitar on arrival — no input-side term.
+      inputLatencyMsRef.current = 0;
+      backingHeardRef.current = null;
+      let voices: BackingVoice[] | null;
+      try {
+        voices = await prepareBacking(ctx);
+      } catch (e) {
+        return fail(e);
+      }
+      if (cancelled()) {
+        teardown();
+        return;
+      }
       const webHasAudio = withBacking;
       const fmt = tracks.length > 0 ? pickRecordFormat(takeMode) : { mime: '', ext: 'wav' };
       try {
@@ -647,6 +886,12 @@ export const useRecorderEngine = () => {
         return;
       }
       const takeId = takeIdRef.current;
+      await armReference(takeId, camera, undefined);
+      if (cancelled()) {
+        teardown();
+        abortTake();
+        return;
+      }
       fxTakeRef.current = { webStartMs: 0, webHasAudio };
       deviceLabelRef.current = fxRef.current.device;
       writeChainRef.current = Promise.resolve();
@@ -679,26 +924,34 @@ export const useRecorderEngine = () => {
       const begin = async () => {
         await fxRecordStart(takeId);
         if (cancelled()) return;
-        recStartedAtRef.current = performance.now();
-        rec?.start(CHUNK_MS);
+        startRecorders(rec);
       };
       if (bars > 0) {
-        const down = await playCountIn(ctx, bars, () => {
-          begin().catch(fail);
-        });
+        const down = await playCountIn(
+          ctx,
+          bars,
+          () => {
+            begin().catch(fail);
+          },
+          voices ? (t) => startBacking(ctx, voices, t) : undefined,
+        );
         if (down === null || cancelled()) return;
         // Level comes from the FX host's meter; only the clock ticks here.
         startClock(down, false);
       } else {
         try {
+          if (voices) await ensureRunning(ctx);
           await begin();
         } catch (e) {
           return fail(e);
         }
+        if (cancelled()) return;
+        if (voices) startBacking(ctx, voices, ctx.currentTime + BACKING_LEAD_SEC);
         startClock(performance.now(), false);
       }
     },
-    [fail, openCamera, teardown, abortTake, playCountIn, startClock],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `startRecorders` / backing helpers only touch refs
+    [fail, openCamera, teardown, abortTake, playCountIn, startClock, armReference],
   );
 
   const start = useCallback(async () => {
@@ -811,6 +1064,21 @@ export const useRecorderEngine = () => {
       return fail(e);
     }
 
+    // Backing lanes decode before the take opens, so a bad file never
+    // leaves a half-armed take behind.
+    inputLatencyMsRef.current = inputLatency(track) * 1000;
+    backingHeardRef.current = null;
+    let voices: BackingVoice[] | null;
+    try {
+      voices = await prepareBacking(ctx);
+    } catch (e) {
+      return fail(e);
+    }
+    if (cancelled()) {
+      teardown();
+      return;
+    }
+
     // 3. Open the take on disk and arm the encoder. With a count-in it only
     //    starts on the last click, so arming latency never delays the take.
     const fmt = pickRecordFormat(takeMode);
@@ -819,6 +1087,7 @@ export const useRecorderEngine = () => {
     } catch (e) {
       return fail(e);
     }
+    if (!cancelled()) await armReference(takeIdRef.current, camera, track);
     if (cancelled()) {
       teardown();
       abortTake();
@@ -848,33 +1117,39 @@ export const useRecorderEngine = () => {
     } catch (e) {
       return fail(e);
     }
-    const begin = () => {
-      recStartedAtRef.current = performance.now();
-      rec.start(CHUNK_MS);
-    };
+    const begin = () => startRecorders(rec);
 
     // Now that permission is granted, labels resolve — refresh the pickers.
     void refreshDevices();
 
     if (bars > 0) {
-      const down = await playCountIn(ctx, bars, () => {
-        try {
-          begin();
-        } catch (e) {
-          fail(e);
-        }
-      });
+      const down = await playCountIn(
+        ctx,
+        bars,
+        () => {
+          try {
+            begin();
+          } catch (e) {
+            fail(e);
+          }
+        },
+        voices ? (t) => startBacking(ctx, voices, t) : undefined,
+      );
       if (down === null || cancelled()) return;
       startClock(down, true);
     } else {
       try {
+        if (voices) await ensureRunning(ctx);
+        if (cancelled()) return;
         begin();
       } catch (e) {
         return fail(e);
       }
+      if (voices) startBacking(ctx, voices, ctx.currentTime + BACKING_LEAD_SEC);
       startClock(performance.now(), true);
     }
-  }, [fail, openCamera, refreshDevices, startFx, teardown, abortTake, playCountIn, startClock]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `startRecorders` / backing helpers only touch refs
+  }, [fail, openCamera, refreshDevices, startFx, teardown, abortTake, playCountIn, startClock, armReference]);
 
   /** Abort a count-in (or the arming before it): no take is created. */
   const cancelCountIn = useCallback(() => {
@@ -895,6 +1170,10 @@ export const useRecorderEngine = () => {
       return null;
     }
     const autoTrimTake = settingsRef.current.autoTrim;
+    // The backing stops with the button, not after the encoder drains.
+    backingStopRef.current?.();
+    backingStopRef.current = null;
+    const backingAnchorMs = takeBackingAnchor();
     const rec = recorderRef.current;
     const takeId = takeIdRef.current;
     const fxTake = fxTakeRef.current;
@@ -916,6 +1195,7 @@ export const useRecorderEngine = () => {
         camera: null,
         fx: { web_start_ms: 0, web_has_audio: false },
         autoTrim: autoTrimTake,
+        backingAnchorMs,
       };
     }
     if (!rec || rec.state === 'inactive' || !takeId) {
@@ -931,10 +1211,13 @@ export const useRecorderEngine = () => {
     const stopped = new Promise<void>((resolve) => {
       rec.onstop = () => resolve();
     });
+    // Same tick as the main recorder, mirroring the start.
+    const refDone = finishReference();
     rec.stop();
     await stopped;
     // `onstop` fires after the final `dataavailable`, so the chain is complete.
     await writeChainRef.current;
+    const refSkewMs = await refDone;
     const device = deviceLabelRef.current;
     const videoTrack = rec.stream.getVideoTracks()[0];
     const hasVideo = videoTrack !== undefined;
@@ -954,7 +1237,18 @@ export const useRecorderEngine = () => {
     const fx = fxTake
       ? { web_start_ms: fxTake.webStartMs, web_has_audio: fxTake.webHasAudio }
       : undefined;
-    return { takeId, durationMs, device, hasVideo, camera, fx, autoTrim: autoTrimTake };
+    return {
+      takeId,
+      durationMs,
+      device,
+      hasVideo,
+      camera,
+      fx,
+      autoTrim: autoTrimTake,
+      refSkewMs: hasVideo ? refSkewMs : undefined,
+      backingAnchorMs,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishReference` only touches refs
   }, [teardown, abortTake, cancelCountIn]);
 
   const reset = useCallback(() => {
@@ -995,6 +1289,7 @@ export const useRecorderEngine = () => {
     setGain,
     ensureLabels,
     setFx,
+    setBackingSource,
     start,
     stop,
     reset,

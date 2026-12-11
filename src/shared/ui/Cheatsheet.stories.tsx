@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import { Cheatsheet } from './Cheatsheet';
+import { Cheatsheet, type ShortcutGroup } from './Cheatsheet';
 import { Button } from './Button';
 
 const meta = {
@@ -13,7 +13,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const Stage = ({ tab }: { tab?: string }) => {
+const Stage = ({ tab, groups }: { tab?: string; groups?: ShortcutGroup[] }) => {
   const [open, setOpen] = useState(false);
   return (
     <div
@@ -31,7 +31,7 @@ const Stage = ({ tab }: { tab?: string }) => {
       <Button tone="accent" onClick={() => setOpen(true)}>
         Відкрити cheatsheet
       </Button>
-      <Cheatsheet open={open} onClose={() => setOpen(false)} tab={tab} />
+      <Cheatsheet open={open} onClose={() => setOpen(false)} tab={tab} groups={groups} />
     </div>
   );
 };
@@ -50,4 +50,23 @@ export const WebOnly: Story = {
 
 export const DownloadsOnly: Story = {
   render: () => <Stage tab="downloads" />,
+};
+
+/** A modal surface with its own keyboard map passes `groups` — the global and
+ *  per-tab lists are replaced, not appended to. */
+export const CustomGroups: Story = {
+  render: () => (
+    <Stage
+      groups={[
+        {
+          title: 'Take player',
+          items: [
+            { keys: ['Space'], label: 'Play / pause' },
+            { keys: ['←', '→'], label: 'Audio one frame earlier / later' },
+            { keys: ['A'], label: 'Auto-sync' },
+          ],
+        },
+      ]}
+    />
+  ),
 };

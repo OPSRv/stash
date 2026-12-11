@@ -5,9 +5,8 @@
  * the steppers, and the slide-over setup bay (levels / trainer / presets).
  *
  * Everything is namespaced under `metro-*` and leans on the Valeton palette
- * (`--color-ve-*`). The shell renders inside `.valeton-root`, so the editor's
- * scoped controls (`.seg-group`, `.seg-btn`, `.switch`, `.btn`, `.field-label`,
- * `.field-value`) style our reused controls natively. */
+ * (`--color-ve-*`). The shell is hosted by the Studio tab; `.field-label` is
+ * styled by the shared pedal chrome. */
 
 /* ====================== Tempo wheel (hero) ====================== */
 .metro-dial-wrap {

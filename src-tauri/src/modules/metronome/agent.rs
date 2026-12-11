@@ -105,7 +105,7 @@ impl CommandHandler for MetronomeCmd {
                 return metronome_card(&current, None, Some(&format!("⚠️ {e}")));
             }
         };
-        // Persist first so the change sticks even when the Valeton tab isn't
+        // Persist first so the change sticks even when the Studio tab isn't
         // mounted — the shell hydrates from disk on mount.
         if next != current {
             if let Some(p) = &path {
@@ -119,13 +119,13 @@ impl CommandHandler for MetronomeCmd {
         if remote.action.is_none() && parsed == MetronomeArgs::default() {
             remote.action = Some("status".into());
         }
-        // Playback needs the audio engine, which lives in the Valeton tab —
+        // Playback needs the audio engine, which lives in the Studio tab —
         // reveal it and keep re-emitting until the lazy chunk mounts and
         // acks. Pure setting changes are already on disk, so they only need
         // a short ack window (live apply when the shell is mounted).
         let needs_ui = matches!(remote.action.as_deref(), Some("start" | "toggle"));
         if needs_ui {
-            reveal_tab(&ctx.app, "valeton-editor");
+            reveal_tab(&ctx.app, "studio");
         }
         let window = if needs_ui {
             std::time::Duration::from_secs(4)
@@ -139,7 +139,7 @@ impl CommandHandler for MetronomeCmd {
             .and_then(|v| v.get("playing"))
             .and_then(|v| v.as_bool());
         let note = if needs_ui && ack.is_none() {
-            Some("⚠️ Метроном не відповів — відкрий Stash → Valeton (вигляд з педалями).".to_string())
+            Some("⚠️ Метроном не відповів — відкрий Stash → Studio.".to_string())
         } else if remote.action.as_deref() == Some("status") {
             None
         } else {
@@ -552,7 +552,7 @@ fn format_metronome_card(st: &MetronomeState, playing: Option<bool>) -> String {
         lines.push(format!("🎼 пресети: {}", names.join(", ")));
     }
     if playing.is_none() {
-        lines.push("💤 Вкладка Valeton не відкрита — зміни збережено й застосуються при відкритті.".into());
+        lines.push("💤 Вкладка Studio не відкрита — зміни збережено й застосуються при відкритті.".into());
     }
     lines.join("\n")
 }
@@ -736,7 +736,7 @@ impl Tool for MetronomeControl {
          left untouched; `action:\"status\"` returns the current state \
          (incl. preset names and whether it's playing). Order of application: \
          preset → explicit fields → save/delete. The metronome lives in the \
-         Valeton editor tab, which is revealed automatically for start/toggle."
+         Studio tab, which is revealed automatically for start/toggle."
     }
     fn schema(&self) -> Value {
         json!({

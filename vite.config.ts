@@ -47,13 +47,14 @@ const stubLowlightCommon: Plugin = {
 export default defineConfig(async () => ({
   plugins: [stubLowlightCommon, react(), tailwindcss()],
 
-  // Two HTML entries:
-  //   index.html — the main 920×640 popup with every module tab.
-  //   voice.html — the slim Claude-style voice capsule pinned to
-  //                the bottom of the screen.
-  // Listing both lets Vite build them together while keeping their
-  // bundles separate so the voice popup doesn't drag the entire
-  // module tree into its first paint.
+  // Three HTML entries:
+  //   index.html  — the main 920×640 popup with every module tab.
+  //   voice.html  — the slim Claude-style voice capsule pinned to
+  //                 the bottom of the screen.
+  //   camera.html — the Recorder's floating camera preview window.
+  // Listing them lets Vite build them together while keeping their
+  // bundles separate so the small windows don't drag the entire
+  // module tree into their first paint.
   build: {
     // 800kB so the chunk-size warning fires only on genuinely problematic
     // bundles. The mermaid/wardley/cytoscape diagrams below are already
@@ -64,6 +65,7 @@ export default defineConfig(async () => ({
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
         voice: fileURLToPath(new URL('./voice.html', import.meta.url)),
+        camera: fileURLToPath(new URL('./camera.html', import.meta.url)),
       },
       output: {
         // Force the heaviest viz libraries into named chunks so they don't
@@ -73,6 +75,14 @@ export default defineConfig(async () => ({
         // because mermaid pulls cytoscape + wardley as sub-deps that
         // aren't in our top-level package.json.
         manualChunks(id) {
+          // Rollup's CommonJS interop helpers would otherwise land in the
+          // first manual chunk that needs them (mermaid), making every
+          // entry that touches a CJS dep (React) import — and preload —
+          // the multi-MB mermaid + cytoscape chunks. Keep them tiny and
+          // separate so voice.html / camera.html stay light.
+          if (id.includes('commonjsHelpers')) {
+            return 'cjs-helpers';
+          }
           if (id.includes('node_modules/mermaid/') || id.includes('node_modules/@mermaid-js/')) {
             return 'mermaid';
           }

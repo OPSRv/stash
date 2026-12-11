@@ -1,30 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { emit, listen } from '@tauri-apps/api/event';
-// Cross-module import (deliberate trade-off): the Metronome no longer has its
-// own tab — it is hosted here, inside the Valeton editor. The module still
-// lives under `src/modules/metronome/` and keeps its own Rust state + agent
-// surface; we only borrow its shell for rendering. See CLAUDE.md "Modularity".
-import { MetronomeShell } from '../metronome/MetronomeShell';
-// Cross-module import (deliberate trade-off): same hosting arrangement as the
-// Metronome/Recorder — the circle of fifths is its own module under
-// `src/modules/circle-of-fifths/` (own store, theory libs, Rust command) but
-// has no tab; the `Circle` toolbar button shows it here. Lazy so the whole
-// module stays off-heap until first opened. See CLAUDE.md "Modularity".
-const CircleShell = lazy(() =>
-  import('../circle-of-fifths').then((m) => ({ default: m.CircleShell })),
-);
-// Cross-module import (deliberate trade-off): the drum machine is its own
-// module under `src/modules/drums/` (own Rust state + agent surface) with no
-// tab; the `Drums` toolbar button shows it here. Lazy, and kept mounted once
-// visited (hidden, not unmounted) so a groove keeps playing while you edit
-// the pedal chain. See CLAUDE.md "Modularity".
-const DrumsShell = lazy(() => import('../drums').then((m) => ({ default: m.DrumsShell })));
-// Cross-module import (deliberate trade-off): same arrangement as the
-// Metronome above — the Recorder is its own module (own SQLite store, audio
-// dir, agent surface under `src/modules/recorder/`) but has no tab; we host
-// its shell here in the tools bay (audio + camera takes; the click / drums
-// reach it through `shared/audio/backingBus`). See CLAUDE.md "Modularity".
-import { RecorderShell } from '../recorder/RecorderShell';
 import { onDeviceDisconnected, onRx, usbPresent } from './api';
 import { EffectCard } from './components/EffectCard';
 import { LiveView } from './components/LiveView';
@@ -36,7 +11,6 @@ import { TunerModal } from './components/modals/TunerModal';
 import { SignalChain } from './components/SignalChain';
 import { StatusBar } from './components/StatusBar';
 import { Toolbar } from './components/Toolbar';
-import { CenterSpinner } from '../../shared/ui/CenterSpinner';
 import { ScrollArea } from './components/ui/ScrollArea';
 import { tapTempo, toggleBlock } from './lib/actions';
 import { BLOCK_BY_KEY } from './lib/blocks';
@@ -60,7 +34,7 @@ import {
 import { useNotify } from './components/useNotify';
 import { runtime } from './lib/runtime';
 import { nextPatch, prevPatch } from './lib/transport';
-import { getState, setState, useStore } from './store/store';
+import { getState, useStore } from './store/store';
 import type { BlockKey } from './store/types';
 import './valeton.css';
 
@@ -90,14 +64,7 @@ const KEY_TO_BLOCK: Record<string, BlockKey> = {
 
 export const ValetonShell = () => {
   const liveView = useStore((s) => s.liveView);
-  const circleView = useStore((s) => s.circleView);
-  const drumsView = useStore((s) => s.drumsView);
-  const fullWidth = liveView || circleView || drumsView;
-  // Drums mounts on first open (or first assistant command) and then stays.
-  const [drumsMounted, setDrumsMounted] = useState(false);
-  if (drumsView && !drumsMounted) setDrumsMounted(true);
   const openCard = useStore((s) => s.openCard);
-  const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
 
   const [showSettings, setShowSettings] = useState(false);
   const [showPatch, setShowPatch] = useState(false);
@@ -107,21 +74,6 @@ export const ValetonShell = () => {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const notify = useNotify();
-
-  // Assistant drives the drum machine (`drums:remote`, emitted with re-tries
-  // until acked): mount DrumsShell so it can apply + ack, and bring the
-  // Drums view forward for anything but a pure status probe.
-  useEffect(() => {
-    const un = listen<{ action?: string | null }>('drums:remote', (e) => {
-      setDrumsMounted(true);
-      if (e.payload?.action !== 'status' && !getState().drumsView) {
-        setState({ drumsView: true, liveView: false, circleView: false });
-      }
-    });
-    return () => {
-      void un.then((f) => f());
-    };
-  }, []);
 
   // Підписка на вхідні байти від Rust-моста + раптове від'єднання пристрою.
   useEffect(() => {
@@ -237,11 +189,6 @@ export const ValetonShell = () => {
       // тригерить tap-tempo прямо під час набору.
       if (inField) return;
 
-      // No editor shortcuts while the Circle view is up: arrows walk the
-      // circle of fifths there (CircleShell's own listener), and letters /
-      // Space would surprise-toggle blocks or tap the tempo.
-      if (getState().circleView || getState().drumsView) return;
-
       // ⌘C / ⌘V — копіювати/вставити налаштування відкритого блока;
       // ⌘⇧C / ⌘⇧V — увесь патч як JSON через системний буфер.
       if (
@@ -331,67 +278,25 @@ export const ValetonShell = () => {
 
       <main className="scroll-area relative min-h-0 flex-1 space-y-4 py-4 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:overflow-hidden">
         <section
-          className={`flex min-h-0 flex-col gap-4 ${fullWidth ? 'lg:col-span-12' : 'lg:col-span-8'}`}
+          className={`flex min-h-0 flex-col gap-4 ${liveView ? 'lg:col-span-12' : 'lg:col-span-8'}`}
         >
-          {drumsMounted && (
-            <div hidden={!drumsView} className={drumsView ? 'flex min-h-0 flex-1 flex-col' : undefined}>
-              <Suspense fallback={<CenterSpinner />}>
-                <DrumsShell />
-              </Suspense>
-            </div>
-          )}
-          {drumsView ? null : liveView ? (
+          {liveView ? (
             <ScrollArea className="pr-1 lg:h-full">
               <LiveView />
             </ScrollArea>
-          ) : circleView ? (
-            <Suspense fallback={<CenterSpinner />}>
-              <CircleShell />
-            </Suspense>
-          ) : null}
-          {/* Chain + tools bay stay mounted (hidden, not unmounted) behind the
-              other views, so a take keeps recording and the click keeps
-              ticking while you switch to the drum machine and back. */}
-          <div
-            hidden={fullWidth}
-            className={fullWidth ? undefined : 'flex min-h-0 flex-1 flex-col gap-4'}
-          >
-            {/* No ScrollArea here — the chain is a fixed 2×5 grid that never
-                scrolls; wrapping it only reserved an asymmetric right gutter
-                (scrollbar-gutter + pr-1) that pushed the cards out of line
-                with the tools bay below. */}
+          ) : (
             <div className="shrink-0">
               <SignalChain />
             </div>
-            {/* Tools bay — metronome on the left, recorder on the right. */}
-            <div className="flex min-h-[220px] flex-1 gap-4">
-              {/* No wrapper frame here — the PedalEnclosure is already a
-                  self-contained framed surface (metal body, rounded corners,
-                  shadow). A border/bg/scroll wrapper would double-frame it and
-                  reserve a scrollbar gutter on the right. */}
-              <section aria-label="Metronome" className="flex min-w-0 flex-1 basis-0">
-                <MetronomeShell embedded />
-              </section>
-              <section
-                aria-label="Recorder"
-                className="ve-panel flex-1 basis-0 overflow-hidden rounded-[10px]"
-              >
-                <RecorderShell embedded previewHost={previewHost} />
-              </section>
-            </div>
-          </div>
+          )}
         </section>
-        {!fullWidth && (
+        {!liveView && (
           <aside className="min-h-0 lg:col-span-4">
             <div className="lg:h-full lg:overflow-hidden">
               <EffectCard key={card.key} block={card} />
             </div>
           </aside>
         )}
-        {/* Overlay layer for the recorder's floating camera preview — spans
-            every view (chain, drums, live, circle) so the framing stays in
-            sight. Click-through except for the preview itself. */}
-        <div ref={setPreviewHost} className="pointer-events-none absolute inset-0 z-20 !m-0" />
       </main>
 
       <footer className="panel-bar relative -mx-3 shrink-0 border-t border-white/10">

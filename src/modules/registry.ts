@@ -10,6 +10,7 @@ import { notesModule } from './notes';
 import { pomodoroModule } from './pomodoro';
 import { remindersModule } from './reminders';
 import { separatorModule } from './separator';
+import { studioModule } from './studio';
 import { systemModule } from './system';
 import { telegramModule } from './telegram';
 import { terminalModule } from './terminal';
@@ -27,6 +28,7 @@ export const modules: ModuleDefinition[] = [
   webModule,
   telegramModule,
   musicModule,
+  studioModule,
   separatorModule,
   converterModule,
   valetonEditorModule,

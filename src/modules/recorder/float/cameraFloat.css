@@ -1,0 +1,80 @@
+/* Floating camera preview window. The window itself is transparent and
+   borderless; this root draws the rounded frame. */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.camera-float {
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  cursor: grab;
+  user-select: none;
+  transition: border-color 160ms ease;
+}
+
+/* "Am I recording?" at a glance — same danger ring as the in-popup preview. */
+.camera-float[data-recording] {
+  border-color: var(--color-danger-border);
+}
+
+/* Selfie view: only the preview is mirrored, never the saved take. */
+.camera-float-video {
+  transform: scaleX(-1);
+  pointer-events: none;
+}
+
+.camera-float-controls {
+  background: linear-gradient(to top, rgb(0 0 0 / 0.45), transparent);
+  cursor: default;
+}
+
+/* Count-in: the controls stay up so Cancel is one click away. */
+.camera-float[data-countin] .camera-float-controls {
+  opacity: 1;
+}
+
+.camera-float-rec-glyph {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--color-danger-fg);
+}
+
+.camera-float-meter {
+  background: rgb(255 255 255 / 0.2);
+}
+
+.camera-float-meter > span {
+  display: block;
+  height: 100%;
+  background: rgb(var(--stash-accent-rgb));
+  transition: width 90ms linear;
+}
+
+/* Corner resize grip: two diagonal ticks, bottom-right. */
+.camera-float-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background:
+    linear-gradient(135deg, transparent 55%, rgb(255 255 255 / 0.7) 55%, rgb(255 255 255 / 0.7) 62%, transparent 62%),
+    linear-gradient(135deg, transparent 75%, rgb(255 255 255 / 0.7) 75%, rgb(255 255 255 / 0.7) 82%, transparent 82%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camera-float,
+  .camera-float-meter > span {
+    transition: none;
+  }
+}

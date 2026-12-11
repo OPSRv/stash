@@ -120,20 +120,105 @@ pub fn reencode_args(
     } else {
         args.extend(["-vn".into(), "-map".into(), "0:a:0".into()]);
     }
-    match ext {
-        "wav" => args.extend(["-c:a", "pcm_s24le"].map(String::from)),
-        "webm" | "ogg" | "opus" | "mkv" => {
-            args.extend(["-c:a", "libopus", "-b:a", "256k"].map(String::from))
-        }
-        "mp3" => args.extend(["-c:a", "libmp3lame", "-b:a", "256k"].map(String::from)),
-        "flac" => args.extend(["-c:a", "flac"].map(String::from)),
-        _ => args.extend(["-c:a", "aac", "-b:a", "256k"].map(String::from)),
-    }
+    args.extend(audio_codec_args(ext));
     if is_mp4_family(ext) {
         args.extend(["-movflags".into(), "+faststart".into()]);
     }
     args.push(p(out));
     args
+}
+
+/// Audio encoder flags for a re-encoded take in container `ext`.
+pub fn audio_codec_args(ext: &str) -> Vec<String> {
+    match ext {
+        "wav" => vec!["-c:a", "pcm_s24le"],
+        "webm" | "ogg" | "opus" | "mkv" => vec!["-c:a", "libopus", "-b:a", "256k"],
+        "mp3" => vec!["-c:a", "libmp3lame", "-b:a", "256k"],
+        "flac" => vec!["-c:a", "flac"],
+        _ => vec!["-c:a", "aac", "-b:a", "256k"],
+    }
+    .into_iter()
+    .map(String::from)
+    .collect()
+}
+
+// -------------------- export mix (backing tracks) --------------------
+
+/// One backing track going into an export mix.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MixInput {
+    /// Where the track's t = 0 sits on the take's timeline, ms. Negative =
+    /// the track started before the take (its head is cut).
+    pub offset_ms: i64,
+    /// Linear gain.
+    pub gain: f64,
+}
+
+/// Ceiling of the limiter after the sum, linear (≈ −0.5 dBFS).
+pub const MIX_CEILING: f64 = 0.944;
+
+/// Common format every mix input is brought to before summing. The `pan`
+/// copies a mono source to both sides at unity — what WebAudio does while
+/// monitoring — instead of the −3 dB pan law ffmpeg's own up-mix applies, so
+/// the export sounds as loud as what was heard; stereo passes through as is.
+const MIX_FORMAT: &str =
+    "pan=stereo|FL=FL+FC|FR=FR+FC,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo";
+
+/// `-filter_complex` graph for an export mix: input 0 is the take (its audio
+/// padded to the container's t = 0, exactly like the waveform lane), inputs
+/// 1..=n the backing tracks, each gain-scaled and delayed (or head-cut) to
+/// its offset. Summed with `amix normalize=0` — every source keeps its own
+/// level, nothing is silently halved — then a brick-wall `alimiter` (auto
+/// level off) catches the peaks the sum can push past full scale. Output
+/// label `[mix]`, as long as the take.
+pub fn mix_filtergraph(inputs: &[MixInput]) -> String {
+    let mut graph = format!("[0:a:0]aresample=async=1:first_pts=0,{MIX_FORMAT}[a0];");
+    let mut labels = String::from("[a0]");
+    for (i, m) in inputs.iter().enumerate() {
+        let n = i + 1;
+        let gain = if m.gain.is_finite() { m.gain.max(0.0) } else { 1.0 };
+        let place = if m.offset_ms >= 0 {
+            format!("adelay=delays={}:all=1", m.offset_ms)
+        } else {
+            format!("atrim=start={},asetpts=PTS-STARTPTS", secs(-m.offset_ms))
+        };
+        graph.push_str(&format!("[{n}:a:0]{MIX_FORMAT},volume={gain:.3},{place}[b{n}];"));
+        labels.push_str(&format!("[b{n}]"));
+    }
+    graph.push_str(&format!(
+        "{labels}amix=inputs={}:duration=first:dropout_transition=0:normalize=0,alimiter=limit={MIX_CEILING}:level=0[mix]",
+        inputs.len() + 1
+    ));
+    graph
+}
+
+/// ffmpeg arguments mixing `backing` into take `input` → `out`. The picture
+/// (if any) is stream-copied; only the audio is re-encoded.
+pub fn mix_args(input: &Path, backing: &[(PathBuf, MixInput)], out: &Path, ext: &str, has_video: bool) -> Vec<String> {
+    let mut args = prefix();
+    args.extend(["-i".into(), p(input)]);
+    for (path, _) in backing {
+        args.extend(["-i".into(), p(path)]);
+    }
+    let inputs: Vec<MixInput> = backing.iter().map(|(_, m)| *m).collect();
+    args.extend(["-filter_complex".into(), mix_filtergraph(&inputs)]);
+    if has_video {
+        args.extend(["-map", "0:v:0", "-c:v", "copy"].map(String::from));
+    }
+    args.extend(["-map".into(), "[mix]".into()]);
+    args.extend(audio_codec_args(ext));
+    if is_mp4_family(ext) {
+        args.extend(["-movflags".into(), "+faststart".into()]);
+    }
+    args.push(p(out));
+    args
+}
+
+/// Render the mix to the new file `out`. Blocking; `out` never survives a
+/// failure.
+pub fn mix_to_new(input: &Path, backing: &[(PathBuf, MixInput)], out: &Path, has_video: bool) -> Result<(), String> {
+    let ext = ext_of(out);
+    run_attempts(&[mix_args(input, backing, out, &ext, has_video)], out)
 }
 
 /// One 320px-wide JPEG poster frame at `at_s` seconds.
@@ -397,6 +482,8 @@ pub fn detect_edge_trim(path: &Path) -> Result<Option<(i64, i64)>, String> {
 /// Result of [`auto_trim_in_place`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AutoTrim {
+    /// Where the kept window started in the original take, ms.
+    pub start_ms: i64,
     /// How much was cut off in total, ms.
     pub cut_ms: i64,
     /// Duration of the trimmed take, ms.
@@ -412,7 +499,7 @@ pub fn auto_trim_in_place(path: &Path, has_video: bool) -> Result<Option<AutoTri
     };
     trim_in_place(path, start, end, has_video)?;
     let duration_ms = probe_duration_ms(path).unwrap_or(end - start);
-    Ok(Some(AutoTrim { cut_ms: (before - duration_ms).max(0), duration_ms }))
+    Ok(Some(AutoTrim { start_ms: start, cut_ms: (before - duration_ms).max(0), duration_ms }))
 }
 
 // -------------------- crop export --------------------
@@ -845,6 +932,39 @@ Input #0, wav, from 'x.wav':
         assert!(s.contains("-ss 1.000 -t 2.000 -i i.webm") && s.contains("-c:v libvpx -b:v 4M"), "{s}");
     }
 
+    #[test]
+    fn mix_filtergraph_places_and_scales_each_track() {
+        let g = mix_filtergraph(&[
+            MixInput { offset_ms: 1250, gain: 0.8 },
+            MixInput { offset_ms: -500, gain: 1.0 },
+        ]);
+        assert!(g.starts_with(&format!("[0:a:0]aresample=async=1:first_pts=0,{MIX_FORMAT}[a0];")), "{g}");
+        assert!(g.contains(&format!("[1:a:0]{MIX_FORMAT},volume=0.800,adelay=delays=1250:all=1[b1];")), "{g}");
+        assert!(g.contains(&format!("[2:a:0]{MIX_FORMAT},volume=1.000,atrim=start=0.500,asetpts=PTS-STARTPTS[b2];")), "{g}");
+        assert!(
+            g.ends_with("[a0][b1][b2]amix=inputs=3:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.944:level=0[mix]"),
+            "{g}"
+        );
+    }
+
+    #[test]
+    fn mix_filtergraph_sanitizes_gain() {
+        let g = mix_filtergraph(&[MixInput { offset_ms: 0, gain: f64::NAN }, MixInput { offset_ms: 0, gain: -2.0 }]);
+        assert!(g.contains("[1:a:0]") && g.contains("volume=1.000,adelay=delays=0:all=1[b1]"), "{g}");
+        assert!(g.contains("volume=0.000,adelay=delays=0:all=1[b2]"), "{g}");
+    }
+
+    #[test]
+    fn mix_args_copy_video_and_reencode_audio() {
+        let backing = vec![(PathBuf::from("/r/backing/a.wav"), MixInput { offset_ms: 0, gain: 1.0 })];
+        let a = j(&mix_args(Path::new("/r/t.mp4"), &backing, Path::new("/r/n.mp4"), "mp4", true));
+        assert!(a.contains("-i /r/t.mp4 -i /r/backing/a.wav -filter_complex "), "{a}");
+        assert!(a.contains("-map 0:v:0 -c:v copy -map [mix] -c:a aac -b:a 256k -movflags +faststart /r/n.mp4"), "{a}");
+        let a = j(&mix_args(Path::new("/r/t.webm"), &backing, Path::new("/r/n.webm"), "webm", false));
+        assert!(!a.contains("0:v:0"), "{a}");
+        assert!(a.ends_with("-map [mix] -c:a libopus -b:a 256k /r/n.webm"), "{a}");
+    }
+
     fn make_clip(bin: &Path, out: &Path, inputs: &[&str], extra: &[&str]) {
         let mut cmd = std::process::Command::new(bin.join("ffmpeg"));
         cmd.args(["-hide_banner", "-loglevel", "error", "-y"]);
@@ -853,6 +973,45 @@ Input #0, wav, from 'x.wav':
         }
         let st = cmd.args(extra).arg(out).status().unwrap();
         assert!(st.success(), "making {}", out.display());
+    }
+
+    /// A silent 2 s video take + a full-scale 1 s mono tone placed at 0.5 s
+    /// with gain 1.5: the mix keeps the picture (stream copy) and the take
+    /// length, and the tone is in at unity pan, held under the limiter
+    /// ceiling although the gain alone would clip.
+    #[test]
+    fn export_mix_real_media() {
+        let Some(bin) = crate::modules::downloader::resolver::find_ffmpeg_dir(&[]) else {
+            eprintln!("ffmpeg not available — skipping");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("stash-recmix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let take = dir.join("take.mp4");
+        make_clip(
+            &bin,
+            &take,
+            &["testsrc=d=2:s=160x120:r=30", "anullsrc=r=48000:cl=stereo"],
+            &["-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"],
+        );
+        let tone = dir.join("tone.wav");
+        // lavfi's sine is −18 dBFS; ×8 brings it to full scale.
+        make_clip(&bin, &tone, &["sine=f=440:d=1:r=44100"], &["-af", "volume=8"]);
+        let out = dir.join("mix.mp4");
+        let backing = vec![(tone.clone(), MixInput { offset_ms: 500, gain: 1.5 })];
+        mix_to_new(&take, &backing, &out, true).unwrap();
+        assert_eq!(probe_video_dims(&out), Some((160, 120)));
+        let dur = probe_duration_ms(&out).unwrap();
+        assert!((1900..=2200).contains(&dur), "duration {dur}");
+        let max = parse_max_volume(&ffmpeg_stderr(&volumedetect_args(&out)).unwrap()).unwrap();
+        assert!(max > -3.0 && max <= 0.0, "max_volume {max}");
+        // Negative offset (head cut) works too.
+        let out2 = dir.join("mix2.mp4");
+        let backing = vec![(tone, MixInput { offset_ms: -300, gain: 0.5 })];
+        mix_to_new(&take, &backing, &out2, true).unwrap();
+        assert!(out2.metadata().unwrap().len() > 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Silence 2 s + tone 2 s + silence 2 s → ≈ 0.3 + 2 + 1.0 s, for audio

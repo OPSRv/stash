@@ -18,10 +18,53 @@ export type Recording = {
   /** Current A/V offset baked into the file (ms). > 0 = audio delayed
    *  relative to video (the fix when the picture lags). */
   av_offset_ms: number;
+  /** A camera-mic reference was captured with this video take — auto-sync
+   *  can line the audio up against it. */
+  has_reference?: boolean;
   /** One-off note about how the take was saved (FX mux fallback, "Trimmed
    *  3.2 s of silence"). */
   note?: string;
+  /** Backing tracks recorded under this take — separate lanes, never baked
+   *  into the file (see "Export mix"). */
+  tracks?: BackingTrack[];
 };
+
+/** A backing ("minus") lane, mirrors the Rust `BackingTrack`. `recording_id`
+ *  null = the pending session (plays under the next take). */
+export type BackingTrack = {
+  id: string;
+  recording_id: string | null;
+  kind: 'file' | 'drums';
+  name: string;
+  /** Absolute path — stream it through `media_stream_url`. */
+  file_path: string;
+  /** Session: delay after the count-in downbeat. Take: where the track's
+   *  t = 0 sits on the take's timeline (negative = starts part-way in). */
+  offset_ms: number;
+  /** Linear 0..1. */
+  gain: number;
+  muted: boolean;
+  position: number;
+  duration_ms: number;
+};
+
+/** Renders the Drum machine's current groove to WAV. Injected by the host
+ *  (Studio) so the Recorder never imports the Drums module itself. */
+export type DrumsRenderer = (opts: { bars: number; bpm: number }) => Promise<{
+  wav: Uint8Array;
+  durationMs: number;
+  bpm: number;
+}>;
+
+/** Drums groove lengths offered by "+ Track" (bars). */
+export const DRUMS_BARS_OPTIONS = [4, 8, 16] as const;
+export const DRUMS_BARS_DEFAULT = 8;
+
+/** Audio files "+ Track → Audio file…" accepts (mirrors the Rust list). */
+export const BACKING_FILE_EXTS = ['wav', 'mp3', 'flac', 'm4a', 'aiff', 'aif', 'ogg'];
+
+/** Backing offset bounds (ms) — mirrors the agent clamp. */
+export const BACKING_OFFSET_LIMIT_MS = 600_000;
 
 export type RecordMode = 'audio' | 'video';
 
@@ -89,6 +132,9 @@ export const BACKING_PREF_KEY = 'stash:recorder:includeBacking';
 
 /** Remembered count-in length (bars, 0 = off) and silence auto-trim toggle. */
 export const COUNT_IN_PREF_KEY = 'stash:recorder:countInBars';
+
+/** Remembered "Float preview" toggle (camera in its own floating window). */
+export const FLOAT_PREVIEW_PREF_KEY = 'stash:recorder:floatPreview';
 export const AUTO_TRIM_PREF_KEY = 'stash:recorder:autoTrim';
 
 /** Count-in bars accepted from the UI / assistant. */
@@ -115,5 +161,13 @@ export const PLAYER_MIRROR_KEY = 'stash:recorder:playerMirror';
 /** A/V offset bounds (ms) — mirrors the backend clamp. */
 export const AV_OFFSET_LIMIT_MS = 2000;
 
-/** One video frame at 30 fps — the frame-step / ±1 frame nudge unit. */
+/** One video frame at 30 fps — the frame-step / ±1 frame nudge unit when the
+ *  take's own frame rate isn't known (yet). */
 export const FRAME_SEC = 1 / 30;
+
+/** Camera-mic reference for auto-sync: only its transients matter, so a low
+ *  bitrate keeps the sidecar small. */
+export const REF_AUDIO_BITRATE = 64_000;
+
+/** Take player tracks: remembered visibility of the camera-mic reference lane. */
+export const SHOW_REFERENCE_KEY = 'stash:recorder:showReferenceLane';

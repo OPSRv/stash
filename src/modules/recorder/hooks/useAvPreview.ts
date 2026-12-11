@@ -1,8 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-
-/** Re-align the preview audio when it wanders further than this from target. */
-const DRIFT_SEC = 0.04;
-const RESYNC_MS = 250;
+import { followVideo } from '../videoFollower';
 
 type Args = {
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -38,74 +35,14 @@ export const useAvPreview = ({ videoRef, src, deltaMs, volume, muted }: Args) =>
     a.preload = 'auto';
     a.preservesPitch = true;
     a.src = src;
-    a.playbackRate = v.playbackRate;
     a.volume = levelRef.current.volume;
     a.muted = levelRef.current.muted;
     audioRef.current = a;
-    let startTimer: number | null = null;
-    const clearStart = () => {
-      if (startTimer !== null) window.clearTimeout(startTimer);
-      startTimer = null;
-    };
-
-    const sync = (force: boolean) => {
-      const target = v.currentTime - deltaRef.current / 1000;
-      if (v.paused || v.ended) {
-        clearStart();
-        if (!a.paused) a.pause();
-        if (force) a.currentTime = Math.max(0, target);
-        return;
-      }
-      if (target < 0) {
-        // Audio starts later than the picture: hold it at 0 and start it the
-        // moment the video reaches the offset (the interval is too coarse).
-        if (!a.paused) a.pause();
-        if (a.currentTime !== 0) a.currentTime = 0;
-        clearStart();
-        const rate = v.playbackRate || 1;
-        startTimer = window.setTimeout(() => {
-          startTimer = null;
-          sync(true);
-        }, (-target / rate) * 1000);
-        return;
-      }
-      clearStart();
-      if (force || Math.abs(a.currentTime - target) > DRIFT_SEC) a.currentTime = target;
-      if (a.paused) void a.play().catch(() => {});
-    };
-    const forceSync = () => sync(true);
-    const onPause = () => {
-      clearStart();
-      a.pause();
-    };
-    const onRate = () => {
-      a.playbackRate = v.playbackRate;
-      sync(true);
-    };
-    v.addEventListener('play', forceSync);
-    v.addEventListener('playing', forceSync);
-    v.addEventListener('seeked', forceSync);
-    v.addEventListener('pause', onPause);
-    v.addEventListener('ended', onPause);
-    v.addEventListener('waiting', onPause);
-    v.addEventListener('ratechange', onRate);
-    resyncRef.current = forceSync;
-    sync(true);
-    const iv = window.setInterval(() => sync(false), RESYNC_MS);
+    const follower = followVideo(v, a, () => deltaRef.current / 1000);
+    resyncRef.current = follower.resync;
     return () => {
-      window.clearInterval(iv);
-      clearStart();
       resyncRef.current = null;
-      v.removeEventListener('play', forceSync);
-      v.removeEventListener('playing', forceSync);
-      v.removeEventListener('seeked', forceSync);
-      v.removeEventListener('pause', onPause);
-      v.removeEventListener('ended', onPause);
-      v.removeEventListener('waiting', onPause);
-      v.removeEventListener('ratechange', onRate);
-      a.pause();
-      a.removeAttribute('src');
-      a.load();
+      follower.dispose();
       audioRef.current = null;
     };
   }, [active, src, videoRef]);

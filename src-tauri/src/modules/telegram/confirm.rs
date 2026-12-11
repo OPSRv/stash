@@ -199,6 +199,12 @@ pub fn tool_needs_confirmation(name: &str, args: &Value) -> bool {
             .get("action")
             .and_then(Value::as_str)
             .is_some_and(|a| a.trim().eq_ignore_ascii_case("trim")),
+        // Removing a backing lane from a SAVED take (session lanes are
+        // scratch; the file itself is only dropped once unreferenced).
+        "record_tracks" => {
+            args.get("action").and_then(Value::as_str).is_some_and(|a| a.trim() == "remove_track")
+                && args.get("take_id").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty())
+        }
         // Saving overwrites a stored GP-5 patch on the device.
         "valeton_copy_block" | "valeton_apply_preset" => {
             args.get("save").and_then(Value::as_bool) == Some(true)
@@ -272,6 +278,7 @@ pub fn describe_tool(name: &str, args: &Value) -> String {
         "clipboard_clear" => Some("Очистити історію буфера обміну"),
         "npm_run_script" => Some("Запустити npm-скрипт"),
         "record_control" => Some("Обрізати запис рекордера"),
+        "record_tracks" => Some("Видалити бекінг-доріжку з дубля"),
         "control_download" => Some(
             if args.get("purge_file").and_then(Value::as_bool) == Some(true) {
                 "Видалити завантаження разом із файлом"
@@ -472,6 +479,17 @@ mod tests {
         // Crop writes a new take and leaves the original alone.
         let crop = serde_json::json!({"action": "crop", "aspect": "9:16"});
         assert!(!tool_needs_confirmation("record_control", &crop));
+    }
+
+    #[test]
+    fn record_tracks_is_gated_only_for_take_lane_removal() {
+        let take = serde_json::json!({"action": "remove_track", "track": "1", "take_id": "rec-1"});
+        assert!(tool_needs_confirmation("record_tracks", &take));
+        let session = serde_json::json!({"action": "remove_track", "track": "1"});
+        assert!(!tool_needs_confirmation("record_tracks", &session));
+        let gain = serde_json::json!({"action": "track_gain", "track": "1", "gain": 0.5, "take_id": "rec-1"});
+        assert!(!tool_needs_confirmation("record_tracks", &gain));
+        assert!(describe_tool("record_tracks", &take).contains("бекінг"));
     }
 
     #[test]

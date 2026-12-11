@@ -1,4 +1,5 @@
 import type { CountInBeat } from '../hooks/useRecorderEngine';
+import './liveBadges.css';
 
 type Props = {
   /** Null while the inputs are still arming (before the first click). */

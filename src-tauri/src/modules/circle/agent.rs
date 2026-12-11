@@ -18,11 +18,11 @@ impl Tool for CircleProgression {
     }
     fn description(&self) -> &'static str {
         "Push a chord progression into the circle-of-fifths workspace (the \
-         Circle view inside the Valeton tab): it selects the key, fills the \
+         Circle section of the Studio tab): it selects the key, fills the \
          progression builder and rotates the wheel. Pass chord NAMES like \
          C, Cm, Cmaj7, C7, Cm7, Cdim, Cm7b5 (sharps/flats as F#m or Bbm). \
          Use when the user asks to build, load or try a chord progression. \
-         The user sees it after opening the Circle view in the Valeton tab."
+         It is applied only while the Circle section of the Studio tab is open."
     }
     fn schema(&self) -> Value {
         json!({
@@ -73,7 +73,7 @@ impl Tool for CircleProgression {
         tauri::Emitter::emit(&app, "circle:progression", payload).map_err(|e| e.to_string())?;
         Ok(json!({
             "ok": true,
-            "note": "Progression loaded; visible in the Circle view of the Valeton tab."
+            "note": "Progression sent; applied if the Circle section of the Studio tab is open (otherwise open it and ask again)."
         }))
     }
 }
