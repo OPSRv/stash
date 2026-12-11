@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 // Cross-module imports (deliberate trade-off, see CLAUDE.md "Modularity"):
-// Studio owns no feature of its own — it only composes the music tools, each
+// Studio owns no feature of its own — it only composes the music tools (and
+// the Light panel), each
 // of which stays a standalone module with its own store, Rust state and agent
 // surface. Recorder and Metronome are eager because they must be mounted for
 // their `*:remote` listeners (assistant control) as soon as the tab opens.
@@ -35,6 +36,9 @@ const renderDrums: DrumsRenderer = (opts) =>
 const CircleShell = lazy(() =>
   import('../circle-of-fifths').then((m) => ({ default: m.CircleShell })),
 );
+// Lazy and mounted only while its section is open (the light itself lives in
+// Rust-owned windows, so collapsing the section never turns it off).
+const LightPanel = lazy(() => import('../light').then((m) => ({ default: m.LightPanel })));
 
 export const StudioShell = () => {
   const [layout, setLayout] = useState<StudioLayout>(loadLayout);
@@ -115,6 +119,18 @@ export const StudioShell = () => {
               {layout.open.circle && (
                 <Suspense fallback={<CenterSpinner />}>
                   <CircleShell />
+                </Suspense>
+              )}
+            </CollapsibleSection>
+            <CollapsibleSection
+              title="Light"
+              open={layout.open.light}
+              onOpenChange={(o) => setOpen('light', o)}
+              bodyClassName="flex shrink-0 flex-col"
+            >
+              {layout.open.light && (
+                <Suspense fallback={<CenterSpinner />}>
+                  <LightPanel />
                 </Suspense>
               )}
             </CollapsibleSection>

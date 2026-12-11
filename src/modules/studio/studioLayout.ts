@@ -1,7 +1,7 @@
 /** Persisted Studio layout: split ratio + which tool sections are open.
  *  Stored as one JSON object under `stash:studio:layout`. */
 
-export type StudioToolId = 'metronome' | 'drums' | 'circle';
+export type StudioToolId = 'metronome' | 'drums' | 'circle' | 'light';
 
 export type StudioLayout = {
   /** Width of the Recorder column, percent of the Studio width. */
@@ -15,7 +15,7 @@ export const RATIO_MAX = 75;
 
 export const DEFAULT_LAYOUT: StudioLayout = {
   ratio: 55,
-  open: { metronome: true, drums: false, circle: false },
+  open: { metronome: true, drums: false, circle: false, light: false },
 };
 
 const clampRatio = (v: number) => Math.max(RATIO_MIN, Math.min(RATIO_MAX, v));

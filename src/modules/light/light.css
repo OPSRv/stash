@@ -1,0 +1,25 @@
+/* Light panel — the temperature slider's track is the actual light colour
+   across 2700 → 6500 K (the same black-body fit Rust paints with). */
+
+.light-kelvin-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgb(255, 167, 87) 0%,
+    rgb(255, 184, 123) 13%,
+    rgb(255, 213, 179) 42%,
+    rgb(255, 239, 225) 76%,
+    rgb(255, 254, 250) 100%
+  );
+}
+
+.light-kelvin-range::-webkit-slider-thumb {
+  margin-top: -3px;
+}
+
+.light-kelvin-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgb(255, 167, 87), rgb(255, 254, 250));
+}

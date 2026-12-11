@@ -250,10 +250,13 @@ export const useRecorderEngine = () => {
   // ordering it out, so WKWebView never throttles MediaRecorder / timers
   // mid-take. See `popup_ghost.rs`.
   const captureLive = phase === 'countin' || phase === 'recording' || phase === 'saving';
+  // The phase rides along so Rust can broadcast count-in vs REC vs saving
+  // (the screen fill light turns on at REC or count-in, off after Stop).
+  const capturePhase = captureLive ? phase : 'idle';
   useEffect(() => {
-    void recorderSetCaptureActive(captureLive).catch(() => {});
-  }, [captureLive]);
-  useEffect(() => () => void recorderSetCaptureActive(false).catch(() => {}), []);
+    void recorderSetCaptureActive(captureLive, capturePhase).catch(() => {});
+  }, [captureLive, capturePhase]);
+  useEffect(() => () => void recorderSetCaptureActive(false, 'idle').catch(() => {}), []);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [level, setLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);

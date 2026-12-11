@@ -3,10 +3,18 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { Tooltip } from '../../../shared/ui/Tooltip';
-import { CloseIcon, ExternalIcon, StopCircleIcon } from '../../../shared/ui/icons';
+import { CloseIcon, ExternalIcon, LightIcon, StopCircleIcon } from '../../../shared/ui/icons';
 import { formatDuration } from '../../../shared/format/duration';
 import { CountInDisplay } from '../components/CountInDisplay';
-import { cameraFloatCommand, cameraFloatConfig, cameraFloatResize } from '../api';
+import {
+  LIGHT_STATE_EVENT,
+  cameraFloatCommand,
+  cameraFloatConfig,
+  cameraFloatResize,
+  floatLightGet,
+  floatLightToggle,
+  type FloatLightState,
+} from '../api';
 import {
   FLOAT_COMPACT_WIDTH,
   FLOAT_CONFIG_EVENT,
@@ -41,13 +49,14 @@ const openCamera = async (deviceId: string | null): Promise<MediaStream> => {
 
 /** The floating camera preview (`camera-float` window): a mirrored live view
  *  with the take's focus-mode controls on hover — REC / Stop, clock, level,
- *  "Show Stash". Drag anywhere to move, double-click to toggle compact ↔
+ *  fill light, "Show Stash". Drag anywhere to move, double-click to toggle compact ↔
  *  large, corner handle to resize (16:9 locked by Rust). */
 export const CameraFloat = () => {
   const [config, setConfig] = useState<FloatConfig | null>(null);
   const [live, setLive] = useState<RecorderLiveState>(IDLE);
   const [failed, setFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [lightOn, setLightOn] = useState(false);
 
   useEffect(() => {
     void cameraFloatConfig()
@@ -61,9 +70,17 @@ export const CameraFloat = () => {
     const unState = listen<RecorderLiveState>(RECORDER_STATE_EVENT, (e) => {
       if (e.payload) setLive(e.payload);
     });
+    // Screen fill light (Light module) — reflected on the light button.
+    void floatLightGet()
+      .then((l) => setLightOn(l.on))
+      .catch(() => {});
+    const unLight = listen<FloatLightState>(LIGHT_STATE_EVENT, (e) => {
+      if (e.payload) setLightOn(e.payload.on);
+    });
     return () => {
       void unConfig.then((f) => f()).catch(() => {});
       void unState.then((f) => f()).catch(() => {});
+      void unLight.then((f) => f()).catch(() => {});
     };
   }, []);
 
@@ -205,6 +222,18 @@ export const CameraFloat = () => {
           </div>
         )}
         <div data-float-control className="ml-auto flex items-center gap-0.5 rounded-full bg-black/60 px-1 py-0.5 text-white">
+          <IconButton
+            title={lightOn ? 'Turn fill light off (⌃⌥L)' : 'Turn fill light on (⌃⌥L)'}
+            active={lightOn}
+            onClick={() =>
+              void floatLightToggle()
+                .then((l) => setLightOn(l.on))
+                .catch(() => {})
+            }
+            tooltipSide="top"
+          >
+            <LightIcon size={14} />
+          </IconButton>
           <IconButton
             title="Show Stash"
             onClick={() => void cameraFloatCommand('show_stash').catch(() => {})}

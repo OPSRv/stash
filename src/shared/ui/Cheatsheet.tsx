@@ -15,8 +15,9 @@ const globalShortcuts: ShortcutGroup = {
     { keys: ['⌘⇧F'], label: 'Global search' },
     { keys: ['⌘⇧S'], label: 'Capture region → annotate in Canvas' },
     { keys: ['⌘⇧O'], label: 'Capture region → OCR text to clipboard' },
+    { keys: ['⌃⌥L'], label: 'Toggle screen fill light' },
     { keys: ['⌘⌥1', '⌘⌥2', '⌘⌥3'], label: 'Switch tab' },
-    { keys: ['Esc', '⌘W'], label: 'Hide popup' },
+    { keys: ['Esc', '⌘W'], label: 'Hide popup (Esc turns the fill light off first)' },
     { keys: ['?'], label: 'Open this cheatsheet' },
   ],
 };

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "light-window",
+  "description": "Screen fill-light windows (one per display): listen for their paint config only",
+  "windows": ["light-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

@@ -8,6 +8,7 @@ pub mod downloader;
 pub mod drums;
 pub mod ipc;
 pub mod keepawake;
+pub mod light;
 pub mod media_server;
 pub mod metronome;
 pub mod music;

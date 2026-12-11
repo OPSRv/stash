@@ -275,6 +275,9 @@ fn convert_to_panel(win: &tauri::WebviewWindow) -> Result<(), String> {
             .union(NSWindowCollectionBehavior::Stationary),
     );
     panel.set_floating_panel(true);
+    // Above the screen fill light (`light-*` windows at NSStatusWindowLevel)
+    // so the framing stays visible on a lit display.
+    panel.set_level(crate::platform::window_level::ABOVE_LIGHT);
     panel.set_hides_on_deactivate(false);
     Ok(())
 }
@@ -402,12 +405,28 @@ pub fn camera_float_command(app: AppHandle, action: String) -> Result<(), String
     }
 }
 
+/// App-wide capture lifecycle event, emitted on every Recorder phase change.
+/// Other modules (the screen fill light's auto mode) subscribe with
+/// `app.listen` instead of importing the Recorder.
+pub const CAPTURE_EVENT: &str = "recorder:capture";
+
+/// Payload of [`CAPTURE_EVENT`].
+#[derive(Debug, Clone, Serialize)]
+pub struct CaptureLifecycle {
+    pub active: bool,
+    /// `countin` | `recording` | `saving` | `idle` (anything else = idle).
+    pub phase: String,
+}
+
 /// The Recorder reports capture start / end (count-in, recording and the
-/// save drain all count). While active the popup is never ordered out —
-/// hiding turns it into an invisible ghost instead; see `popup_ghost`.
+/// save drain all count) plus the exact phase. While active the popup is
+/// never ordered out — hiding turns it into an invisible ghost instead; see
+/// `popup_ghost`. Every report is re-broadcast as [`CAPTURE_EVENT`].
 #[tauri::command]
-pub fn recorder_set_capture_active(app: AppHandle, active: bool) {
+pub fn recorder_set_capture_active(app: AppHandle, active: bool, phase: Option<String>) {
     crate::popup_ghost::set_capture_active(&app, active);
+    let phase = phase.unwrap_or_else(|| if active { "recording" } else { "idle" }.into());
+    let _ = app.emit(CAPTURE_EVENT, CaptureLifecycle { active, phase });
 }
 
 #[cfg(test)]

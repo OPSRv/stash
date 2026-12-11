@@ -560,3 +560,12 @@ export const PictureInPictureIcon = ({ size = 14, className }: IconProps) => (
     <rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor" />
   </svg>
 );
+
+/** Fill light — a lamp with rays (screen light toggle). */
+export const LightIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="M9 18h6" />
+    <path d="M10 21h4" />
+    <path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" />
+  </svg>
+);

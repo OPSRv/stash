@@ -16,68 +16,9 @@ pub struct DisplayInfo {
 // calls, no key-code simulation.
 // ---------------------------------------------------------------------------
 
+// The CoreGraphics / DisplayServices FFI is shared with the `light` module.
 #[cfg(target_os = "macos")]
-mod ffi {
-    pub type CGDirectDisplayID = u32;
-
-    pub type CGDisplayConfigRef = *mut core::ffi::c_void;
-
-    /// Fed to `CGCompleteDisplayConfiguration`. `Permanently` keeps the
-    /// change across reboot; `ForSession` keeps it until logout — we use
-    /// SessionOnly so a user who mistakenly hides a display can reboot and
-    /// get it back.
-    pub const K_CG_CONFIGURE_FOR_SESSION: i32 = 1;
-    pub const K_CG_NULL_DIRECT_DISPLAY: CGDirectDisplayID = 0;
-
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
-        /// Unlike `CGGetActiveDisplayList`, this also reports displays that
-        /// are currently mirror-slaves — which is exactly the state we put
-        /// a display in when the user "disables" it. Without this, a
-        /// disabled display would vanish from our UI and there'd be no way
-        /// to re-enable it. Matches what System Settings > Displays does.
-        pub fn CGGetOnlineDisplayList(
-            max_displays: u32,
-            online_displays: *mut CGDirectDisplayID,
-            display_count: *mut u32,
-        ) -> i32;
-        pub fn CGMainDisplayID() -> CGDirectDisplayID;
-        pub fn CGDisplayIsMain(display: CGDirectDisplayID) -> u32;
-        pub fn CGDisplayIsBuiltin(display: CGDirectDisplayID) -> u32;
-        pub fn CGDisplayPixelsHigh(display: CGDirectDisplayID) -> usize;
-        pub fn CGDisplayPixelsWide(display: CGDirectDisplayID) -> usize;
-        pub fn CGDisplayVendorNumber(display: CGDirectDisplayID) -> u32;
-        pub fn CGDisplayModelNumber(display: CGDirectDisplayID) -> u32;
-        pub fn CGDisplayMirrorsDisplay(display: CGDirectDisplayID) -> CGDirectDisplayID;
-        pub fn CGBeginDisplayConfiguration(config: *mut CGDisplayConfigRef) -> i32;
-        pub fn CGConfigureDisplayMirrorOfDisplay(
-            config: CGDisplayConfigRef,
-            display: CGDirectDisplayID,
-            master: CGDirectDisplayID,
-        ) -> i32;
-        pub fn CGConfigureDisplayOrigin(
-            config: CGDisplayConfigRef,
-            display: CGDirectDisplayID,
-            x: i32,
-            y: i32,
-        ) -> i32;
-        pub fn CGCompleteDisplayConfiguration(config: CGDisplayConfigRef, option: i32) -> i32;
-        pub fn CGCancelDisplayConfiguration(config: CGDisplayConfigRef) -> i32;
-    }
-
-    // Private framework — present on every macOS 10.15+. BetterDisplay,
-    // MonitorControl, LunaDisplay and others rely on this; Apple hasn't
-    // shipped a public replacement.
-    #[link(name = "DisplayServices", kind = "framework")]
-    extern "C" {
-        pub fn DisplayServicesGetBrightness(
-            display: CGDirectDisplayID,
-            brightness: *mut f32,
-        ) -> i32;
-        pub fn DisplayServicesSetBrightness(display: CGDirectDisplayID, brightness: f32) -> i32;
-        pub fn DisplayServicesCanChangeBrightness(display: CGDirectDisplayID) -> bool;
-    }
-}
+use crate::platform::displays::ffi;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct DisplayDevice {
@@ -198,47 +139,9 @@ pub fn list_hardware_displays() -> Vec<DisplayDevice> {
 }
 
 /// Match FFI rows to `system_profiler` entries by (vendor_id, model_id)
-/// when both sides publish them. `system_profiler` exposes them as
-/// hex strings with a 0x prefix; we canonicalise to u32.
+/// when both sides publish them.
 fn annotate_names(out: &mut [DisplayDevice]) {
-    let spp = match Command::new("system_profiler")
-        .args(["SPDisplaysDataType", "-json"])
-        .output()
-    {
-        Ok(o) if o.status.success() => o,
-        _ => return,
-    };
-    let root: serde_json::Value = match serde_json::from_slice(&spp.stdout) {
-        Ok(v) => v,
-        Err(_) => return,
-    };
-    let mut named: Vec<(u32, u32, String)> = Vec::new();
-    if let Some(arr) = root.get("SPDisplaysDataType").and_then(|v| v.as_array()) {
-        for gpu in arr {
-            if let Some(devs) = gpu.get("spdisplays_ndrvs").and_then(|v| v.as_array()) {
-                for d in devs {
-                    let name = d
-                        .get("_name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    let vendor = d
-                        .get("_spdisplays_display-vendor-id")
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok())
-                        .unwrap_or(0);
-                    let model = d
-                        .get("_spdisplays_display-product-id")
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok())
-                        .unwrap_or(0);
-                    if !name.is_empty() {
-                        named.push((vendor, model, name));
-                    }
-                }
-            }
-        }
-    }
+    let named = crate::platform::displays::profiler_names();
     for d in out.iter_mut() {
         if let Some((_, _, n)) = named
             .iter()

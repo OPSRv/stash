@@ -206,9 +206,24 @@ export const fxRecordStart = (takeId: string): Promise<void> =>
 
 /** Tell Rust a take is counting in / recording / saving. While active the
  *  popup is never ordered out (hidden = alpha 0 ghost) so WKWebView keeps
- *  capturing at full speed. */
-export const recorderSetCaptureActive = (active: boolean): Promise<void> =>
-  invoke('recorder_set_capture_active', { active });
+ *  capturing at full speed. `phase` is re-broadcast app-wide as
+ *  `recorder:capture` (the screen fill light's auto mode listens). */
+export const recorderSetCaptureActive = (active: boolean, phase: string): Promise<void> =>
+  invoke('recorder_set_capture_active', { active, phase });
+
+// ---- Screen fill light (floating preview's light button) ----
+// The Light module owns these commands; the camera window calls them by name
+// so its bundle never pulls the Light module in.
+
+/** Light on/off snapshot (subset of `light:state`). */
+export type FloatLightState = { on: boolean };
+
+/** Event the Light module broadcasts on every change. */
+export const LIGHT_STATE_EVENT = 'light:state';
+
+export const floatLightGet = (): Promise<FloatLightState> => invoke('light_get');
+
+export const floatLightToggle = (): Promise<FloatLightState> => invoke('light_toggle');
 
 /** Show (or re-target) the floating preview on this camera. */
 export const cameraFloatOpen = (deviceId: string | null): Promise<void> =>

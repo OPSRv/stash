@@ -2,6 +2,7 @@ mod backup;
 mod modules;
 #[cfg(target_os = "macos")]
 mod nspanel;
+mod platform;
 mod popup_ghost;
 mod tray;
 
@@ -127,26 +128,14 @@ fn set_popup_pinned(app: tauri::AppHandle, pinned: bool) {
     if let Some(auto_hide) = app.try_state::<Arc<PopupAutoHide>>() {
         auto_hide.0.store(!pinned, Ordering::SeqCst);
     }
-    #[cfg(target_os = "macos")]
-    {
-        use tauri_nspanel::ManagerExt;
-        if let Ok(panel) = app.get_webview_panel("popup") {
-            // NSStatusWindowLevel = 25, above normal windows (0), floating
-            // panels (3) and the menu bar (24). Combined with the
-            // `FullScreenAuxiliary` collection behaviour set at panel
-            // creation, the popup stays above fullscreen apps too. When
-            // unpinned we drop back to NSFloatingWindowLevel = 3 (the
-            // floating-panel default).
-            let level: i64 = if pinned { 25 } else { 3 };
-            panel.set_level(level);
-            // Re-pin "stay visible when this app deactivates". We set it
-            // once at panel creation, but AppKit can reset the flag when
-            // the level changes, and missing this is why a pinned popup
-            // would disappear the moment the user clicked into Xcode /
-            // Chrome / Finder. Explicit re-apply keeps the contract.
-            panel.set_hides_on_deactivate(false);
-        }
-    }
+    // NSStatusWindowLevel = 25, above normal windows (0), floating panels
+    // (3) and the menu bar (24). Combined with the `FullScreenAuxiliary`
+    // collection behaviour set at panel creation, the popup stays above
+    // fullscreen apps too. Unpinned drops back to NSFloatingWindowLevel = 3;
+    // while the screen fill light is on the popup sits above the light
+    // either way. `hidesOnDeactivate` is re-applied with the level. See
+    // `platform::window_level`.
+    platform::window_level::set_popup_pinned(&app, pinned);
     #[cfg(not(target_os = "macos"))]
     if let Some(win) = resolve_popup(&app) {
         let _ = win.set_always_on_top(pinned);
@@ -232,6 +221,9 @@ use modules::recorder::float::{
     camera_float_resize, recorder_set_capture_active, CameraFloatState,
 };
 use modules::recorder::repo::RecorderRepo;
+use modules::light::commands::{
+    light_displays, light_get, light_off, light_on, light_set, light_toggle, light_window_config,
+};
 use modules::valeton::commands::{
     valeton_connect_ble, valeton_connect_usb, valeton_disconnect, valeton_generate_preset,
     valeton_save_file, valeton_send, valeton_usb_present, ValetonState,
@@ -556,6 +548,14 @@ pub fn run() {
                         // switch" feel a lot better than redirecting
                         // through a tab.
                         let _ = modules::voice::popup::voice_popup_toggle(app.clone());
+                    } else if shortcut.matches(
+                        Modifiers::CONTROL | Modifiers::ALT,
+                        tauri_plugin_global_shortcut::Code::KeyL,
+                    ) {
+                        // ⌃⌥L: screen fill light on / off from anywhere.
+                        // Runs on the main thread — hand off to the light's
+                        // worker (window work waits on the main thread).
+                        modules::light::toggle_async(app);
                     } else if modules::canvas::shortcuts::is_image(app, shortcut) {
                         // Capture → Image. screencapture blocks until the user
                         // finishes selecting, so run it off the shortcut thread;
@@ -811,6 +811,13 @@ pub fn run() {
             camera_float_config,
             camera_float_resize,
             camera_float_command,
+            light_displays,
+            light_get,
+            light_set,
+            light_on,
+            light_off,
+            light_toggle,
+            light_window_config,
             recorder_fx_status,
             recorder_fx_install,
             recorder_fx_plugins,
@@ -1132,6 +1139,11 @@ pub fn run() {
             app.manage(modules::recorder::fx::FxState::new(data_dir.join("fxhost")));
             // Floating camera preview window — geometry persisted across runs.
             app.manage(CameraFloatState::load(data_dir.join("camera_float.json")));
+            // Screen fill light — settings in light.json; restores any display
+            // brightness a crashed run left boosted, then follows the
+            // Recorder's capture lifecycle for auto mode.
+            app.manage(modules::light::LightState::load(&data_dir));
+            modules::light::init(app.handle());
 
             // Valeton GP-5 editor — USB-MIDI / BLE transport bridge state.
             app.manage(ValetonState::new());
@@ -1238,6 +1250,7 @@ pub fn run() {
             modules::drums::agent::register_commands(&telegram_state, app.handle());
             modules::tuner::agent::register_commands(&telegram_state, app.handle());
             modules::recorder::agent::register_commands(&telegram_state, app.handle());
+            modules::light::agent::register_commands(&telegram_state, app.handle());
             modules::valeton::agent::register_commands(&telegram_state, app.handle());
 
             modules::notes::agent::register_commands(&telegram_state, app.handle());
@@ -1377,6 +1390,12 @@ pub fn run() {
                 app.global_shortcut().register(toggle)?;
                 app.global_shortcut().register(notes)?;
                 app.global_shortcut().register(voice)?;
+                // ⌃⌥L toggles the screen fill light. Best-effort: another app
+                // owning the combo mustn't abort boot.
+                let light = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL);
+                if let Err(e) = app.global_shortcut().register(light) {
+                    tracing::warn!(error = %e, "light: ⌃⌥L shortcut unavailable");
+                }
                 // Canvas capture shortcuts are user-rebindable (Settings →
                 // Canvas), so they're registered through the canvas module's
                 // state rather than hardcoded. Defaults avoid the native macOS
@@ -1511,6 +1530,8 @@ pub fn run() {
                 if let Some(float) = app_handle.try_state::<CameraFloatState>() {
                     float.save();
                 }
+                // Put displays the light boosted back to their own brightness.
+                modules::light::shutdown(app_handle);
             }
         });
 }
