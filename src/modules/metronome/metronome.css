@@ -563,31 +563,25 @@
     opacity: 1;
   }
 }
-/* Next-bar preview: reserved while the trainer is on, shown in the last
-   bar before a change. */
-.metro-next {
-  position: relative;
-  display: grid;
-  height: 34px;
-  margin-top: 4px;
+/* Next-bar preview: a small glyph in the card's top-right corner, shown in
+   the last bar before a flash-card change. Overlaid, so the card never
+   changes height. */
+.metro-bcard-next {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--stash-accent);
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--motion-accordion) var(--ease-out-soft);
 }
-.metro-next[data-show] {
+.metro-bcard-next[data-show] {
   opacity: 1;
-}
-.metro-next-cell {
-  position: relative;
-  display: grid;
-  place-items: end center;
-  color: var(--fg-mute);
-}
-.metro-next-tag {
-  position: absolute;
-  left: 6px;
-  top: 0;
-  line-height: 1;
-  color: var(--fg-ghost);
 }
 
 /* ---------- Presets ---------- */
@@ -653,7 +647,7 @@
   .metro-cell,
   .metro-tool-bay,
   .metro-tool-bay-inner,
-  .metro-next,
+  .metro-bcard-next,
   .metro-ring-fill,
   .metro-beats-wrap .metro-beats,
   .metro-setup {

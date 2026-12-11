@@ -72,6 +72,9 @@ type CardProps = {
   flip?: 'a' | 'b';
   /** Random mute dropped this card for the current bar. */
   dropped: boolean;
+  /** Flash cards: the figure this card gets on the next deal, previewed in
+   *  the card's corner during the last bar before the change. */
+  nextFigure?: string;
   onCycleLevel: (idx: number) => void;
   onOpenPicker: (idx: number, anchor: HTMLElement) => void;
 };
@@ -80,7 +83,7 @@ type CardProps = {
  *  picker), and a step grid whose cell lights up as the playhead passes. The
  *  face behind the glyph cycles the level on click. */
 const BeatCard = memo(
-  ({ index, beat, size, denominator, activeStep, dealt, flip, dropped, onCycleLevel, onOpenPicker }: CardProps) => {
+  ({ index, beat, size, denominator, activeStep, dealt, flip, dropped, nextFigure, onCycleLevel, onOpenPicker }: CardProps) => {
   const hits = figureHits(beat.figure);
   const label = figureLabel(beat.figure);
   const glyphRef = useRef<HTMLButtonElement | null>(null);
@@ -108,6 +111,11 @@ const BeatCard = memo(
       <span className="metro-bcard-num text-meta tabular-nums" aria-hidden="true">
         {index + 1}
       </span>
+      {dealt && (
+        <span className="metro-bcard-next" data-show={nextFigure ? true : undefined} aria-hidden="true">
+          {nextFigure && <NoteGlyph figure={nextFigure} groupSize={size} denominator={denominator} size={14} />}
+        </span>
+      )}
       <Tooltip label={dealt ? `Flash card: ${label}` : `Rhythm: ${label}`}>
         <button
           ref={glyphRef}
@@ -242,6 +250,7 @@ export const BeatStrip = ({
             dealt={dealt}
             flip={dealt ? (deal % 2 ? 'a' : 'b') : undefined}
             dropped={dropped.has(i)}
+            nextFigure={next?.[i]}
             onCycleLevel={onCycleLevel}
             onOpenPicker={openPicker}
           />
@@ -261,25 +270,12 @@ export const BeatStrip = ({
         />
       )}
     </div>
-    {/* Flash cards: the next bar previews here during the last bar before a
-        change. The row is reserved while the trainer is on so the card never
-        jumps when it appears. */}
+    {/* Flash cards: the next bar is previewed in each card's corner (no
+        reserved row); this live region only announces it. */}
     {trainerOn && (
-      <div
-        className="metro-next"
-        style={{ gridTemplateColumns: columns, gap: GAP }}
-        data-show={next ? true : undefined}
-        aria-live="polite"
-        aria-label={next ? `Next bar: ${next.map(figureLabel).join(', ')}` : undefined}
-        data-testid="next-preview"
-      >
-        {beats.map((_, i) => (
-          <span key={i} className="metro-next-cell" style={{ gridColumn: `span ${grouping[i] ?? 1}` }}>
-            {i === 0 && <span className="metro-next-tag text-meta">Next</span>}
-            {next?.[i] && <NoteGlyph figure={next[i]} groupSize={grouping[i] ?? 1} denominator={denominator} size={16} />}
-          </span>
-        ))}
-      </div>
+      <span className="sr-only" aria-live="polite" data-testid="next-preview">
+        {next ? `Next bar: ${next.map(figureLabel).join(', ')}` : ''}
+      </span>
     )}
     </div>
   );
