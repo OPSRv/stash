@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Button } from '../../../../shared/ui/Button';
 import { Card } from '../../../../shared/ui/Card';
 import { EmptyState } from '../../../../shared/ui/EmptyState';
@@ -7,6 +7,7 @@ import { SegmentedControl } from '../../../../shared/ui/SegmentedControl';
 import { Textarea } from '../../../../shared/ui/Textarea';
 import { CopyIcon, CheckIcon } from '../../../../shared/ui/icons';
 import { copyText } from '../../../../shared/util/clipboard';
+import { useContainerTier } from '../../../../shared/hooks/useContainerTier';
 import { JsonTreeDiff } from './JsonTreeDiff';
 import {
   type CompareOptions,
@@ -247,6 +248,11 @@ export function DiffTool() {
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
   const [ignoreCase, setIgnoreCase] = useState(false);
   const [inputsOpen, setInputsOpen] = useState(true);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Two side-by-side columns are unreadable in the compact tier (~160 px
+  // each on a phone): show the unified view there without touching the
+  // stored choice, and drop the Split option while compact.
+  const compact = useContainerTier(rootRef) === 'compact';
 
   const opts: CompareOptions = { ignoreWhitespace, ignoreCase };
   const both = a.trim() !== '' && b.trim() !== '';
@@ -274,19 +280,16 @@ export function DiffTool() {
 
   // Tree only exists for JSON; fall back to split when the inputs stop
   // being valid JSON while the user is mid-edit.
-  const effectiveView: View = view === 'tree' && kind !== 'json' ? 'split' : view;
+  const preferredView: View = view === 'tree' && kind !== 'json' ? 'split' : view;
+  const effectiveView: View = compact && preferredView === 'split' ? 'unified' : preferredView;
 
-  const viewOptions =
-    kind === 'json'
-      ? ([
-          { value: 'tree', label: 'Tree' },
-          { value: 'split', label: 'Split' },
-          { value: 'unified', label: 'Unified' },
-        ] as const)
-      : ([
-          { value: 'split', label: 'Split' },
-          { value: 'unified', label: 'Unified' },
-        ] as const);
+  const viewOptions = (
+    [
+      { value: 'tree', label: 'Tree' },
+      { value: 'split', label: 'Split' },
+      { value: 'unified', label: 'Unified' },
+    ] as const
+  ).filter((o) => (o.value !== 'tree' || kind === 'json') && (o.value !== 'split' || !compact));
 
   const swap = () => {
     setA(b);
@@ -299,7 +302,7 @@ export function DiffTool() {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-(--sp-gap) @max-2xl:flex-none">
+    <div ref={rootRef} className="flex-1 min-h-0 flex flex-col gap-(--sp-gap) @max-2xl:flex-none">
       {/* Input cards — A and B side by side; swap lives in A's header. */}
       {inputsOpen && (
         <div
@@ -358,13 +361,16 @@ export function DiffTool() {
         }
         headerAction={
           <>
-            <SegmentedControl
-              size="sm"
-              options={viewOptions as ReadonlyArray<{ value: View; label: string }>}
-              value={effectiveView}
-              onChange={(v) => setView(v)}
-              ariaLabel="Diff view"
-            />
+            {/* Compact plain text leaves a single option — no picker then. */}
+            {viewOptions.length > 1 && (
+              <SegmentedControl
+                size="sm"
+                options={viewOptions as ReadonlyArray<{ value: View; label: string }>}
+                value={effectiveView}
+                onChange={(v) => setView(v)}
+                ariaLabel="Diff view"
+              />
+            )}
             <Toggle on={ignoreWhitespace} onClick={() => setIgnoreWhitespace((v) => !v)} title="Ignore whitespace differences">
               Ignore WS
             </Toggle>

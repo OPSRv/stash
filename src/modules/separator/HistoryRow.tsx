@@ -34,6 +34,7 @@ export function HistoryRow({ job, active, onSelect, onRemove }: HistoryRowProps)
     <div data-testid={`done-${job.id}`}>
       <Row
         active={active}
+        stackActions
         onSelect={onSelect}
         icon={<WaveformIcon size={16} />}
         iconTint={failed ? 'var(--color-danger-bg)' : 'var(--accent-soft)'}

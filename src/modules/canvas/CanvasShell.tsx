@@ -5,6 +5,7 @@ import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { IconButton } from '../../shared/ui/IconButton';
 import { Button } from '../../shared/ui/Button';
 import { PageCanvas } from '../../shared/ui/PageCanvas';
+import { useScrollFades } from '../../shared/hooks/useScrollFades';
 import { CopyIcon, DownloadIcon, PlusIcon, CloseIcon } from '../../shared/ui/icons';
 import { useToast } from '../../shared/ui/Toast';
 import { ContextMenu, type ContextMenuItem } from '../../shared/ui/ContextMenu';
@@ -70,6 +71,8 @@ export const CanvasShell = () => {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<ContextMenuInfo | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const actionFades = useScrollFades(actionsRef);
   const keyHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const hydrated = useRef(false);
   const saveTimer = useRef<number | null>(null);
@@ -413,7 +416,11 @@ export const CanvasShell = () => {
           </IconButton>
         </div>
 
-        <div className="no-scrollbar flex shrink-0 items-center gap-1 rounded-full p-1 [background:var(--bg-pane)] @max-2xl:w-full @max-2xl:shrink @max-2xl:overflow-x-auto @max-2xl:[&>*]:shrink-0">
+        <div className="relative flex shrink-0 rounded-full [background:var(--bg-pane)] @max-2xl:w-full @max-2xl:min-w-0 @max-2xl:shrink">
+        <div
+          ref={actionsRef}
+          className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 rounded-full p-1 @max-2xl:overflow-x-auto @max-2xl:[&>*]:shrink-0"
+        >
           <IconButton title="Capture region → annotate (⌘⇧S)" onClick={() => void onCaptureImage()}>
             <CaptureImgIcon />
           </IconButton>
@@ -449,12 +456,19 @@ export const CanvasShell = () => {
             <PanelIcon />
           </IconButton>
         </div>
+        {/* Compact: the strip scrolls sideways with no bar — fade the
+            clipped edge(s) so the hidden actions read as "more". */}
+        <span aria-hidden className="scroll-fade scroll-fade--start" data-visible={actionFades.start} />
+        <span aria-hidden className="scroll-fade scroll-fade--end" data-visible={actionFades.end} />
+        </div>
       </div>
 
       {/* editor body: floating tool pill · stage card · side cards.
-          Compact: tool strip on top, stage card, then the side cards
+          Below 896 px (portrait tablet) the side cards move under the
+          stage, side by side, so the stage keeps the full width. Compact:
+          tool strip on top, stage card, then the side cards stacked
           full-width below it (the page scrolls), never over the stage. */}
-      <div className="flex min-h-0 flex-1 gap-(--sp-gap) @max-2xl:flex-col">
+      <div className="flex min-h-0 flex-1 gap-(--sp-gap) @max-4xl:grid @max-4xl:grid-cols-[auto_minmax(0,1fr)] @max-4xl:grid-rows-[minmax(0,1fr)] @max-2xl:flex @max-2xl:flex-col">
         <ToolRail tool={ui.tool} onPick={(t) => canvasStore.setTool(project.id, t)} />
         <div className="flex min-w-0 flex-1 flex-col rounded-[var(--r-card)] p-2 [background:var(--bg-pane)] @max-2xl:h-[60dvh] @max-2xl:flex-none">
           {/* The measured box: CanvasStage's own `h-full w-full` container
@@ -473,14 +487,14 @@ export const CanvasShell = () => {
           </div>
         </div>
         {panelOpen && (
-          <div className="flex w-72 shrink-0 flex-col gap-(--sp-gap) @max-5xl:w-60 @max-2xl:w-full">
+          <div className="flex w-72 shrink-0 flex-col gap-(--sp-gap) @max-5xl:w-60 @max-4xl:col-start-2 @max-4xl:h-72 @max-4xl:w-auto @max-4xl:flex-row @max-2xl:h-auto @max-2xl:w-full @max-2xl:flex-col">
             {/* Layers is an accordion card: open, it takes the flexible
                 space and scrolls internally while the Inspector card keeps a
                 fixed share; collapsed, it shrinks to its header so the
                 Inspector card claims the whole column. */}
             <div
               className={`overflow-hidden rounded-[var(--r-card)] [background:var(--bg-pane)] ${
-                layersOpen ? 'min-h-0 flex-1 @max-2xl:flex-none' : 'shrink-0'
+                layersOpen ? 'min-h-0 flex-1 @max-4xl:min-w-0 @max-2xl:flex-none' : 'shrink-0 @max-4xl:self-start @max-2xl:self-auto'
               }`}
             >
               <LayersPanel
@@ -491,7 +505,7 @@ export const CanvasShell = () => {
               />
             </div>
             <div
-              className={`no-scrollbar overflow-y-auto rounded-[var(--r-card)] [background:var(--bg-pane)] @max-2xl:h-auto! @max-2xl:overflow-visible ${
+              className={`no-scrollbar overflow-y-auto rounded-[var(--r-card)] [background:var(--bg-pane)] @max-4xl:h-auto! @max-4xl:min-h-0 @max-4xl:min-w-0 @max-4xl:flex-1 @max-2xl:flex-none @max-2xl:overflow-visible ${
                 layersOpen ? 'shrink-0' : 'min-h-0 flex-1 @max-2xl:flex-none'
               }`}
               style={layersOpen ? { height: '46%' } : undefined}

@@ -93,18 +93,6 @@ const PREVIEW_MIN_LINES = 4;
 const isLongText = (s: string) =>
   s.length >= PREVIEW_MIN_CHARS || s.split('\n').length >= PREVIEW_MIN_LINES;
 
-
-// Touch + compact: hover-revealed row actions are always visible on
-// `(hover:none)`, so up to seven icon buttons would crush the row text to
-// nothing. Wrap them (and the timestamp) onto a second line, indented
-// under the text (36 px icon + 14 px gap), keeping the first line for
-// the clip itself.
-const TOUCH_ROW =
-  'pointer-coarse:@max-2xl:flex-wrap pointer-coarse:@max-2xl:gap-y-1 ' +
-  'pointer-coarse:@max-2xl:[&>.flex-1]:basis-[calc(100%-3.125rem)] ' +
-  'pointer-coarse:@max-2xl:[&>.opacity-0]:ml-[3.125rem] ' +
-  'pointer-coarse:@max-2xl:[&>.opacity-0+*]:ml-auto';
-
 export const ClipboardPopup = () => {
   const [rawItems, setRawItems] = useState<ClipboardItem[]>([]);
   const [query, setQuery] = useState('');
@@ -1047,7 +1035,7 @@ export const ClipboardPopup = () => {
   );
 
   const renderRow = (item: (typeof typed)[number], flatIndex: number) => {
-    const enterClass = item.id === newItemId ? `clip-row-enter ${TOUCH_ROW}` : TOUCH_ROW;
+    const enterClass = item.id === newItemId ? 'clip-row-enter' : undefined;
     if (item.kind === 'file') {
       const fileMeta = parseFileMeta(item);
       const files = fileMeta?.files ?? [];
@@ -1076,6 +1064,7 @@ export const ClipboardPopup = () => {
             onSelect={(e) => handleRowClick(flatIndex, e)}
             onContextMenu={(e) => handleRowContextMenu(flatIndex, e)}
             className={enterClass}
+            stackActions
           />
         );
       }
@@ -1175,6 +1164,7 @@ export const ClipboardPopup = () => {
             onSelect={(e) => handleRowClick(flatIndex, e)}
             onContextMenu={(e) => handleRowContextMenu(flatIndex, e)}
             className={enterClass}
+            stackActions
           />
           {isAudio && (
             <AudioItemTranscript
@@ -1346,6 +1336,7 @@ export const ClipboardPopup = () => {
         onSelect={(e) => handleRowClick(flatIndex, e)}
             onContextMenu={(e) => handleRowContextMenu(flatIndex, e)}
         className={enterClass}
+        stackActions
       />
     );
   };

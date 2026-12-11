@@ -113,3 +113,21 @@ export const FullWidth: Story = {
     return <Demo />;
   },
 };
+
+/** A Tailwind width utility on `className` wins over the default 100 %
+ *  width — here an 80 px slider inline in a 320 px row. */
+export const WidthClass: Story = {
+  args: { label: 'fixed width', className: 'w-20 shrink-0' },
+  render: (a) => {
+    const Demo = () => {
+      const [v, setV] = useState(70);
+      return (
+        <div style={{ width: 320 }} className="flex items-center gap-2">
+          <span className="t-secondary text-meta min-w-0 flex-1 truncate">Backing track</span>
+          <RangeSlider {...a} value={v} onChange={setV} />
+        </div>
+      );
+    };
+    return <Demo />;
+  },
+};

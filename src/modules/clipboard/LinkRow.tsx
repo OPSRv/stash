@@ -123,6 +123,7 @@ const LinkRowImpl = ({
       onSelect={(e) => onClick(flatIndex, e as ReactMouseEvent)}
       onContextMenu={onContextMenu ? (e) => onContextMenu(flatIndex, e) : undefined}
       className={className}
+      stackActions
     />
   );
 };

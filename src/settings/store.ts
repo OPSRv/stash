@@ -1,5 +1,6 @@
 import { LazyStore } from '@tauri-apps/plugin-store';
 import { DEFAULT_THEME, type AccentKey, type ThemeMode } from './theme';
+import type { PopupSize } from './popupSize';
 
 export type CookiesBrowser =
   | 'safari'
@@ -71,9 +72,10 @@ export type Settings = {
   aiWebServices: WebChatService[];
   voiceEnabled: boolean;
   voiceActiveModel: WhisperModelSize | null;
-  /** Persisted popup size in logical pixels. Never stored below the 920×640 floor. */
-  popupWidth: number;
-  popupHeight: number;
+  /** Persisted popup size in logical pixels (≥ `POPUP_MIN_SIZE`). `null` =
+   *  never resized — keep the `tauri.conf.json` default. Replaces the legacy
+   *  `popupWidth`/`popupHeight` keys (migrated in `windowApi.loadPopupSize`). */
+  popupSize: PopupSize | null;
   /** Global Canvas capture shortcuts (Tauri accelerator strings). Rebindable
    *  in Settings → Canvas; re-registered on the Rust side on change. */
   canvasCaptureImageShortcut: string;
@@ -191,8 +193,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceActiveModel: null,
   notesAutoTranscribe: true,
   notesAutoPolish: true,
-  popupWidth: 920,
-  popupHeight: 640,
+  popupSize: null,
   canvasCaptureImageShortcut: 'CommandOrControl+Shift+S',
   canvasCaptureTextShortcut: 'CommandOrControl+Shift+O',
   terminalSnippets: DEFAULT_TERMINAL_SNIPPETS,
@@ -246,6 +247,9 @@ export const saveSetting = async <K extends keyof Settings>(
   await store.set(key, value);
   if (cache) cache = { ...cache, [key]: value };
 };
+
+/// Read a key that is no longer part of `Settings` (one-shot migrations only).
+export const readLegacySetting = (key: string): Promise<unknown> => store.get<unknown>(key);
 
 /// Drop the in-memory cache. Useful for tests or external edits to the
 /// underlying file; UI code should prefer `saveSetting` which keeps the

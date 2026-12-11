@@ -1,0 +1,35 @@
+/* `Row stackActions` — touch layout for rows with many actions. On a
+   coarse pointer in a compact container the row becomes a two-line grid:
+   icon · text · meta on the first line, the actions on the second line
+   under the text. Unlayered so `display: grid` beats the `flex` utility. */
+
+@container (width < 42rem) {
+  @media (pointer: coarse) {
+    .row-stack {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        'icon text meta'
+        '.    actions actions';
+      /* Column gaps become margins so a missing icon / meta leaves an
+         empty zero-width track instead of a stray gap. */
+      column-gap: 0;
+      row-gap: 0.25rem;
+    }
+    .row-stack > .row-icon {
+      grid-area: icon;
+      margin-right: 0.875rem;
+    }
+    .row-stack > .row-text {
+      grid-area: text;
+    }
+    .row-stack > .row-meta {
+      grid-area: meta;
+      margin-left: 0.875rem;
+    }
+    .row-stack > .row-actions {
+      grid-area: actions;
+      flex-wrap: wrap;
+    }
+  }
+}

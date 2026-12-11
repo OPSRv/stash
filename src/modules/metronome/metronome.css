@@ -134,6 +134,24 @@
   overflow-y: auto;
 }
 
+/* Embedded (Studio) in the compact tier the card is only ~300 px tall, so
+   the overlaid sheet would scroll inside it — a nested scroller in the
+   page scroll. While open, the sheet joins the flow instead (the rest of
+   the card is hidden behind it anyway) and the card grows to fit it. */
+@container (width < 42rem) {
+  .metro-card--embedded > .metro-setup[data-open] {
+    position: relative;
+    inset: auto;
+    margin: calc(-1 * var(--sp-card));
+  }
+  .metro-card--embedded:has(> .metro-setup[data-open]) > :not(.metro-setup) {
+    display: none;
+  }
+  .metro-card--embedded > .metro-setup[data-open] > .metro-setup-body {
+    overflow-y: visible;
+  }
+}
+
 /* One tile per setting: caption left, control right, on `--bg-elev`. */
 .metro-row {
   display: grid;

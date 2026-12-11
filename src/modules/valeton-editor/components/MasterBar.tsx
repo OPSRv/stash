@@ -18,7 +18,7 @@ const Level = ({
   <div className="flex items-center gap-3 @max-2xl:min-w-0 @max-2xl:flex-1">
     <span className="text-meta font-medium t-tertiary">{label}</span>
     <RangeSlider
-      className="!w-[72px] @max-2xl:!w-auto @max-2xl:min-w-0 @max-2xl:flex-1"
+      className="w-[72px] @max-2xl:w-auto @max-2xl:min-w-0 @max-2xl:flex-1"
       label={label}
       data-testid={testId}
       disabled={disabled}

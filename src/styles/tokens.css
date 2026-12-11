@@ -1286,6 +1286,39 @@ input::-webkit-scrollbar-corner {
   height: 0 !important;
 }
 
+/* Edge-fade hint for a horizontal scroller with the bar hidden (pair with
+   `useScrollFades`). Place two `.scroll-fade` elements inside a
+   `position: relative` wrapper around the scroller; `data-visible` toggles
+   them. `--scroll-fade-bg` is the surface the strip sits on. Never eats
+   clicks on the content underneath. */
+.scroll-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 140ms var(--easing-standard);
+}
+.scroll-fade[data-visible='true'] {
+  opacity: 1;
+}
+.scroll-fade--start {
+  left: 0;
+  border-radius: 999px 0 0 999px;
+  background: linear-gradient(90deg, var(--scroll-fade-bg, var(--bg-pane)) 30%, transparent 100%);
+}
+.scroll-fade--end {
+  right: 0;
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(270deg, var(--scroll-fade-bg, var(--bg-pane)) 30%, transparent 100%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-fade {
+    transition: none;
+  }
+}
+
 /* Native-like UX: UI chrome is not selectable by default — like macOS apps.
  * Selection stays enabled in input fields and text content (markdown, code, terminal),
  * and on any element with the `.stash-selectable` class as an escape hatch. */

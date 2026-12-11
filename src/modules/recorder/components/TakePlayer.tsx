@@ -1193,16 +1193,15 @@ export const TakePlayer = ({
                   >
                     {t.name}
                   </span>
-                  <div className="flex w-20 shrink-0 items-center">
-                    <RangeSlider
-                      label={`${t.name} volume`}
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={t.gain}
-                      onChange={(gain) => updateLane(t.id, { gain })}
-                    />
-                  </div>
+                  <RangeSlider
+                    className="w-20 shrink-0"
+                    label={`${t.name} volume`}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={t.gain}
+                    onChange={(gain) => updateLane(t.id, { gain })}
+                  />
                   <IconButton
                     onClick={() => updateLane(t.id, { muted: !t.muted })}
                     active={t.muted}
@@ -1336,16 +1335,15 @@ export const TakePlayer = ({
           >
             {muted ? <SpeakerMutedIcon size={14} /> : <SpeakerIcon size={14} />}
           </IconButton>
-          <div className="flex w-20 shrink-0 items-center">
-            <RangeSlider
-              label="Volume"
-              min={0}
-              max={1}
-              step={0.05}
-              value={volume}
-              onChange={setVolume}
-            />
-          </div>
+          <RangeSlider
+            className="w-20 shrink-0"
+            label="Volume"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={setVolume}
+          />
           <IconButton
             onClick={toggleMirror}
             active={mirror}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { Tooltip } from '../../../shared/ui/Tooltip';
+import { useScrollFades } from '../../../shared/hooks/useScrollFades';
 
 import { MAX_TABS, type DropPosition, type Tab } from '../types';
 import { defaultTabLabel, tabLabel } from '../state/tabStorage';
@@ -50,8 +51,9 @@ export const TabBar = ({
   const [draft, setDraft] = useState<string>('');
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [fadeLeft, setFadeLeft] = useState(false);
-  const [fadeRight, setFadeRight] = useState(false);
+  // Edge fades only show while the tabs actually overflow; re-measured on
+  // tab add/close.
+  const { start: fadeLeft, end: fadeRight } = useScrollFades(scrollRef, [tabs.length]);
 
   const beginEdit = (tab: Tab, defaultLabel: string) => {
     setEditingId(tab.id);
@@ -68,27 +70,6 @@ export const TabBar = ({
     setEditingId('');
     setDraft('');
   };
-
-  // Watch the scroll container so the edge fades only show when content
-  // actually overflows. Listens to both scroll events and resize (tab
-  // add/close) via ResizeObserver.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const update = () => {
-      const max = el.scrollWidth - el.clientWidth;
-      setFadeLeft(el.scrollLeft > 2);
-      setFadeRight(max > 2 && el.scrollLeft < max - 2);
-    };
-    update();
-    el.addEventListener('scroll', update, { passive: true });
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => {
-      el.removeEventListener('scroll', update);
-      ro.disconnect();
-    };
-  }, [tabs.length]);
 
   // Keep the active tab visible after activation via keyboard shortcut.
   useEffect(() => {

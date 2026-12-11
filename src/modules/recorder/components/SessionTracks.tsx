@@ -104,17 +104,16 @@ export const SessionTracks = ({
                 {t.name}
               </span>
               <span className="shrink-0 text-meta tabular-nums t-tertiary">{formatLen(t.duration_ms)}</span>
-              <div className="flex w-20 shrink-0 items-center">
-                <RangeSlider
-                  label={`${t.name} volume`}
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={t.gain}
-                  disabled={locked}
-                  onChange={(gain) => onUpdate(t.id, { gain })}
-                />
-              </div>
+              <RangeSlider
+                className="w-20 shrink-0"
+                label={`${t.name} volume`}
+                min={0}
+                max={1}
+                step={0.05}
+                value={t.gain}
+                disabled={locked}
+                onChange={(gain) => onUpdate(t.id, { gain })}
+              />
               {/* Mute conveys state — always visible. */}
               <IconButton
                 onClick={() => onUpdate(t.id, { muted: !t.muted })}

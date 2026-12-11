@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Row } from './Row';
 import { IconButton } from './IconButton';
 import { Badge } from './Badge';
-import { DocumentIcon, PinIcon, TrashIcon } from './icons';
+import { DocumentIcon, EyeIcon, ExternalIcon, NoteIcon, PinIcon, TrashIcon } from './icons';
 
 const meta = {
   title: 'Surfaces/Row',
@@ -13,6 +13,7 @@ const meta = {
     active: { control: 'boolean' },
     pinned: { control: 'boolean' },
     selected: { control: 'boolean' },
+    stackActions: { control: 'boolean' },
   },
   args: {
     primary: 'Rust cheatsheet',
@@ -71,5 +72,32 @@ export const States: Story = {
       <Row {...args} primary="Active" active />
       <Row {...args} primary="Pinned" pinned icon={<PinIcon size={12} />} />
     </Stage>
+  ),
+};
+
+/** `stackActions`: on a coarse pointer (emulate a touch phone in the
+ *  viewport toolbar) inside a compact container (< 672 px) the actions
+ *  drop to a second line under the text; the timestamp stays on the first
+ *  line. With a mouse — or in a wide container — it is the regular row. */
+export const StackedActions: Story = {
+  args: { stackActions: true, primary: 'https://example.com/a/rather/long/clipboard/entry' },
+  render: (args) => (
+    <div className="@container pane rounded-xl py-2" style={{ width: 390 }}>
+      <Row
+        {...args}
+        secondary={undefined}
+        icon={<DocumentIcon size={14} />}
+        meta={<span className="t-tertiary text-meta font-mono">2m</span>}
+        actions={
+          <>
+            <IconButton title="Reveal" onClick={() => {}}><EyeIcon size={14} /></IconButton>
+            <IconButton title="Open" onClick={() => {}}><ExternalIcon size={14} /></IconButton>
+            <IconButton title="Save to notes" onClick={() => {}}><NoteIcon size={14} /></IconButton>
+            <IconButton title="Pin" onClick={() => {}}><PinIcon size={14} /></IconButton>
+            <IconButton title="Delete" tone="danger" onClick={() => {}}><TrashIcon size={14} /></IconButton>
+          </>
+        }
+      />
+    </div>
   ),
 };

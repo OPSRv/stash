@@ -1,24 +1,24 @@
 import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { Button } from '../shared/ui/Button';
 import { Toggle } from '../shared/ui/Toggle';
 import { SettingRow } from './SettingRow';
 import { SettingsSection } from './SettingsLayout';
+import { popupPositionReset, popupPositionStatus, resetPopupSize } from './windowApi';
 
 interface WindowSectionProps {
   autostartOn: boolean;
   onToggleAutostart: (next: boolean) => void;
 }
 
-/// Window-behaviour rows: launch-at-login + popup position. Lives under
+/// Window-behaviour rows: launch-at-login + popup position + popup size. Lives under
 /// General because both shape *how* the window appears, not the look of
 /// it (theme/accent stay in Appearance).
 export const WindowSection = ({ autostartOn, onToggleAutostart }: WindowSectionProps) => {
   const [posMoved, setPosMoved] = useState(false);
 
   useEffect(() => {
-    invoke<boolean>('popup_position_status').then(setPosMoved).catch(() => {});
+    popupPositionStatus().then(setPosMoved).catch(() => {});
     const unlistenPromise = listen<boolean>('popup:position_changed', (e) =>
       setPosMoved(e.payload),
     );
@@ -53,10 +53,25 @@ export const WindowSection = ({ autostartOn, onToggleAutostart }: WindowSectionP
             variant="solid"
             disabled={!posMoved}
             onClick={() => {
-              invoke('popup_position_reset').catch(() => {});
+              popupPositionReset().catch(() => {});
             }}
           >
             Reset position
+          </Button>
+        }
+      />
+      <SettingRow
+        title="Size"
+        description="Drag any edge of the popup to resize it — down to phone width. Reset restores the default 1500×860."
+        control={
+          <Button
+            size="sm"
+            variant="solid"
+            onClick={() => {
+              resetPopupSize().catch(() => {});
+            }}
+          >
+            Reset size
           </Button>
         }
       />

@@ -318,7 +318,7 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
       <Card
         rounded="card"
         padding="lg"
-        className="metro-card relative flex min-h-0 flex-1 flex-col overflow-hidden"
+        className={`metro-card relative flex min-h-0 flex-1 flex-col overflow-hidden ${embedded ? 'metro-card--embedded' : ''}`}
       >
         {/* Embedded (Studio): the host's section header already names the
             tool, so the card drops its own title and keeps the summary +
