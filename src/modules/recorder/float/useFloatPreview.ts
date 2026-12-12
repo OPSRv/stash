@@ -30,6 +30,8 @@ type Options = {
    *  on" and brings the floating window up. */
   preview: MediaStream | null;
   cameraId: string | null;
+  /** Human name of that camera, when known. */
+  cameraLabel: string | null;
   openPreview: () => Promise<void>;
   /** Live take state mirrored into the floating window. */
   live: RecorderLiveState;
@@ -43,7 +45,7 @@ type Options = {
  *  popup hides (visibility / IntersectionObserver auto-close), and the
  *  floating window must survive exactly that. It closes when the recorder
  *  switches to audio-only or the toggle goes off. */
-export const useFloatPreview = ({ video, preview, cameraId, openPreview, live }: Options) => {
+export const useFloatPreview = ({ video, preview, cameraId, cameraLabel, openPreview, live }: Options) => {
   const [enabled, setEnabledState] = useState(readPref);
   const [shown, setShown] = useState(false);
   const want = enabled && video;
@@ -64,10 +66,16 @@ export const useFloatPreview = ({ video, preview, cameraId, openPreview, live }:
   );
 
   const camera = realId(cameraId);
+  // The label comes from the popup's live stream, which is released while
+  // the popup is hidden — remember the last one known for this camera.
+  const labelRef = useRef<{ id: string | null; label: string | null }>({ id: null, label: null });
+  if (labelRef.current.id !== camera) labelRef.current = { id: camera, label: null };
+  if (cameraLabel) labelRef.current.label = cameraLabel;
+  const label = labelRef.current.label;
   useEffect(() => {
     if (!shown) return;
-    void cameraFloatOpen(camera).catch(() => {});
-  }, [shown, camera]);
+    void cameraFloatOpen(camera, label).catch(() => {});
+  }, [shown, camera, label]);
   useEffect(() => {
     if (!shown) return;
     return () => void cameraFloatClose().catch(() => {});

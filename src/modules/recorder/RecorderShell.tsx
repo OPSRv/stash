@@ -419,6 +419,10 @@ export const RecorderShell = ({
     video,
     preview: engine.preview,
     cameraId: engine.cameraId,
+    cameraLabel:
+      engine.preview?.getVideoTracks()[0]?.label ||
+      engine.cameras.find((c) => c.value === engine.cameraId)?.label ||
+      null,
     openPreview: engine.openPreview,
     live: {
       phase:

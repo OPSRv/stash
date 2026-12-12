@@ -37,10 +37,12 @@ export APPLE_SIGNING_IDENTITY="-"
 # allowed in System Settings yet are denied. Signing with the same
 # certificate keeps the designated requirement — and the grants — stable.
 # The cert is addressed by SHA-1 so a duplicate or not-yet-trusted entry
-# with the same name still works.
+# with the same name still works. With duplicates the lowest hash wins:
+# `find-identity` lists them in no fixed order, and switching certificate
+# between installs would invalidate the grants just like ad-hoc does.
 SIGN_CN="${STASH_SIGN_CN:-Stash Self-Signed}"
 SIGN_HASH="$(security find-identity -p codesigning |
-  awk -v cn="\"$SIGN_CN\"" 'index($0, cn) { print $2; exit }')"
+  awk -v cn="\"$SIGN_CN\"" 'index($0, cn) { print $2 }' | sort -u | head -n 1)"
 
 # Half-installed Command Line Tools ship an empty libc++ include dir; fall
 # back to the SDK copy so C++ deps (whisper, ggml) compile.

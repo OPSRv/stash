@@ -13,7 +13,9 @@ export const FLOAT_CONFIG_EVENT = 'camera-float:config';
 /** Float → popup: the same remote channel the assistant uses. */
 export const RECORDER_REMOTE_EVENT = 'recorder:remote';
 
-export type FloatConfig = { deviceId: string | null };
+/** `label` names the same camera: a device id from the popup's page is not
+ *  guaranteed to be valid in this window's page, the label is. */
+export type FloatConfig = { deviceId: string | null; label?: string | null };
 
 export type RecorderLiveState = {
   /** Count-in / recording / saving / idle. */

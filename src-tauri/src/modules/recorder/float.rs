@@ -47,6 +47,11 @@ const SAVE_THROTTLE: Duration = Duration::from_millis(300);
 pub struct FloatConfig {
     /// Camera `deviceId` the Recorder uses; `None` = system default.
     pub device_id: Option<String>,
+    /// That camera's label. Device ids are not guaranteed to match between
+    /// the popup's webview and the preview's, so the preview falls back to
+    /// finding the camera by name.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 
 /// Persisted window geometry: position in physical px (desktop space, like

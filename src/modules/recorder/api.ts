@@ -229,8 +229,8 @@ export const floatLightGet = (): Promise<FloatLightState> => invoke('light_get')
 export const floatLightToggle = (): Promise<FloatLightState> => invoke('light_toggle');
 
 /** Show (or re-target) the floating preview on this camera. */
-export const cameraFloatOpen = (deviceId: string | null): Promise<void> =>
-  invoke('camera_float_open', { config: { deviceId } });
+export const cameraFloatOpen = (deviceId: string | null, label: string | null): Promise<void> =>
+  invoke('camera_float_open', { config: { deviceId, label } });
 
 /** Hide the floating preview and release its camera. */
 export const cameraFloatClose = (): Promise<void> => invoke('camera_float_close');

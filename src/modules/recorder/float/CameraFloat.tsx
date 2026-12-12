@@ -36,21 +36,61 @@ const CAMERA_WAIT_MS = 6000;
 const CAMERA_RETRY_MS = 750;
 const NOT_READY = new Set(['OverconstrainedError', 'NotFoundError', 'NotReadableError', 'AbortError']);
 
+const sameCamera = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Find the wanted camera by name in THIS page's device list. Labels are
+ *  hidden until the page has been granted a capture once, so when they are
+ *  blank the default camera is opened first — and kept if it happens to be
+ *  the wanted one. */
+const openByLabel = async (label: string): Promise<MediaStream | null> => {
+  const md = navigator.mediaDevices;
+  const find = async () =>
+    (await md.enumerateDevices()).find((d) => d.kind === 'videoinput' && d.label && sameCamera(d.label, label));
+  let match = await find();
+  if (!match) {
+    const probe = await md.getUserMedia({ video: true, audio: false });
+    if (sameCamera(probe.getVideoTracks()[0]?.label ?? '', label)) return probe;
+    match = await find();
+    probe.getTracks().forEach((t) => t.stop());
+  }
+  if (!match) return null;
+  return md.getUserMedia({ video: { deviceId: { exact: match.deviceId } }, audio: false });
+};
+
 /** Open the camera for this window's own `<video>` (video only — recording
  *  stays in the popup). The popup picks the device (it already resolved any
- *  fallback), so this never swaps in a different camera: a missing or waking
- *  one is retried on every `devicechange` for a few seconds, then it fails. */
-const openCamera = async (deviceId: string | null, cancelled: () => boolean): Promise<MediaStream> => {
+ *  fallback), so this never swaps in a different camera. The popup's device
+ *  id is tried first; ids are not guaranteed to carry over between the two
+ *  pages, so the camera is then looked up by name. A missing or waking one
+ *  (iPhone Continuity Camera) is retried on every `devicechange` for a few
+ *  seconds, then it fails with the last error. */
+const openCamera = async (
+  deviceId: string | null,
+  label: string | null,
+  cancelled: () => boolean,
+): Promise<MediaStream> => {
   const md = navigator.mediaDevices;
-  if (!deviceId) return md.getUserMedia({ video: true, audio: false });
+  if (!deviceId && !label) return md.getUserMedia({ video: true, audio: false });
   const deadline = performance.now() + CAMERA_WAIT_MS;
   for (;;) {
-    try {
-      return await md.getUserMedia({ video: { deviceId: { exact: deviceId } }, audio: false });
-    } catch (e) {
-      const name = (e as DOMException | undefined)?.name ?? '';
-      if (!NOT_READY.has(name) || cancelled() || performance.now() >= deadline) throw e;
+    let failure: unknown = new DOMException('Camera not found', 'NotFoundError');
+    if (deviceId) {
+      try {
+        return await md.getUserMedia({ video: { deviceId: { exact: deviceId } }, audio: false });
+      } catch (e) {
+        failure = e;
+      }
     }
+    if (label) {
+      try {
+        const stream = await openByLabel(label);
+        if (stream) return stream;
+      } catch (e) {
+        failure = e;
+      }
+    }
+    const name = (failure as DOMException | undefined)?.name ?? '';
+    if (!NOT_READY.has(name) || cancelled() || performance.now() >= deadline) throw failure;
     await new Promise<void>((resolve) => {
       const done = () => {
         window.clearTimeout(timer);
@@ -70,7 +110,8 @@ const openCamera = async (deviceId: string | null, cancelled: () => boolean): Pr
 export const CameraFloat = () => {
   const [config, setConfig] = useState<FloatConfig | null>(null);
   const [live, setLive] = useState<RecorderLiveState>(IDLE);
-  const [failed, setFailed] = useState(false);
+  /** Why the camera could not be opened (`null` = fine). */
+  const [failed, setFailed] = useState<string | null>(null);
   /** Bumped when the camera's track ends on its own, to open it again. */
   const [reopen, setReopen] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -104,12 +145,13 @@ export const CameraFloat = () => {
 
   // Own camera stream; released when the window is hidden (config → null).
   const deviceId = config ? config.deviceId : undefined;
+  const label = config?.label ?? null;
   useEffect(() => {
     if (deviceId === undefined) return;
     let stream: MediaStream | null = null;
     let cancelled = false;
-    setFailed(false);
-    openCamera(deviceId, () => cancelled)
+    setFailed(null);
+    openCamera(deviceId, label, () => cancelled)
       .then((s) => {
         if (cancelled) {
           s.getTracks().forEach((t) => t.stop());
@@ -127,15 +169,15 @@ export const CameraFloat = () => {
           void el.play().catch(() => {});
         }
       })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
+      .catch((e) => {
+        if (!cancelled) setFailed((e as DOMException | undefined)?.name || 'unknown error');
       });
     return () => {
       cancelled = true;
       stream?.getTracks().forEach((t) => t.stop());
       if (videoRef.current) videoRef.current.srcObject = null;
     };
-  }, [deviceId, reopen]);
+  }, [deviceId, label, reopen]);
 
   const toggleSize = useCallback(() => {
     const large = window.innerWidth >= (FLOAT_COMPACT_WIDTH + FLOAT_LARGE_WIDTH) / 2;
@@ -214,7 +256,7 @@ export const CameraFloat = () => {
       />
       {failed && (
         <p className="absolute inset-0 flex items-center justify-center p-3 text-center text-meta text-white/80">
-          Camera unavailable
+          Camera unavailable ({failed})
         </p>
       )}
 
