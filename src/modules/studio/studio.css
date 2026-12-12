@@ -107,3 +107,28 @@
     min-height: calc(min(32rem, 75dvh) - 2.75rem);
   }
 }
+
+/* Deep-link highlight: a section reached from an "Active now" chip flashes
+ * an accent ring once. Inset outline so the tools column's horizontal
+ * clipping can't cut it off; reduced motion holds a static ring instead. */
+.studio-sec--flash {
+  border-radius: var(--r-card);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  animation: studio-sec-flash 1.4s var(--ease-out-soft, ease-out);
+}
+@keyframes studio-sec-flash {
+  0%,
+  40% {
+    outline-color: var(--stash-accent);
+  }
+  100% {
+    outline-color: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-sec--flash {
+    animation: none;
+    outline-color: var(--stash-accent);
+  }
+}

@@ -41,6 +41,8 @@ import { WebchatNowPlayingBar } from '../modules/web/WebchatNowPlayingBar';
 import { webchatCloseAll, type WebchatNowPlaying } from '../modules/web/webchatApi';
 import { applyTheme, subscribeTheme } from '../settings/theme';
 import { UpdateAvailableModal } from './UpdateAvailableModal';
+import { ActivityStrip } from './ActivityStrip';
+import { useShellActivities } from './useShellActivities';
 
 // Chevron glyph for the tab-rail scroll arrows. Kept local — it's the only
 // place in the app that needs a bare directional chevron at this size.
@@ -128,10 +130,15 @@ export const PopupShell = () => {
   // `openTab` once and may reach for ids that the user has since hidden.
   // Read the current visibility through a ref so `openTab` always honours
   // the latest setting without having to re-subscribe each effect.
-  const visibleIdsRef = useRef<Set<string>>(new Set());
+  const visibleIds = useMemo(() => new Set(visibleModules.map((m) => m.id)), [visibleModules]);
+  const visibleIdsRef = useRef<Set<string>>(visibleIds);
   useEffect(() => {
-    visibleIdsRef.current = new Set(visibleModules.map((m) => m.id));
-  }, [visibleModules]);
+    visibleIdsRef.current = visibleIds;
+  }, [visibleIds]);
+
+  // Rust-owned running states (light, plugin FX, pomodoro, stems) for the
+  // "Active now" strip; module-owned ones report themselves.
+  useShellActivities();
 
   const openTab = (id: string) => {
     if (!visibleIdsRef.current.has(id)) return;
@@ -879,6 +886,10 @@ export const PopupShell = () => {
           </IconButton>
         </div>
       </header>
+      {/* "Active now" chips — renders nothing while nothing runs. Sits right
+          above the translation / now-playing bars so they read as one
+          status region under the header. */}
+      <ActivityStrip visibleTabs={visibleIds} />
       {(translation ||
         (nowPlaying && nowPlaying.title && activeId !== 'music') ||
         (webchatNp && webchatNp.title && activeId !== 'web')) && (

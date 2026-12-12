@@ -2,7 +2,9 @@
  *  Stored as one JSON object under `stash:studio:layout`. Keys missing from
  *  an older saved object fall back to their defaults. */
 
-export type StudioToolId = 'recorder' | 'metronome' | 'tuner' | 'drums' | 'circle' | 'light' | 'journal';
+export const STUDIO_TOOL_IDS = ['recorder', 'metronome', 'tuner', 'drums', 'circle', 'light', 'journal'] as const;
+
+export type StudioToolId = (typeof STUDIO_TOOL_IDS)[number];
 
 export type StudioLayout = {
   /** Width of the Recorder column, percent of the Studio width. */

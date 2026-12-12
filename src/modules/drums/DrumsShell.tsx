@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { emit, listen } from '@tauri-apps/api/event';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { useTapTempo } from '../../shared/hooks/useTapTempo';
+import { useActivity } from '../../shared/activity/activityStore';
 import { Card } from '../../shared/ui/Card';
 import { useToast } from '../../shared/ui/Toast';
 import { revealFile } from '../../shared/util/revealFile';
@@ -248,6 +249,20 @@ export const DrumsShell = () => {
     send(engine.isPlaying);
     return () => send(false);
   }, [engine.isPlaying, state.bpm, state.preset_id]);
+
+  // "Active now" chip in the popup shell while the groove plays.
+  const genre = genreOf(state.preset_id)?.name;
+  useActivity(
+    engine.isPlaying
+      ? {
+          id: 'drums',
+          label: 'Drums',
+          detail: genre ? `${state.bpm} BPM · ${genre}` : `${state.bpm} BPM`,
+          target: { tab: 'studio', section: 'drums' },
+          stop: { title: 'Stop drums', run: engine.stop },
+        }
+      : null,
+  );
 
   const grid = METER_GRID[state.meter];
   const exportSeconds = loopSeconds(state, state.export_bars);

@@ -67,6 +67,7 @@ import { SetupSheet } from './components/SetupSheet';
 import { StatusRow } from './components/StatusRow';
 import { useMetronomeEngine } from './hooks/useMetronomeEngine';
 import { useTapTempo } from '../../shared/hooks/useTapTempo';
+import { useActivity } from '../../shared/activity/activityStore';
 
 const BAR_KEYS = ['numerator', 'denominator', 'grouping', 'beats'] as const;
 
@@ -169,6 +170,19 @@ export const MetronomeShell = ({ embedded = false }: MetronomeShellProps) => {
     return () => send(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `state` only for the dotted flag below
   }, [engine.isPlaying, state.bpm, state.numerator, state.denominator, state.bpm_unit, state.grouping]);
+
+  // "Active now" chip in the popup shell while the click runs.
+  useActivity(
+    engine.isPlaying
+      ? {
+          id: 'metronome',
+          label: 'Metronome',
+          detail: `${state.bpm} BPM · ${state.numerator}/${state.denominator}`,
+          target: { tab: 'studio', section: 'metronome' },
+          stop: { title: 'Stop metronome', run: engine.stop },
+        }
+      : null,
+  );
 
   const patch = useCallback((p: Partial<MetronomeState>) => {
     setState((prev) => mergeState(prev, p));

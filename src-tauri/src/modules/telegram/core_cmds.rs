@@ -162,7 +162,61 @@ fn build_dashboard_text(ctx: &Ctx, telegram: &Arc<TelegramState>) -> String {
             Err(e) => format!("⏰ ⚠️ {e}"),
         }
     };
-    format!("🧭 *Stash cockpit*\n\n{battery}\n{pomodoro}\n{clip}\n{reminders}")
+    let running = format_running(&running_items(&ctx.app));
+    format!("🧭 *Stash cockpit*\n\n{battery}\n{pomodoro}\n{running}\n{clip}\n{reminders}")
+}
+
+/// Long-running, user-started things that are on right now — the bot-side
+/// mirror of the popup's "Active now" strip. Metronome / drums come from the
+/// transport broadcasts the OLED driver caches (kept only while playing);
+/// light, plugin FX and keep-awake from their Rust state. Pomodoro already
+/// has its own dashboard line.
+fn running_items(app: &tauri::AppHandle) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(oled) = crate::modules::oled::driver::state(app) {
+        if let Some(m) = oled.metronome.lock().ok().and_then(|g| g.clone()) {
+            out.push(format!("Metronome {} BPM {}/{}", m.bpm, m.numerator, m.denominator));
+        }
+        if let Some(d) = oled.drums.lock().ok().and_then(|g| g.clone()) {
+            out.push(match d.preset.filter(|p| !p.trim().is_empty()) {
+                Some(p) => format!("Drums {} BPM {p}", d.bpm),
+                None => format!("Drums {} BPM", d.bpm),
+            });
+        }
+    }
+    if let Some(light) = app.try_state::<crate::modules::light::LightState>() {
+        let s = light.snapshot();
+        if s.on {
+            out.push(format!("Light {}%", s.settings.brightness));
+        }
+    }
+    if app
+        .try_state::<crate::modules::recorder::fx::FxState>()
+        .is_some()
+    {
+        let fx = crate::modules::recorder::fx::commands::status(app);
+        if fx.engine.is_some() {
+            let live = fx.config.chain.iter().filter(|s| !s.bypass).count();
+            out.push(format!("Plugin FX ({live})"));
+        }
+    }
+    if let Some(ka) =
+        app.try_state::<Arc<crate::modules::keepawake::KeepAwakeState>>()
+    {
+        if crate::modules::keepawake::commands::status(ka.inner()).active {
+            out.push("Keep-awake".to_string());
+        }
+    }
+    out
+}
+
+/// One dashboard line out of `running_items`.
+fn format_running(items: &[String]) -> String {
+    if items.is_empty() {
+        "⚡ Nothing running".to_string()
+    } else {
+        format!("⚡ Running: {}", items.join(" · "))
+    }
 }
 
 const DASHBOARD_PAGES: u8 = 3;
@@ -450,6 +504,15 @@ pub fn register_tools(tools: &mut ToolRegistry, _app: &tauri::AppHandle) {
 mod tests {
     use super::*;
     use crate::modules::telegram::agent_util::test_support::tool_ctx as ctx;
+
+    #[test]
+    fn running_line_lists_items_or_says_nothing() {
+        assert_eq!(format_running(&[]), "⚡ Nothing running");
+        assert_eq!(
+            format_running(&["Metronome 120 BPM 4/4".into(), "Light 80%".into()]),
+            "⚡ Running: Metronome 120 BPM 4/4 · Light 80%"
+        );
+    }
 
     #[test]
     fn dashboard_page_parser_clamps_and_defaults() {

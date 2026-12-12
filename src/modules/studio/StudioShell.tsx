@@ -9,6 +9,8 @@ import { emit, listen } from '@tauri-apps/api/event';
 import { MetronomeShell } from '../metronome/MetronomeShell';
 import { RecorderShell, type RecorderActivity } from '../recorder/RecorderShell';
 import type { DrumsRenderer } from '../recorder/recorder.constants';
+import { useActivity } from '../../shared/activity/activityStore';
+import { useSectionRequest } from '../../shared/activity/navigate';
 import { CenterSpinner } from '../../shared/ui/CenterSpinner';
 import { CollapsibleSection } from '../../shared/ui/CollapsibleSection';
 import { PageCanvas } from '../../shared/ui/PageCanvas';
@@ -18,6 +20,7 @@ import {
   RATIO_MAX,
   RATIO_MIN,
   saveLayout,
+  STUDIO_TOOL_IDS,
   type StudioLayout,
   type StudioToolId,
 } from './studioLayout';
@@ -102,6 +105,56 @@ export const StudioShell = () => {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [recActivity, setRecActivity] = useState<RecorderActivity>('idle');
   const recOpen = layout.open.recorder;
+
+  // "Active now" chip for a take in flight. The Recorder only reports its
+  // phase, so the elapsed clock starts when Studio sees `recording`.
+  const [recSince, setRecSince] = useState<number | undefined>(undefined);
+  const [prevRecActivity, setPrevRecActivity] = useState(recActivity);
+  if (recActivity !== prevRecActivity) {
+    setPrevRecActivity(recActivity);
+    setRecSince(recActivity === 'recording' ? Date.now() : undefined);
+  }
+  useActivity(
+    recActivity === 'idle'
+      ? null
+      : {
+          id: 'recorder',
+          label: REC_BADGE_LABEL[recActivity],
+          tone: 'danger',
+          since: recSince,
+          target: { tab: 'studio', section: 'recorder' },
+          destination: 'Recorder',
+        },
+  );
+
+  // Deep links from the shell's "Active now" chips: open the section, then
+  // scroll it into view, focus its header and flash it once.
+  const [flash, setFlash] = useState<{ tool: StudioToolId; nonce: number } | null>(null);
+  useSectionRequest('studio', (section) => {
+    const tool = STUDIO_TOOL_IDS.find((t) => t === section);
+    if (!tool) return;
+    setOpen(tool, true);
+    setFlash({ tool, nonce: Date.now() });
+  });
+  useEffect(() => {
+    if (!flash) return;
+    const el = gridRef.current?.querySelector<HTMLElement>(`.studio-sec-${flash.tool}`);
+    if (!el) return;
+    // Next frame: the tab has just been un-hidden and the section opened.
+    const raf = requestAnimationFrame(() => {
+      scrollSectionIntoView(el);
+      el.querySelector<HTMLElement>('button[aria-expanded]')?.focus({ preventScroll: true });
+      el.classList.remove('studio-sec--flash');
+      void el.offsetWidth; // restart the animation on a repeat request
+      el.classList.add('studio-sec--flash');
+    });
+    const done = window.setTimeout(() => el.classList.remove('studio-sec--flash'), 1500);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(done);
+      el.classList.remove('studio-sec--flash');
+    };
+  }, [flash]);
   const ratio = Math.max(RATIO_MIN, Math.min(RATIO_MAX, layout.ratio));
 
   return (
@@ -127,7 +180,7 @@ export const StudioShell = () => {
               title="Recorder"
               open={recOpen}
               onOpenChange={(o) => setOpen('recorder', o)}
-              className="studio-grid__rec"
+              className="studio-grid__rec studio-sec-recorder"
               fill
               bodyClassName="studio-grid__rec-body flex min-h-0 flex-1"
               trailing={!recOpen && recActivity !== 'idle' && <RecBadge activity={recActivity} />}
@@ -158,7 +211,7 @@ export const StudioShell = () => {
                 title="Metronome"
                 open={layout.open.metronome}
                 onOpenChange={(o) => setOpen('metronome', o)}
-                className="studio-grid__metro"
+                className="studio-grid__metro studio-sec-metronome"
                 bodyClassName="flex min-h-[300px] shrink-0"
               >
                 {/* Always mounted (hidden when collapsed) so the click keeps
@@ -170,6 +223,7 @@ export const StudioShell = () => {
                 title="Tuner"
                 open={layout.open.tuner}
                 onOpenChange={(o) => setOpen('tuner', o)}
+                className="studio-sec-tuner"
                 bodyClassName="flex shrink-0 flex-col"
               >
                 {layout.open.tuner && (
@@ -182,6 +236,7 @@ export const StudioShell = () => {
                 title="Drums"
                 open={layout.open.drums}
                 onOpenChange={(o) => setOpen('drums', o)}
+                className="studio-sec-drums"
                 bodyClassName="flex shrink-0 flex-col"
               >
                 {drumsMounted && (
@@ -194,6 +249,7 @@ export const StudioShell = () => {
                 title="Circle of fifths"
                 open={layout.open.circle}
                 onOpenChange={(o) => setOpen('circle', o)}
+                className="studio-sec-circle"
                 bodyClassName="flex shrink-0 flex-col"
               >
                 {layout.open.circle && (
@@ -206,6 +262,7 @@ export const StudioShell = () => {
                 title="Light"
                 open={layout.open.light}
                 onOpenChange={(o) => setOpen('light', o)}
+                className="studio-sec-light"
                 bodyClassName="flex shrink-0 flex-col"
               >
                 {layout.open.light && (
@@ -218,6 +275,7 @@ export const StudioShell = () => {
                 title="Practice journal"
                 open={layout.open.journal}
                 onOpenChange={(o) => setOpen('journal', o)}
+                className="studio-sec-journal"
                 bodyClassName="flex shrink-0 flex-col"
               >
                 {layout.open.journal && (
@@ -236,6 +294,22 @@ export const StudioShell = () => {
       <div ref={setPreviewHost} className="pointer-events-none absolute inset-0 z-20" />
     </div>
   );
+};
+
+/** Scroll `el` to the top of its nearest scrolling ancestor (the tools
+ *  column side by side, the page scroller when stacked). Deliberately not
+ *  `scrollIntoView`, which would also pan `overflow: hidden` ancestors of
+ *  the popup shell. */
+const scrollSectionIntoView = (el: HTMLElement) => {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const { overflowY } = getComputedStyle(p);
+    if ((overflowY === 'auto' || overflowY === 'scroll') && p.scrollHeight > p.clientHeight) {
+      const top = el.getBoundingClientRect().top - p.getBoundingClientRect().top + p.scrollTop;
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      p.scrollTo({ top: Math.max(0, top - 8), behavior: reduce ? 'auto' : 'smooth' });
+      return;
+    }
+  }
 };
 
 const REC_BADGE_LABEL: Record<Exclude<RecorderActivity, 'idle'>, string> = {

@@ -16,6 +16,7 @@ import {
   StopCircleIcon,
 } from '../../shared/ui/icons';
 import { shortDeviceLabel } from '../../shared/util/deviceLabel';
+import { useActivity } from '../../shared/activity/activityStore';
 import './tuner.css';
 import { tunerGetState, tunerSaveState } from './api';
 import { CentsMeter } from './components/CentsMeter';
@@ -95,6 +96,19 @@ export const TunerShell = () => {
   const active = hydrated && wantListen && onScreen;
   const { listening, starting, error, devices, subscribe } = useTuner(deviceId, active, attempt);
   const reading = useTunerReading({ subscribe, listening, tuning, a4, lockedIdx });
+
+  // "Active now" chip in the popup shell while the mic is open.
+  useActivity(
+    listening
+      ? {
+          id: 'tuner',
+          label: 'Tuner',
+          detail: tuning.label,
+          target: { tab: 'studio', section: 'tuner' },
+          stop: { title: 'Stop listening', run: () => setWantListen(false) },
+        }
+      : null,
+  );
 
   useEffect(() => {
     tunerGetState()
