@@ -88,6 +88,7 @@ export const useFloatPreview = ({ video, preview, cameraId, openPreview, live }:
       // Level quantised to 2 % steps so a steady signal doesn't re-send.
       const snapshot: RecorderLiveState = {
         ...s,
+        startedAt: s.startedAt === null ? null : Math.round(s.startedAt),
         elapsedMs: Math.floor(s.elapsedMs / 100) * 100,
         level: Math.round(s.level * 50) / 50,
       };

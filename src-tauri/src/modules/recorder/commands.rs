@@ -63,7 +63,9 @@ pub struct Recording {
     pub camera: Option<String>,
     /// A/V sync offset baked into the file, ms (`> 0` = audio delayed).
     pub av_offset_ms: i64,
-    /// A camera-mic reference was captured with this take (auto-sync works).
+    /// A reference from a second microphone was captured with this take —
+    /// the camera's own / the Mac's mic (video: auto-sync works) or, for an
+    /// audio take, the Mac's mic beside the interface (first-click compare).
     pub has_reference: bool,
     /// One-off message about how the take was saved (e.g. FX mux fallback).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,8 +163,8 @@ pub fn recorder_list(state: State<'_, RecorderState>) -> Result<Vec<Recording>, 
 /// renamed + indexed by `recorder_finish`, so a crash mid-take never leaves a
 /// half-written file masquerading as a finished one in the list.
 ///
-/// With `ref_of` (an open take's id) this opens that take's camera-mic
-/// reference sidecar instead (`<take>.ref.<ext>`); its chunks go through
+/// With `ref_of` (an open take's id) this opens that take's reference-mic
+/// sidecar instead (`<take>.ref.<ext>`); its chunks go through
 /// `recorder_chunk` with the returned id and `recorder_finish` of the main
 /// take indexes it.
 #[tauri::command]
@@ -247,7 +249,7 @@ fn finalize_reference(dir: &Path, take: PendingTake, keep: bool) -> Option<Strin
     None
 }
 
-/// Capture info for the camera-mic reference of a video take.
+/// Capture info for the reference mic recorded beside a take.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct RefFinish {
     /// `performance.now()` of the reference recorder's start minus the main
@@ -301,8 +303,8 @@ pub async fn recorder_finish(
             .ok_or_else(|| format!("take {take_id} is not open"))?;
         (take, pending.remove(&ref_take_id(&take_id)))
     };
-    // The sidecar only means something next to a picture.
-    let ref_file = ref_take.and_then(|t| finalize_reference(&state.audio_dir, t, has_video && reference.is_some()));
+    // Kept only when the frontend measured where it starts (its skew).
+    let ref_file = ref_take.and_then(|t| finalize_reference(&state.audio_dir, t, reference.is_some()));
     let mut ref_offset_ms = reference.as_ref().map_or(0, |r| r.skew_ms.round() as i64);
     let part = part_path(&state.audio_dir, &take.file_name);
     take.file
@@ -416,9 +418,10 @@ pub async fn recorder_finish(
     if auto_trim == Some(true) {
         if let [f] = files.as_slice() {
             let (path, video) = (state.audio_dir.join(&f.file_name), f.has_video);
-            let track_ref = video && ref_file.is_some();
+            let track_ref = ref_file.is_some();
             match tauri::async_runtime::spawn_blocking(move || {
-                // Where the picture starts, before the cut moves it.
+                // Where the picture starts, before the cut moves it (an
+                // audio file has none — the cut moves the anchor fully).
                 let vs = track_ref.then(|| super::tracks::probe_video(&path)).flatten();
                 super::edit::auto_trim_in_place(&path, video).map(|t| t.map(|t| (t, vs)))
             })
@@ -455,8 +458,7 @@ pub async fn recorder_finish(
         .await;
     }
 
-    // The reference rides with the (first) video file; with none, it's moot.
-    let ref_owner = files.iter().position(|f| f.has_video);
+    let ref_owner = reference_owner(&files);
     let mut ref_file = ref_file;
     if ref_owner.is_none() {
         if let Some(f) = ref_file.take() {
@@ -538,10 +540,17 @@ pub async fn recorder_abort(
 
 /// How far a cut at `start_ms` moves the reference anchor (relative to the
 /// first video frame): only the part of the cut past where the picture
-/// starts (`video_start_ms`) removes frames.
+/// starts (`video_start_ms`) removes frames. Audio takes (`None`): all of it.
 fn ref_shift_for_trim(start_ms: i64, video: Option<super::tracks::VideoInfo>) -> i64 {
     let vs = video.map_or(0, |v| v.start_ms.round() as i64);
     -(start_ms - vs).max(0)
+}
+
+/// Which saved file keeps the reference: the (first) video file, else a
+/// lone audio file. A split FX fallback without video drops it — its halves
+/// have no common clock to anchor the reference to.
+fn reference_owner(files: &[super::fx::mux::OutFile]) -> Option<usize> {
+    files.iter().position(|f| f.has_video).or((files.len() == 1).then_some(0))
 }
 
 fn append_note(note: Option<String>, msg: &str) -> String {
@@ -682,7 +691,7 @@ pub async fn trim(state: &RecorderState, id: &str, start_ms: i64, end_ms: i64) -
     validate_trim(start_ms, end_ms, row.duration_ms)?;
     let abs = state.audio_dir.join(&row.file_name);
     let has_video = row.has_video;
-    let track_ref = has_video && row.ref_file_name.is_some();
+    let track_ref = row.ref_file_name.is_some();
     let (duration, video) = tauri::async_runtime::spawn_blocking(move || {
         // Where the picture starts, before the cut moves it.
         let video = track_ref.then(|| super::tracks::probe_video(&abs)).flatten();
@@ -720,6 +729,19 @@ pub fn take_or_latest(state: &RecorderState, id: Option<&str>, video_only: bool)
         Some(id) => Ok(recording_of(state, load_row(state, id)?)),
         None => latest_take(state, video_only),
     }
+}
+
+/// The take `id`, or the newest take that carries a reference mic when
+/// `None` — the agent's auto-sync default.
+pub fn take_or_latest_with_reference(state: &RecorderState, id: Option<&str>) -> Result<Recording, String> {
+    if let Some(id) = id.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(recording_of(state, load_row(state, id)?));
+    }
+    let rows = state.repo.lock().map_err(|e| e.to_string())?.list().map_err(|e| e.to_string())?;
+    rows.into_iter()
+        .find(|r| r.ref_file_name.is_some())
+        .map(|r| recording_of(state, r))
+        .ok_or_else(|| "no take has a reference mic recording yet — record a new take".to_string())
 }
 
 /// Export a cropped copy of video take `id` as a NEW take (the original is
@@ -906,20 +928,27 @@ pub async fn waveform(state: &RecorderState, id: &str, track: TrackKind) -> Resu
     let reference = row.ref_file_name.clone();
     let ref_offset = row.ref_offset_ms;
     tauri::async_runtime::spawn_blocking(move || match track {
-        TrackKind::Audio => {
-            let (peaks, duration_ms) = super::tracks::waveform(&dir, &id, "audio", &take, true)?;
-            Ok(super::tracks::Waveform { peaks, start_ms: 0, duration_ms })
-        }
+        TrackKind::Audio => Ok(super::tracks::waveform(&dir, &id, "audio", &take, true)?.at(0)),
         TrackKind::Reference => {
             let file = reference.ok_or("this take has no reference audio")?;
-            let (peaks, duration_ms) = super::tracks::waveform(&dir, &id, "ref", &dir.join(file), false)?;
+            let peaks = super::tracks::waveform(&dir, &id, "ref", &dir.join(file), false)?;
+            // `ref_offset_ms` counts from the first video frame; an audio
+            // take has none, so its file's t = 0 is the anchor.
             let video_start = super::tracks::probe_video(&take).unwrap_or_default().start_ms;
-            let start_ms = (video_start + ref_offset as f64).round() as i64;
-            Ok(super::tracks::Waveform { peaks, start_ms, duration_ms })
+            Ok(peaks.at((video_start + ref_offset as f64).round() as i64))
         }
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// First clicks of the take's audio and of its reference on the take's
+/// timeline, and their distance — the audio-take counterpart of auto-sync
+/// (there is no picture to move the audio against).
+pub async fn click_gap(state: &RecorderState, id: &str) -> Result<super::tracks::ClickGap, String> {
+    let main = waveform(state, id, TrackKind::Audio).await?;
+    let reference = waveform(state, id, TrackKind::Reference).await?;
+    Ok(super::tracks::click_gap(&main, &reference))
 }
 
 /// Filmstrip frames (JPEG `data:` URLs, evenly spaced, oldest first) plus the
@@ -974,12 +1003,17 @@ pub async fn filmstrip(state: &RecorderState, id: &str, count: usize) -> Result<
 pub async fn autosync(state: &RecorderState, id: &str) -> Result<super::tracks::SyncResult, String> {
     let row = load_row(state, id)?;
     if !row.has_video {
-        return Err("auto-sync only applies to video takes".into());
+        return Err(if row.ref_file_name.is_some() {
+            "auto-sync moves the audio against the picture; an audio take has none — compare the first clicks instead (the take player marks them)"
+        } else {
+            "auto-sync only applies to video takes"
+        }
+        .into());
     }
     let reference = row
         .ref_file_name
         .clone()
-        .ok_or("this take has no reference audio from the camera — record a new video take to use auto-sync")?;
+        .ok_or("this take has no reference mic audio — record a new video take to use auto-sync")?;
     let dir = state.audio_dir.clone();
     let (take, reference) = (dir.join(&row.file_name), dir.join(reference));
     let (ref_offset, applied) = (row.ref_offset_ms, row.av_offset_ms);
@@ -1026,6 +1060,17 @@ mod tests {
         assert_eq!(ref_shift_for_trim(1500, at(200.0)), -1300);
         assert_eq!(ref_shift_for_trim(100, at(200.0)), 0);
         assert_eq!(ref_shift_for_trim(0, at(0.0)), 0);
+    }
+
+    #[test]
+    fn the_reference_rides_with_video_or_a_lone_audio_file() {
+        use super::super::fx::mux::OutFile;
+        let f = |has_video| OutFile { file_name: "x".into(), ext: "m4a".into(), has_video, name_suffix: None };
+        assert_eq!(reference_owner(&[f(false)]), Some(0), "audio take");
+        assert_eq!(reference_owner(&[f(true)]), Some(0));
+        assert_eq!(reference_owner(&[f(false), f(true)]), Some(1), "split FX video take");
+        assert_eq!(reference_owner(&[f(false), f(false)]), None, "split FX audio take");
+        assert_eq!(reference_owner(&[]), None);
     }
 
     #[test]

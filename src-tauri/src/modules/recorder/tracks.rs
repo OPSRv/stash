@@ -1,6 +1,7 @@
 //! Track data for the take player's timeline — waveform peaks and filmstrip
-//! frames — plus auto-sync: lining the interface audio of a video take up
-//! against the reference captured from the camera's own microphone.
+//! frames, the first-click marker of each audio lane — plus auto-sync:
+//! lining the interface audio of a video take up against the reference
+//! captured from a second microphone (the camera's own, else the Mac's).
 //!
 //! Everything derived from a take is cached under `<audio dir>/.thumbs` as
 //! `<take id>.<what>.<size>-<mtime>…`. An in-place edit (trim / A/V shift)
@@ -210,26 +211,53 @@ pub struct Waveform {
     /// Where the track's t = 0 sits on the take's timeline, ms.
     pub start_ms: i64,
     pub duration_ms: i64,
+    /// First strong transient (clap / click / pick attack), ms from the
+    /// TRACK's own t = 0 (add `start_ms` for the take's timeline). `None`
+    /// when nothing stands out clearly. See [`first_click_ms`].
+    pub first_click_ms: Option<f64>,
 }
 
-fn encode_peaks_file(duration_ms: i64, peaks: &[u8]) -> Vec<u8> {
-    let mut v = duration_ms.to_le_bytes().to_vec();
-    v.extend_from_slice(peaks);
+/// Decoded once per file version: what a waveform lane needs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackPeaks {
+    pub peaks: Vec<u8>,
+    pub duration_ms: i64,
+    pub first_click_ms: Option<f64>,
+}
+
+impl TrackPeaks {
+    pub fn at(self, start_ms: i64) -> Waveform {
+        Waveform { peaks: self.peaks, start_ms, duration_ms: self.duration_ms, first_click_ms: self.first_click_ms }
+    }
+}
+
+/// Cache file: duration (i64 LE) · first click (f64 LE, NaN = none) · peaks.
+fn encode_peaks_file(t: &TrackPeaks) -> Vec<u8> {
+    let mut v = t.duration_ms.to_le_bytes().to_vec();
+    v.extend_from_slice(&t.first_click_ms.unwrap_or(f64::NAN).to_le_bytes());
+    v.extend_from_slice(&t.peaks);
     v
 }
 
-fn decode_peaks_file(bytes: &[u8]) -> Option<(Vec<u8>, i64)> {
-    let head: [u8; 8] = bytes.get(..8)?.try_into().ok()?;
-    let peaks = bytes[8..].to_vec();
-    (!peaks.is_empty()).then(|| (peaks, i64::from_le_bytes(head)))
+fn decode_peaks_file(bytes: &[u8]) -> Option<TrackPeaks> {
+    let dur: [u8; 8] = bytes.get(..8)?.try_into().ok()?;
+    let click: [u8; 8] = bytes.get(8..16)?.try_into().ok()?;
+    let peaks = bytes[16..].to_vec();
+    let click = f64::from_le_bytes(click);
+    (!peaks.is_empty()).then(|| TrackPeaks {
+        peaks,
+        duration_ms: i64::from_le_bytes(dur),
+        first_click_ms: click.is_finite().then_some(click),
+    })
 }
 
-/// Peaks + duration of `media`'s audio, cached as `<id>.<tag>.<key>.peaks`.
-/// Blocking (ffmpeg on a miss).
-pub fn waveform(audio_dir: &Path, id: &str, tag: &str, media: &Path, pad_to_zero: bool) -> Result<(Vec<u8>, i64), String> {
+/// Peaks, duration and first click of `media`'s audio, cached as
+/// `<id>.<tag>.<key>.wave` (the older `.peaks` entries carry no click and
+/// are swept on the first miss). Blocking (ffmpeg on a miss).
+pub fn waveform(audio_dir: &Path, id: &str, tag: &str, media: &Path, pad_to_zero: bool) -> Result<TrackPeaks, String> {
     let key = file_key(media)?;
     let dir = cache_dir(audio_dir);
-    let cached = dir.join(format!("{id}.{tag}.{key}.peaks"));
+    let cached = dir.join(format!("{id}.{tag}.{key}.wave"));
     if let Some(hit) = std::fs::read(&cached).ok().as_deref().and_then(decode_peaks_file) {
         return Ok(hit);
     }
@@ -238,11 +266,110 @@ pub fn waveform(audio_dir: &Path, id: &str, tag: &str, media: &Path, pad_to_zero
         return Err("this take has no audio".into());
     }
     let duration_ms = samples.len() as i64 * 1000 / WAVE_RATE as i64;
-    let peaks = peak_bins(&samples, bins_for(duration_ms));
+    let out = TrackPeaks {
+        peaks: peak_bins(&samples, bins_for(duration_ms)),
+        duration_ms,
+        first_click_ms: first_click_ms(&samples, WAVE_RATE),
+    };
     purge_matching(audio_dir, &format!("{id}.{tag}."), None);
     let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(&cached, encode_peaks_file(duration_ms, &peaks));
-    Ok((peaks, duration_ms))
+    let _ = std::fs::write(&cached, encode_peaks_file(&out));
+    Ok(out)
+}
+
+// -------------------- first click --------------------
+//
+// The lanes mark the first strong transient on each track (the sync clap,
+// the first pick) so two recordings of the same moment can be compared by
+// eye. A peak-hold envelope (instant attack, ~30 ms release) keeps low notes
+// from rippling like transients; a click is where that envelope jumps by
+// `CLICK_RISE_DB` within `CLICK_RISE_MS` AND lands in the upper half of the
+// track's dynamic range. The exact onset is then the first sample that
+// clears the local attack's level.
+
+/// Envelope release time constant, ms.
+const CLICK_RELEASE_MS: f64 = 30.0;
+/// The jump has to happen within this many ms…
+const CLICK_RISE_MS: usize = 10;
+/// …by at least this much (dB).
+const CLICK_RISE_DB: f32 = 12.0;
+/// Below this the track is effectively silent (dBFS).
+const CLICK_MIN_PEAK_DB: f32 = -45.0;
+/// The loudest moment must stand this far above the noise floor (dB).
+const CLICK_MIN_RANGE_DB: f32 = 20.0;
+/// The click must reach at least this far above the floor (dB)…
+const CLICK_MIN_ABOVE_FLOOR_DB: f32 = 15.0;
+/// …and at least this share of the floor → peak range.
+const CLICK_RANGE_SHARE: f32 = 0.5;
+
+/// Time (ms from the first sample) of the first clear transient in
+/// `samples` at `rate`, sub-millisecond; `None` for silence, steady noise,
+/// drones and slow swells — anything without a distinct attack.
+pub fn first_click_ms(samples: &[i16], rate: u32) -> Option<f64> {
+    let hop = (rate / 1000).max(1) as usize;
+    let frames = samples.len() / hop;
+    if frames <= CLICK_RISE_MS {
+        return None;
+    }
+    // Peak-hold envelope, one level (dBFS) per millisecond.
+    let release = (-1.0 / (CLICK_RELEASE_MS * rate as f64 / 1000.0)).exp() as f32;
+    let mut env = 0f32;
+    let level: Vec<f32> = samples
+        .chunks_exact(hop)
+        .map(|frame| {
+            let mut top = 0f32;
+            for &s in frame {
+                env = (s.unsigned_abs() as f32 / 32_768.0).max(env * release);
+                top = top.max(env);
+            }
+            20.0 * (top + 1e-6).log10()
+        })
+        .collect();
+    let mut sorted = level.clone();
+    sorted.sort_by(f32::total_cmp);
+    let floor = sorted[sorted.len() / 5];
+    let peak = sorted[sorted.len() - 1];
+    if peak < CLICK_MIN_PEAK_DB || peak - floor < CLICK_MIN_RANGE_DB {
+        return None;
+    }
+    let threshold = floor + CLICK_MIN_ABOVE_FLOOR_DB.max((peak - floor) * CLICK_RANGE_SHARE);
+    let k = (1..level.len()).find(|&k| {
+        let base = level[k.saturating_sub(CLICK_RISE_MS)..k].iter().copied().fold(f32::MAX, f32::min);
+        level[k] >= threshold && level[k] - base >= CLICK_RISE_DB
+    })?;
+    // Sample-accurate onset: the first sample in the rise window that clears
+    // both the pre-attack level and a fifth of the attack's own peak.
+    let base = level[k.saturating_sub(CLICK_RISE_MS)..k].iter().copied().fold(f32::MAX, f32::min);
+    let lo = k.saturating_sub(CLICK_RISE_MS) * hop;
+    let hi = ((k + 1) * hop).min(samples.len());
+    let attack_end = (k * hop + 20 * hop).min(samples.len());
+    let local_peak = samples[k * hop..attack_end].iter().map(|s| s.unsigned_abs()).max().unwrap_or(0) as f32;
+    let need = (2.0 * 10f32.powf(base / 20.0) * 32_768.0).max(0.2 * local_peak);
+    let i = (lo..hi).find(|&i| samples[i].unsigned_abs() as f32 >= need).unwrap_or(k * hop);
+    Some(i as f64 * 1000.0 / rate as f64)
+}
+
+/// Where the first clicks of a take's main audio and its reference land on
+/// the take's timeline, and how far apart they are.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ClickGap {
+    pub main_ms: Option<f64>,
+    pub reference_ms: Option<f64>,
+    /// `main − reference`, ms (> 0 = the main audio hears it later). Only
+    /// when both clicks were found and lie within the A/V offset range —
+    /// further apart they are almost certainly different events.
+    pub delta_ms: Option<f64>,
+}
+
+/// [`ClickGap`] from two lanes already placed on the take's timeline.
+pub fn click_gap(main: &Waveform, reference: &Waveform) -> ClickGap {
+    let main_ms = main.first_click_ms.map(|c| c + main.start_ms as f64);
+    let reference_ms = reference.first_click_ms.map(|c| c + reference.start_ms as f64);
+    let delta_ms = match (main_ms, reference_ms) {
+        (Some(m), Some(r)) if (m - r).abs() <= super::edit::MAX_AV_OFFSET_MS as f64 => Some(m - r),
+        _ => None,
+    };
+    ClickGap { main_ms, reference_ms, delta_ms }
 }
 
 // -------------------- filmstrip --------------------
@@ -547,10 +674,86 @@ mod tests {
 
     #[test]
     fn peaks_cache_file_roundtrips() {
-        let bytes = encode_peaks_file(4321, &[1, 2, 3]);
-        assert_eq!(decode_peaks_file(&bytes), Some((vec![1, 2, 3], 4321)));
-        assert_eq!(decode_peaks_file(&bytes[..8]), None);
+        let t = TrackPeaks { peaks: vec![1, 2, 3], duration_ms: 4321, first_click_ms: Some(1240.5) };
+        let bytes = encode_peaks_file(&t);
+        assert_eq!(decode_peaks_file(&bytes), Some(t.clone()));
+        let none = TrackPeaks { first_click_ms: None, ..t };
+        assert_eq!(decode_peaks_file(&encode_peaks_file(&none)), Some(none));
+        assert_eq!(decode_peaks_file(&bytes[..16]), None);
         assert_eq!(decode_peaks_file(&[1, 2]), None);
+    }
+
+    /// `len_s` of a faint noise floor with one decaying 1 kHz burst of
+    /// `gain` at each `(time_s, gain)`.
+    fn bursts(len_s: f64, at: &[(f64, f32)], seed: u64) -> Vec<i16> {
+        let sr = WAVE_RATE as f64;
+        let mut rng = Lcg(seed);
+        (0..(len_s * sr) as usize)
+            .map(|i| {
+                let t = i as f64 / sr;
+                let mut x = rng.next() * 0.005;
+                for &(c, g) in at {
+                    let dt = t - c;
+                    if (0.0..0.08).contains(&dt) {
+                        x += g * ((2.0 * std::f64::consts::PI * 1000.0 * dt).sin() * (-dt * 50.0).exp()) as f32;
+                    }
+                }
+                (x.clamp(-1.0, 1.0) * 32_000.0) as i16
+            })
+            .collect()
+    }
+
+    #[test]
+    fn first_click_finds_a_clap_to_the_millisecond() {
+        let s = bursts(3.0, &[(1.24, 0.8)], 11);
+        let t = first_click_ms(&s, WAVE_RATE).unwrap();
+        assert!((t - 1240.0).abs() <= 1.0, "{t}");
+        // Only the first of several.
+        let s = bursts(3.0, &[(0.731, 0.6), (2.0, 0.9)], 12);
+        let t = first_click_ms(&s, WAVE_RATE).unwrap();
+        assert!((t - 731.0).abs() <= 1.0, "{t}");
+    }
+
+    #[test]
+    fn first_click_skips_a_faint_tick_before_the_clap() {
+        // ~30 dB below the clap: noise, not the sync point.
+        let s = bursts(3.0, &[(0.3, 0.025), (1.5, 0.8)], 13);
+        let t = first_click_ms(&s, WAVE_RATE).unwrap();
+        assert!((t - 1500.0).abs() <= 1.0, "{t}");
+    }
+
+    #[test]
+    fn first_click_ignores_material_without_an_attack() {
+        assert_eq!(first_click_ms(&vec![0i16; 24_000], WAVE_RATE), None, "silence");
+        let mut rng = Lcg(14);
+        let noise: Vec<i16> = (0..24_000).map(|_| (rng.next() * 12_000.0) as i16).collect();
+        assert_eq!(first_click_ms(&noise, WAVE_RATE), None, "steady noise");
+        // A low E (82 Hz) drone and a 2 s fade-in: loud, but no attack.
+        let sr = WAVE_RATE as f64;
+        let drone: Vec<i16> = (0..24_000)
+            .map(|i| ((2.0 * std::f64::consts::PI * 82.4 * i as f64 / sr).sin() * 20_000.0) as i16)
+            .collect();
+        assert_eq!(first_click_ms(&drone[800..], WAVE_RATE), None, "drone");
+        let swell: Vec<i16> = (0..16_000)
+            .map(|i| {
+                let t = i as f64 / sr;
+                ((2.0 * std::f64::consts::PI * 220.0 * t).sin() * (t / 2.0) * 25_000.0) as i16
+            })
+            .collect();
+        assert_eq!(first_click_ms(&swell, WAVE_RATE), None, "swell");
+        assert_eq!(first_click_ms(&[], WAVE_RATE), None);
+    }
+
+    #[test]
+    fn click_gap_lives_on_the_take_timeline() {
+        let lane = |start_ms: i64, click: Option<f64>| Waveform { peaks: vec![1], start_ms, duration_ms: 1, first_click_ms: click };
+        // Reference started 20 ms into the take; its click at 1200 → 1220.
+        let g = click_gap(&lane(0, Some(1258.0)), &lane(20, Some(1200.0)));
+        assert_eq!((g.main_ms, g.reference_ms), (Some(1258.0), Some(1220.0)));
+        assert_eq!(g.delta_ms, Some(38.0));
+        assert_eq!(click_gap(&lane(0, None), &lane(0, Some(5.0))).delta_ms, None);
+        // Seconds apart: different events, no distance.
+        assert_eq!(click_gap(&lane(0, Some(9000.0)), &lane(0, Some(1000.0))).delta_ms, None);
     }
 
     #[test]

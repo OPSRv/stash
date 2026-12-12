@@ -72,14 +72,14 @@ type Args = {
   revision: number;
   durationMs: number;
   hasVideo: boolean;
-  /** Fetch the camera-mic reference lane (only while it's shown). */
+  /** Fetch the reference-mic lane (only while it's shown). */
   withReference: boolean;
   /** Hold every request until the player is up. */
   ready: boolean;
 };
 
 /** Lazily loads the timeline lanes of a take: audio peaks, filmstrip frames
- *  and — only when its lane is visible — the camera-mic reference peaks. */
+ *  and — only when its lane is visible — the reference-mic peaks. */
 export const useTakeTracks = ({ id, revision, durationMs, hasVideo, withReference, ready }: Args) => {
   const base = ready ? `${id}:${revision}` : null;
   const count = filmstripCount(durationMs);

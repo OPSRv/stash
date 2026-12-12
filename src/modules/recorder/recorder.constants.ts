@@ -18,8 +18,10 @@ export type Recording = {
   /** Current A/V offset baked into the file (ms). > 0 = audio delayed
    *  relative to video (the fix when the picture lags). */
   av_offset_ms: number;
-  /** A camera-mic reference was captured with this video take — auto-sync
-   *  can line the audio up against it. */
+  /** A second microphone was recorded beside the take as a sync reference:
+   *  the camera's / Mac's mic for a video take (auto-sync lines the audio up
+   *  against it), the Mac's built-in mic for an audio take on an interface
+   *  (the player compares the first clicks of both). */
   has_reference?: boolean;
   /** One-off note about how the take was saved (FX mux fallback, "Trimmed
    *  3.2 s of silence"). */
@@ -126,6 +128,9 @@ export const MIC_PREF_KEY = 'stash:recorder:micDeviceId';
 
 /** Remembered camera, capture mode, input channel and backing-mix toggle. */
 export const CAMERA_PREF_KEY = 'stash:recorder:cameraDeviceId';
+/** Label of the remembered camera — finds it again if it comes back under a
+ *  new id (Continuity Camera). */
+export const CAMERA_LABEL_PREF_KEY = 'stash:recorder:cameraLabel';
 export const MODE_PREF_KEY = 'stash:recorder:mode';
 export const CHANNEL_PREF_KEY = 'stash:recorder:inputChannel';
 export const BACKING_PREF_KEY = 'stash:recorder:includeBacking';
@@ -165,9 +170,9 @@ export const AV_OFFSET_LIMIT_MS = 2000;
  *  take's own frame rate isn't known (yet). */
 export const FRAME_SEC = 1 / 30;
 
-/** Camera-mic reference for auto-sync: only its transients matter, so a low
- *  bitrate keeps the sidecar small. */
+/** Reference-mic sidecar (auto-sync / first-click compare): only its
+ *  transients matter, so a low bitrate keeps it small. */
 export const REF_AUDIO_BITRATE = 64_000;
 
-/** Take player tracks: remembered visibility of the camera-mic reference lane. */
+/** Take player tracks: remembered visibility of the reference-mic lane. */
 export const SHOW_REFERENCE_KEY = 'stash:recorder:showReferenceLane';

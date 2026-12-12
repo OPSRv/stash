@@ -17,6 +17,7 @@ import {
   AUDIO_BITRATE,
   AUTO_TRIM_PREF_KEY,
   BACKING_PREF_KEY,
+  CAMERA_LABEL_PREF_KEY,
   CAMERA_PREF_KEY,
   CHANNEL_PREF_KEY,
   CHUNK_MS,
@@ -34,7 +35,7 @@ import {
   type InputChannel,
   type RecordMode,
 } from '../recorder.constants';
-import { pickReferenceMic } from '../recorder.utils';
+import { pickReferenceMic, resolveCamera } from '../recorder.utils';
 import type { SessionBacking } from './useSessionTracks';
 
 export type RecorderPhase = 'idle' | 'countin' | 'recording' | 'saving' | 'denied' | 'error';
@@ -67,8 +68,9 @@ export type CapturedTake = {
   fx?: { web_start_ms: number; web_has_audio: boolean };
   /** Trim leading / trailing silence when indexing (setting at stop time). */
   autoTrim: boolean;
-  /** Video takes with a camera-mic reference: reference start − main start
-   *  (ms) — where the reference's t = 0 sits on the take's clock. */
+  /** Takes with a reference mic (camera / built-in mic beside the main
+   *  input): reference start − main start (ms) — where the reference's
+   *  t = 0 sits on the take's clock. */
   refSkewMs?: number;
   /** Session backing lanes played under the take: where their t = 0 sits on
    *  the take file's clock (ms), latency-compensated. Undefined when the
@@ -76,7 +78,8 @@ export type CapturedTake = {
   backingAnchorMs?: number;
 };
 
-/** Camera-mic reference recorder running beside a video take (auto-sync). */
+/** Reference-mic recorder running beside a take (auto-sync for video, the
+ *  first-click compare for audio). */
 type RefCapture = {
   /** Pending sidecar id for `recorderChunk`. */
   id: string;
@@ -157,6 +160,80 @@ const VIDEO_CONSTRAINTS: MediaTrackConstraints = {
   width: { ideal: 1920 },
   height: { ideal: 1080 },
   frameRate: { ideal: 30 },
+};
+
+/** The camera the user picked: its id and raw label (the label finds a
+ *  Continuity Camera again when it comes back under a new id). Both null =
+ *  the system default camera. */
+type CameraPref = { id: string | null; label: string | null };
+
+const readCameraPref = (): CameraPref => {
+  const id = realId(read(CAMERA_PREF_KEY));
+  return { id, label: id ? read(CAMERA_LABEL_PREF_KEY) : null };
+};
+
+/** How long a picked camera that isn't there yet may take to show up / wake
+ *  (an iPhone Continuity Camera takes a few seconds) before falling back. */
+const CAMERA_WAIT_MS = 6000;
+/** Re-check cadence while waiting, on top of every `devicechange`. */
+const CAMERA_RETRY_MS = 750;
+/** getUserMedia failures that mean "not there / not ready yet". */
+const CAMERA_NOT_READY = new Set(['OverconstrainedError', 'NotFoundError', 'NotReadableError', 'AbortError']);
+
+const errorName = (e: unknown): string | undefined => (e as DOMException | undefined)?.name;
+
+const abortError = (): Error => Object.assign(new Error('Camera open was cancelled.'), { name: 'AbortError' });
+
+/** Resolves on the next `devicechange` or after `ms`, whichever is first. */
+const deviceChangeOr = (md: MediaDevices, ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    const done = () => {
+      window.clearTimeout(timer);
+      md.removeEventListener?.('devicechange', done);
+      resolve();
+    };
+    const timer = window.setTimeout(done, Math.max(0, ms));
+    md.addEventListener?.('devicechange', done);
+  });
+
+/** Open the picked camera. A picked camera that is missing or still waking
+ *  (Continuity Camera) gets `CAMERA_WAIT_MS` to appear before this falls back
+ *  to the system default — and then says so (`fallback`), so the caller
+ *  never mistakes the built-in camera for the user's choice. */
+const acquireCamera = async (
+  md: MediaDevices,
+  pref: CameraPref,
+  opts: { stale: () => boolean; onWait: () => void },
+): Promise<{ stream: MediaStream; fallback: boolean }> => {
+  if (!pref.id && !pref.label) {
+    return { stream: await md.getUserMedia({ video: VIDEO_CONSTRAINTS }), fallback: false };
+  }
+  const deadline = performance.now() + CAMERA_WAIT_MS;
+  let waiting = false;
+  for (;;) {
+    const all = await md.enumerateDevices().catch(() => [] as MediaDeviceInfo[]);
+    // Before the camera permission is granted the list has no ids / labels:
+    // try the remembered id itself (granting it unlocks the list).
+    const unlocked = all.some((d) => d.kind === 'videoinput' && d.label);
+    const id = resolveCamera(all, pref) ?? (unlocked ? null : pref.id);
+    if (id) {
+      try {
+        const stream = await md.getUserMedia({ video: { ...VIDEO_CONSTRAINTS, deviceId: { exact: id } } });
+        return { stream, fallback: false };
+      } catch (e) {
+        if (!CAMERA_NOT_READY.has(errorName(e) ?? '')) throw e;
+      }
+    }
+    if (opts.stale()) throw abortError();
+    if (performance.now() >= deadline) break;
+    if (!waiting) {
+      waiting = true;
+      opts.onWait();
+    }
+    await deviceChangeOr(md, Math.min(CAMERA_RETRY_MS, deadline - performance.now()));
+    if (opts.stale()) throw abortError();
+  }
+  return { stream: await md.getUserMedia({ video: VIDEO_CONSTRAINTS }), fallback: true };
 };
 
 /** Normalized [0..1] loudness from an `AnalyserNode` — simple RMS, enough for
@@ -263,7 +340,16 @@ export const useRecorderEngine = () => {
   const [devices, setDevices] = useState<DeviceOption[]>([]);
   const [cameras, setCameras] = useState<DeviceOption[]>([]);
   const [deviceId, setDeviceId] = useState<string | null>(read(MIC_PREF_KEY));
-  const [cameraId, setCameraId] = useState<string | null>(read(CAMERA_PREF_KEY));
+  /** Camera actually live (or, with none open, the picked one) — what the
+   *  picker and the floating preview show. The user's choice itself lives in
+   *  `cameraPrefRef` and is only changed by `setCamera`. */
+  const [cameraId, setCameraId] = useState<string | null>(() => readCameraPref().id);
+  /** Why the preview isn't (yet) the picked camera: waiting for it to wake,
+   *  or showing the default camera instead. */
+  const [cameraNotice, setCameraNotice] = useState<string | null>(null);
+  /** `performance.timeOrigin`-based epoch ms the take clock counts from — lets
+   *  the floating window run its own clock instead of relaying ticks. */
+  const [clockStartedAt, setClockStartedAt] = useState<number | null>(null);
   const [gain, setGainState] = useState<number>(readSavedGain());
   const [mode, setModeState] = useState<RecordMode>(readSavedMode());
   const [channel, setChannelState] = useState<InputChannel>(readSavedChannel());
@@ -284,6 +370,15 @@ export const useRecorderEngine = () => {
   const capturing = () => phaseRef.current === 'recording' || phaseRef.current === 'countin';
   const streamRef = useRef<MediaStream | null>(null);
   const cameraRef = useRef<MediaStream | null>(null);
+  const cameraPrefRef = useRef<CameraPref>(readCameraPref());
+  /** Bumped by every camera pick — an open in flight for the old pick
+   *  discards its stream and opens the new one. */
+  const pickSeqRef = useRef(0);
+  /** Bumped when the preview is closed — an open in flight is abandoned. */
+  const closeSeqRef = useRef(0);
+  const openingRef = useRef<Promise<MediaStream> | null>(null);
+  /** Raw (unshortened) camera labels by id, for `CameraPref.label`. */
+  const cameraLabelsRef = useRef(new Map<string, string>());
   const recordStreamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const takeIdRef = useRef<string | null>(null);
@@ -312,8 +407,8 @@ export const useRecorderEngine = () => {
   // Mirrors of state read inside `start` / remote handlers without re-creating
   // the callbacks on every nudge.
   const gainRef = useRef(gain);
-  const settingsRef = useRef({ mode, channel, backing, deviceId, cameraId, countIn, autoTrim });
-  settingsRef.current = { mode, channel, backing, deviceId, cameraId, countIn, autoTrim };
+  const settingsRef = useRef({ mode, channel, backing, deviceId, countIn, autoTrim });
+  settingsRef.current = { mode, channel, backing, deviceId, countIn, autoTrim };
   const deviceLabelRef = useRef<string | null>(null);
   const fxRef = useRef<FxCapture>({ active: false, device: null });
   // Per-take FX bookkeeping: set when the take is routed through the FX host.
@@ -339,6 +434,9 @@ export const useRecorderEngine = () => {
           }));
       setDevices(pick('audioinput', 'Input'));
       setCameras(pick('videoinput', 'Camera'));
+      for (const d of all) {
+        if (d.kind === 'videoinput' && d.deviceId && d.label) cameraLabelsRef.current.set(d.deviceId, d.label);
+      }
     } catch {
       /* enumeration unavailable — pickers stay empty, defaults still work */
     }
@@ -376,7 +474,12 @@ export const useRecorderEngine = () => {
   useEffect(() => {
     void refreshDevices();
     const md = globalThis.navigator?.mediaDevices;
-    const onChange = () => void refreshDevices();
+    const onChange = () => {
+      void refreshDevices();
+      // The picked camera (an iPhone waking up) may have just arrived while
+      // the preview shows a fallback: `openCamera` swaps it in.
+      if (cameraRef.current && !capturing()) void reopenRef.current();
+    };
     md?.addEventListener?.('devicechange', onChange);
     const perms = (globalThis.navigator as Navigator | undefined)?.permissions;
     perms
@@ -439,36 +542,95 @@ export const useRecorderEngine = () => {
 
   const closePreview = useCallback(() => {
     if (capturing()) return;
+    closeSeqRef.current++;
     cameraRef.current?.getTracks().forEach((t) => t.stop());
     cameraRef.current = null;
     setPreview(null);
+    setCameraNotice(null);
   }, []);
 
-  /** Open (or reuse) the camera stream. Throws getUserMedia errors. */
+  /** Open (or reuse) the camera stream on the picked camera. Throws
+   *  getUserMedia errors (`AbortError` when the preview was closed while it
+   *  waited). Concurrent calls share one open. */
   const openCamera = useCallback(async (): Promise<MediaStream> => {
-    const live = cameraRef.current;
-    if (live && live.getVideoTracks().some((t) => t.readyState === 'live')) return live;
     const nav = globalThis.navigator;
     if (!nav?.mediaDevices?.getUserMedia) throw new Error('Camera is unavailable here.');
-    const wanted = realId(settingsRef.current.cameraId);
-    let stream: MediaStream;
-    try {
-      stream = await nav.mediaDevices.getUserMedia({
-        video: wanted ? { ...VIDEO_CONSTRAINTS, deviceId: { exact: wanted } } : VIDEO_CONSTRAINTS,
-      });
-    } catch (e) {
-      const name = (e as DOMException | undefined)?.name;
-      // Saved camera vanished (iPhone walked away) — fall back to the default.
-      if (!wanted || (name !== 'OverconstrainedError' && name !== 'NotFoundError')) throw e;
-      write(CAMERA_PREF_KEY, null);
-      stream = await nav.mediaDevices.getUserMedia({ video: VIDEO_CONSTRAINTS });
+    const md = nav.mediaDevices;
+    const live = cameraRef.current;
+    const liveTrack = live?.getVideoTracks().find((t) => t.readyState === 'live');
+    if (live && liveTrack) {
+      const pref = cameraPrefRef.current;
+      if (!pref.id && !pref.label) return live;
+      const wanted = resolveCamera(await md.enumerateDevices().catch(() => []), pref);
+      // On the picked camera already — or on a fallback while the picked one
+      // is still away (nothing better to switch to).
+      if (cameraRef.current === live && (!wanted || wanted === liveTrack.getSettings?.().deviceId)) return live;
+      if (cameraRef.current === live) {
+        live.getTracks().forEach((t) => t.stop());
+        cameraRef.current = null;
+      }
     }
-    const resolved = stream.getVideoTracks()[0]?.getSettings?.().deviceId;
-    if (resolved) setCameraId(resolved);
-    cameraRef.current = stream;
-    setPreview(stream);
-    void refreshDevices();
-    return stream;
+    if (cameraRef.current) return cameraRef.current;
+    if (openingRef.current) return openingRef.current;
+    const run = async (): Promise<MediaStream> => {
+      const closeSeq = closeSeqRef.current;
+      for (;;) {
+        const pickSeq = pickSeqRef.current;
+        const pref = cameraPrefRef.current;
+        const wantedName = pref.label ? shortDeviceLabel(pref.label) : 'The chosen camera';
+        const stale = () => closeSeqRef.current !== closeSeq || pickSeqRef.current !== pickSeq;
+        const { stream, fallback } = await acquireCamera(md, pref, {
+          stale,
+          onWait: () => setCameraNotice(`Waiting for ${wantedName}\u2026`),
+        });
+        if (closeSeqRef.current !== closeSeq) {
+          stream.getTracks().forEach((t) => t.stop());
+          throw abortError();
+        }
+        // Picked another camera while this one opened: open that instead.
+        if (pickSeqRef.current !== pickSeq) {
+          stream.getTracks().forEach((t) => t.stop());
+          continue;
+        }
+        const track = stream.getVideoTracks()[0];
+        const resolved = track?.getSettings?.().deviceId ?? null;
+        if (fallback) {
+          const shown = track?.label ? shortDeviceLabel(track.label) : 'the default camera';
+          setCameraNotice(`${wantedName} isn\u2019t available \u2014 showing ${shown}. It switches back when it connects.`);
+        } else {
+          setCameraNotice(null);
+          // Keep the pick findable: refresh its id (Continuity cameras can
+          // return under a new one) and learn its label.
+          if ((pref.id || pref.label) && resolved && track) {
+            const next = { id: resolved, label: track.label || pref.label };
+            if (next.id !== pref.id || next.label !== pref.label) {
+              cameraPrefRef.current = next;
+              write(CAMERA_PREF_KEY, next.id);
+              write(CAMERA_LABEL_PREF_KEY, next.label);
+            }
+          }
+        }
+        track?.addEventListener('ended', () => {
+          // iPhone locked / walked away / taken by another app: drop the dead
+          // stream and try again (waits for it, then falls back).
+          if (cameraRef.current !== stream || capturing()) return;
+          cameraRef.current = null;
+          setPreview(null);
+          void reopenRef.current();
+        });
+        cameraRef.current = stream;
+        setPreview(stream);
+        setCameraId(resolved ?? pref.id);
+        void refreshDevices();
+        return stream;
+      }
+    };
+    const opening = run().finally(() => {
+      if (openingRef.current === opening) openingRef.current = null;
+    });
+    openingRef.current = opening;
+    return opening;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `capturing` / `reopenRef` only read refs
   }, [refreshDevices]);
 
   const openPreview = useCallback(async () => {
@@ -477,6 +639,9 @@ export const useRecorderEngine = () => {
       await openCamera();
       if (phaseRef.current === 'denied' || phaseRef.current === 'error') setPhase('idle');
     } catch (e) {
+      // Closed while it waited for the camera — nothing to report.
+      if (errorName(e) === 'AbortError' && !cameraRef.current) return;
+      setCameraNotice(null);
       if (isPermissionError(e)) setPhase('denied');
       else {
         setError((e as Error)?.message ?? String(e));
@@ -484,6 +649,9 @@ export const useRecorderEngine = () => {
       }
     }
   }, [openCamera]);
+  /** Late-bound `openPreview` for the device / track listeners above it. */
+  const reopenRef = useRef<() => Promise<void>>(async () => {});
+  reopenRef.current = openPreview;
 
   // Never leave the camera light on behind a hidden window.
   useEffect(() => {
@@ -501,28 +669,37 @@ export const useRecorderEngine = () => {
     if (id) void recorderAbort(id).catch(() => {});
   }, []);
 
-  /** Arm a second, audio-only recorder on the camera's own microphone (or
-   *  the built-in mic) for auto-sync. Best effort: any failure just means the
-   *  take has no reference. Started in the same tick as the main recorder
-   *  (`startRecorders`), so both share the picture's clock; the residual
+  /** Arm a second, audio-only recorder on a reference microphone: for a
+   *  video take the camera's own mic (or the built-in one) for auto-sync; for
+   *  an audio take the Mac's built-in mic beside the interface, so the first
+   *  click shows on both (see `pickReferenceMic`). Best effort: any failure
+   *  just means the take has no reference. Started in the same tick as the
+   *  main recorder (`startRecorders`), so both share one clock; the residual
    *  start skew is measured from their `start` events. */
   const armReference = useCallback(
     async (takeId: string, camera: MediaStream | null, mainTrack: MediaStreamTrack | undefined) => {
       refCapRef.current = null;
       const nav = globalThis.navigator;
       const camTrack = camera?.getVideoTracks()[0];
-      if (!camTrack || !nav?.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return;
+      // An audio take through plugin FX has no main track here (the FX host
+      // owns the interface, on its own clock) — nothing to anchor a reference to.
+      if (!camTrack && !mainTrack) return;
+      if (!nav?.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return;
       let stream: MediaStream | null = null;
       try {
         const all = await nav.mediaDevices.enumerateDevices();
-        const cam = camTrack.getSettings?.() ?? {};
-        const camInfo = all.find((d) => d.kind === 'videoinput' && d.deviceId === cam.deviceId);
         const main = mainTrack?.getSettings?.() ?? {};
-        const micId = pickReferenceMic(
-          all,
-          { groupId: cam.groupId ?? camInfo?.groupId, label: camTrack.label || camInfo?.label },
-          { deviceId: main.deviceId, groupId: main.groupId },
-        );
+        let cameraHint: { groupId?: string; label?: string } | null = null;
+        if (camTrack) {
+          const cam = camTrack.getSettings?.() ?? {};
+          const camInfo = all.find((d) => d.kind === 'videoinput' && d.deviceId === cam.deviceId);
+          cameraHint = { groupId: cam.groupId ?? camInfo?.groupId, label: camTrack.label || camInfo?.label };
+        }
+        const micId = pickReferenceMic(all, cameraHint, {
+          deviceId: main.deviceId,
+          groupId: main.groupId,
+          label: mainTrack?.label,
+        });
         if (!micId) return;
         stream = await nav.mediaDevices.getUserMedia({
           audio: {
@@ -615,6 +792,8 @@ export const useRecorderEngine = () => {
     () => () => {
       teardown();
       abortTake();
+      // An open still waiting for the camera must not light it up later.
+      closeSeqRef.current++;
       cameraRef.current?.getTracks().forEach((t) => t.stop());
       cameraRef.current = null;
     },
@@ -627,13 +806,20 @@ export const useRecorderEngine = () => {
   }, []);
 
   /** Switch camera. With the preview up, re-open on the new device right away
-   *  so the framing follows the pick. Locked while recording. */
+   *  so the framing follows the pick; an open still in flight for the old
+   *  pick switches over by itself. Locked while recording. A placeholder id
+   *  (labels still locked) means "the default camera" and is never stored. */
   const setCamera = useCallback(
     (id: string) => {
       if (capturing()) return;
-      setCameraId(id);
-      write(CAMERA_PREF_KEY, id);
-      settingsRef.current = { ...settingsRef.current, cameraId: id };
+      const real = realId(id);
+      const pref: CameraPref = { id: real, label: real ? (cameraLabelsRef.current.get(real) ?? null) : null };
+      cameraPrefRef.current = pref;
+      pickSeqRef.current++;
+      write(CAMERA_PREF_KEY, pref.id);
+      write(CAMERA_LABEL_PREF_KEY, pref.label);
+      setCameraId(real);
+      setCameraNotice(null);
       if (cameraRef.current) {
         cameraRef.current.getTracks().forEach((t) => t.stop());
         cameraRef.current = null;
@@ -726,6 +912,7 @@ export const useRecorderEngine = () => {
    *  after a count-in, or right now. */
   const startClock = useCallback((t0: number, withMeter: boolean) => {
     startedAtRef.current = t0;
+    setClockStartedAt(performance.timeOrigin + t0);
     setElapsedMs(0);
     setLevel(0);
     enter('recording');
@@ -1243,7 +1430,7 @@ export const useRecorderEngine = () => {
       camera,
       fx,
       autoTrim: autoTrimTake,
-      refSkewMs: hasVideo ? refSkewMs : undefined,
+      refSkewMs,
       backingAnchorMs,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `finishReference` only touches refs
@@ -1269,6 +1456,8 @@ export const useRecorderEngine = () => {
     cameras,
     cameraId,
     setCamera,
+    cameraNotice,
+    clockStartedAt,
     mode,
     setMode,
     channel,

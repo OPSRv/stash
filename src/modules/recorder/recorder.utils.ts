@@ -90,14 +90,24 @@ const cameraStem = (label: string): string =>
     .trim()
     .toLowerCase();
 
-/** The microphone to record the auto-sync reference from: the camera's own
- *  mic (same device group, else a label that starts like the camera's), else
- *  the Mac's built-in mic. Never the take's main input — a reference that IS
+/** Software / loopback inputs — they carry no room sound, so they're useless
+ *  as a timing reference. */
+const VIRTUAL_MIC_RE = /blackhole|loopback|soundflower|aggregate|multi-output|zoomaudio|teams audio|virtual/i;
+
+/** The microphone to record the sync reference from.
+ *
+ *  - Video take (`camera` given): the camera's own mic (same device group,
+ *    else a label that starts like the camera's), else the Mac's built-in mic.
+ *  - Audio take (`camera` null): the Mac's built-in mic, else any other real
+ *    input — but nothing when the take itself is on the built-in mic (the
+ *    interface IS the point of comparison).
+ *
+ *  Never the take's main input (by id or device group) — a reference that IS
  *  the take's audio carries no timing information. `null` = no reference. */
 export const pickReferenceMic = (
   devices: DeviceLike[],
-  camera: { groupId?: string | null; label?: string | null },
-  main: { deviceId?: string | null; groupId?: string | null },
+  camera: { groupId?: string | null; label?: string | null } | null,
+  main: { deviceId?: string | null; groupId?: string | null; label?: string | null },
 ): string | null => {
   const mics = devices.filter(
     (d) =>
@@ -108,6 +118,11 @@ export const pickReferenceMic = (
       d.deviceId !== main.deviceId &&
       !(main.groupId && d.groupId === main.groupId),
   );
+  const builtIn = mics.find((m) => BUILT_IN_MIC_RE.test(m.label))?.deviceId ?? null;
+  if (!camera) {
+    if (BUILT_IN_MIC_RE.test(main.label ?? '')) return null;
+    return builtIn ?? mics.find((m) => !VIRTUAL_MIC_RE.test(m.label))?.deviceId ?? null;
+  }
   if (camera.groupId) {
     const sameDevice = mics.find((m) => m.groupId === camera.groupId);
     if (sameDevice) return sameDevice.deviceId;
@@ -117,5 +132,28 @@ export const pickReferenceMic = (
     const named = mics.find((m) => m.label.toLowerCase().startsWith(stem));
     if (named) return named.deviceId;
   }
-  return mics.find((m) => BUILT_IN_MIC_RE.test(m.label))?.deviceId ?? null;
+  return builtIn;
+};
+
+/** The remembered camera among `devices`: its id when it is listed, else a
+ *  camera with the same label (Continuity cameras can come back under a new
+ *  id), else `null` — not connected right now. */
+export const resolveCamera = (
+  devices: Pick<MediaDeviceInfo, 'deviceId' | 'kind' | 'label'>[],
+  wanted: { id: string | null; label: string | null },
+): string | null => {
+  const cams = devices.filter((d) => d.kind === 'videoinput' && d.deviceId);
+  if (wanted.id && cams.some((d) => d.deviceId === wanted.id)) return wanted.id;
+  if (wanted.label) return cams.find((d) => d.label === wanted.label)?.deviceId ?? null;
+  return null;
+};
+
+/** "First click · 1.24 s". */
+export const formatFirstClick = (sec: number): string => `First click · ${sec.toFixed(2)} s`;
+
+/** "Δ +38 ms" — how much later the main audio hears the click than the
+ *  reference mic (negative = earlier). */
+export const formatClickGap = (ms: number): string => {
+  const r = Math.round(ms);
+  return `Δ ${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r)} ms`;
 };

@@ -20,6 +20,10 @@ export type RecorderLiveState = {
   phase: 'idle' | 'countin' | 'recording' | 'saving';
   /** Take clock, ms. */
   elapsedMs: number;
+  /** Epoch ms the take clock counts from while recording (`null` otherwise).
+   *  The window runs its own clock from it, so the runtime keeps ticking
+   *  even if the popup's frame loop is throttled while it is hidden. */
+  startedAt: number | null;
   /** Input level 0..1 (only meaningful while recording). */
   level: number;
   /** Current count-in click (`null` while arming); only during `countin`. */

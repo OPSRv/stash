@@ -26,24 +26,40 @@ import {
 } from './floatProtocol';
 import './cameraFloat.css';
 
-const IDLE: RecorderLiveState = { phase: 'idle', elapsedMs: 0, level: 0, countInBeat: null };
+const IDLE: RecorderLiveState = { phase: 'idle', elapsedMs: 0, startedAt: null, level: 0, countInBeat: null };
 
 const formatClock = (ms: number) => formatDuration(ms, { unit: 'ms', includeHours: 'never' });
 
+/** How long a camera that isn't there / awake yet (iPhone Continuity Camera)
+ *  may take before the window gives up, and the re-check cadence. */
+const CAMERA_WAIT_MS = 6000;
+const CAMERA_RETRY_MS = 750;
+const NOT_READY = new Set(['OverconstrainedError', 'NotFoundError', 'NotReadableError', 'AbortError']);
+
 /** Open the camera for this window's own `<video>` (video only — recording
- *  stays in the popup). Falls back to the default camera when the saved one
- *  is gone. */
-const openCamera = async (deviceId: string | null): Promise<MediaStream> => {
+ *  stays in the popup). The popup picks the device (it already resolved any
+ *  fallback), so this never swaps in a different camera: a missing or waking
+ *  one is retried on every `devicechange` for a few seconds, then it fails. */
+const openCamera = async (deviceId: string | null, cancelled: () => boolean): Promise<MediaStream> => {
   const md = navigator.mediaDevices;
-  try {
-    return await md.getUserMedia({
-      video: deviceId ? { deviceId: { exact: deviceId } } : true,
-      audio: false,
+  if (!deviceId) return md.getUserMedia({ video: true, audio: false });
+  const deadline = performance.now() + CAMERA_WAIT_MS;
+  for (;;) {
+    try {
+      return await md.getUserMedia({ video: { deviceId: { exact: deviceId } }, audio: false });
+    } catch (e) {
+      const name = (e as DOMException | undefined)?.name ?? '';
+      if (!NOT_READY.has(name) || cancelled() || performance.now() >= deadline) throw e;
+    }
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        window.clearTimeout(timer);
+        md.removeEventListener?.('devicechange', done);
+        resolve();
+      };
+      const timer = window.setTimeout(done, Math.min(CAMERA_RETRY_MS, deadline - performance.now()));
+      md.addEventListener?.('devicechange', done);
     });
-  } catch (e) {
-    const name = (e as DOMException | undefined)?.name;
-    if (!deviceId || (name !== 'OverconstrainedError' && name !== 'NotFoundError')) throw e;
-    return md.getUserMedia({ video: true, audio: false });
   }
 };
 
@@ -55,6 +71,8 @@ export const CameraFloat = () => {
   const [config, setConfig] = useState<FloatConfig | null>(null);
   const [live, setLive] = useState<RecorderLiveState>(IDLE);
   const [failed, setFailed] = useState(false);
+  /** Bumped when the camera's track ends on its own, to open it again. */
+  const [reopen, setReopen] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [lightOn, setLightOn] = useState(false);
 
@@ -91,13 +109,18 @@ export const CameraFloat = () => {
     let stream: MediaStream | null = null;
     let cancelled = false;
     setFailed(false);
-    openCamera(deviceId)
+    openCamera(deviceId, () => cancelled)
       .then((s) => {
         if (cancelled) {
           s.getTracks().forEach((t) => t.stop());
           return;
         }
         stream = s;
+        // iPhone locked / out of range / grabbed by another app: open again
+        // (it waits for the device) instead of leaving a frozen frame.
+        s.getVideoTracks()[0]?.addEventListener('ended', () => {
+          if (!cancelled) setReopen((n) => n + 1);
+        });
         const el = videoRef.current;
         if (el) {
           el.srcObject = s;
@@ -112,7 +135,7 @@ export const CameraFloat = () => {
       stream?.getTracks().forEach((t) => t.stop());
       if (videoRef.current) videoRef.current.srcObject = null;
     };
-  }, [deviceId]);
+  }, [deviceId, reopen]);
 
   const toggleSize = useCallback(() => {
     const large = window.innerWidth >= (FLOAT_COMPACT_WIDTH + FLOAT_LARGE_WIDTH) / 2;
@@ -162,6 +185,18 @@ export const CameraFloat = () => {
   const saving = live.phase === 'saving';
   const busy = recording || countingIn;
 
+  // Own clock while recording, from the take's start time — independent of
+  // how often the popup manages to broadcast.
+  const [now, setNow] = useState(() => Date.now());
+  const startedAt = recording ? live.startedAt : null;
+  useEffect(() => {
+    if (startedAt === null) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+  const elapsedMs = startedAt !== null ? Math.max(0, now - startedAt) : live.elapsedMs;
+
   return (
     <div
       className="camera-float group relative h-screen w-screen overflow-hidden bg-black"
@@ -192,7 +227,7 @@ export const CameraFloat = () => {
       {recording && (
         <div className="pointer-events-none absolute left-2 top-2 flex items-center gap-1.5 camera-float-chip rounded-full px-2 py-0.5 text-meta tabular-nums">
           <span className="recorder-rec-dot" aria-hidden />
-          {formatClock(live.elapsedMs)}
+          {formatClock(elapsedMs)}
         </div>
       )}
 
@@ -212,7 +247,7 @@ export const CameraFloat = () => {
             )}
           </IconButton>
           {recording && (
-            <span className="pr-1 text-meta tabular-nums">{formatClock(live.elapsedMs)}</span>
+            <span className="pr-1 text-meta tabular-nums">{formatClock(elapsedMs)}</span>
           )}
           {saving && <span className="pr-1 text-meta">Saving…</span>}
         </div>

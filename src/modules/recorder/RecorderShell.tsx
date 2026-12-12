@@ -351,11 +351,15 @@ export const RecorderShell = ({
     setRevisions((prev) => ({ ...prev, [updated.id]: (prev[updated.id] ?? 0) + 1 }));
   }, []);
 
-  const videoTakes = useMemo(() => recordings.filter((r) => r.has_video), [recordings]);
-  const playingIndex = playingId ? videoTakes.findIndex((r) => r.id === playingId) : -1;
-  const playing = playingIndex >= 0 ? videoTakes[playingIndex] : null;
-  const prevTake = playingIndex > 0 ? videoTakes[playingIndex - 1] : null;
-  const nextTake = playingIndex >= 0 ? (videoTakes[playingIndex + 1] ?? null) : null;
+  // The player opens video takes and audio takes with a reference mic.
+  const playerTakes = useMemo(
+    () => recordings.filter((r) => r.has_video || r.has_reference),
+    [recordings],
+  );
+  const playingIndex = playingId ? playerTakes.findIndex((r) => r.id === playingId) : -1;
+  const playing = playingIndex >= 0 ? playerTakes[playingIndex] : null;
+  const prevTake = playingIndex > 0 ? playerTakes[playingIndex - 1] : null;
+  const nextTake = playingIndex >= 0 ? (playerTakes[playingIndex + 1] ?? null) : null;
   const closePlayer = useCallback(() => setPlayingId(null), []);
 
   const requestDelete = useCallback(
@@ -422,6 +426,7 @@ export const RecorderShell = ({
           ? engine.phase
           : 'idle',
       elapsedMs: engine.elapsedMs,
+      startedAt: recording ? engine.clockStartedAt : null,
       level: recording ? level : 0,
       countInBeat: countingIn ? engine.countInBeat : null,
     },
@@ -727,6 +732,11 @@ export const RecorderShell = ({
           {alert && (
             <p className="recorder-alert shrink-0 text-meta leading-relaxed" role="alert">
               {alert}
+            </p>
+          )}
+          {engine.cameraNotice && video && (
+            <p className="recorder-note shrink-0 t-secondary text-meta leading-relaxed" role="status">
+              {engine.cameraNotice}
             </p>
           )}
           {saveNote && (

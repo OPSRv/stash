@@ -321,11 +321,15 @@ impl Tool for RecordControl {
          fretting hand is), optional `start_ms` / `end_ms` export only that \
          window. `action:\"autosync\"` lines a video take's audio up with the \
          picture automatically (cross-correlates it with the reference the \
-         camera's own mic recorded during the take) and, unless `apply:false`, \
-         applies the found offset when confident; a low-confidence result \
-         changes nothing (advise clapping once at the start of the next take). \
+         camera's own mic — or the Mac's — recorded during the take) and, unless \
+         `apply:false`, applies the found offset when confident; a low-confidence \
+         result changes nothing (advise clapping once at the start of the next \
+         take). Audio takes also record a reference from the Mac's built-in mic \
+         beside the interface; `autosync` on one changes nothing and reports \
+         where the first click lands on each and how many ms apart they are. \
          Edits target `take_id`, or the latest take when omitted (latest \
-         video take for set_av_offset / crop / autosync). With `action:\"start\"`: \
+         video take for set_av_offset / crop; latest take with a reference \
+         for autosync). With `action:\"start\"`: \
          `count_in` (0–4 bars) plays a count-in before capture, `auto_trim:true` \
          cuts the silent head/tail (reaching for the guitar / for Stop) when \
          the take is saved. Backing tracks to record over (audio files, Drums \
@@ -341,7 +345,7 @@ impl Tool for RecordControl {
                 },
                 "take_id": {
                     "type": "string",
-                    "description": "Take to edit (set_av_offset / trim / crop / autosync); omitted = latest take (latest video take for set_av_offset / crop / autosync)."
+                    "description": "Take to edit (set_av_offset / trim / crop / autosync); omitted = latest take (latest video take for set_av_offset / crop, latest take with a reference mic for autosync)."
                 },
                 "apply": {
                     "type": "boolean",
@@ -448,9 +452,27 @@ async fn edit_take(app: &tauri::AppHandle, action: &str, args: &Value) -> Result
     let st = app
         .try_state::<RecorderState>()
         .ok_or("the recorder is not available")?;
-    let take = rc::take_or_latest(&st, args.get("take_id").and_then(Value::as_str), action != "trim")?;
+    let take_id = args.get("take_id").and_then(Value::as_str);
+    let take = if action == "autosync" {
+        rc::take_or_latest_with_reference(&st, take_id)?
+    } else {
+        rc::take_or_latest(&st, take_id, action != "trim")?
+    };
     let id = take.id.clone();
     let int = |k: &str| args.get(k).and_then(Value::as_i64).ok_or(format!("`{action}` needs `{k}`"));
+    if action == "autosync" && !take.has_video {
+        // No picture to move the audio against: report how far apart the
+        // first clicks of the interface audio and the reference mic are.
+        let gap = rc::click_gap(&st, &id).await?;
+        return Ok(json!({
+            "result": click_gap_text(&take.name, gap),
+            "main_click_ms": gap.main_ms,
+            "reference_click_ms": gap.reference_ms,
+            "delta_ms": gap.delta_ms,
+            "applied": false,
+            "take": { "id": take.id, "name": take.name, "has_video": false }
+        }));
+    }
     if action == "autosync" {
         let found = rc::autosync(&st, &id).await?;
         let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(true);
@@ -503,6 +525,27 @@ async fn edit_take(app: &tauri::AppHandle, action: &str, args: &Value) -> Result
             "has_video": rec.has_video,
         }
     }))
+}
+
+/// Human summary of an audio take's first-click comparison.
+fn click_gap_text(name: &str, gap: crate::modules::recorder::tracks::ClickGap) -> String {
+    let at = |ms: Option<f64>| ms.map_or("not found".to_string(), |m| format!("{:.2} s", m / 1000.0));
+    match gap.delta_ms {
+        Some(d) => format!(
+            "\"{name}\" is an audio take: first click at {} on the interface audio and {} on the reference mic — \
+             the interface audio is {} ms {} (nothing to apply without a picture).",
+            at(gap.main_ms),
+            at(gap.reference_ms),
+            d.abs().round(),
+            if d >= 0.0 { "later" } else { "earlier" }
+        ),
+        None => format!(
+            "\"{name}\" is an audio take: first click {} on the interface audio, {} on the reference mic — \
+             no comparable pair. Clap once at the start of the next take.",
+            at(gap.main_ms),
+            at(gap.reference_ms)
+        ),
+    }
 }
 
 /// Human summary of an auto-sync run for the assistant.
@@ -1193,6 +1236,16 @@ mod tests {
         for k in ["aspect", "zoom", "focus_x", "focus_y", "count_in", "auto_trim", "apply", "float"] {
             assert!(s["properties"].get(k).is_some(), "{k}");
         }
+    }
+
+    #[test]
+    fn click_gap_text_reports_the_distance() {
+        use crate::modules::recorder::tracks::ClickGap;
+        let gap = ClickGap { main_ms: Some(1278.0), reference_ms: Some(1240.0), delta_ms: Some(38.0) };
+        let t = click_gap_text("T", gap);
+        assert!(t.contains("1.28 s") && t.contains("1.24 s") && t.contains("38 ms later"), "{t}");
+        let none = ClickGap { main_ms: None, reference_ms: Some(1240.0), delta_ms: None };
+        assert!(click_gap_text("T", none).contains("not found"));
     }
 
     #[test]

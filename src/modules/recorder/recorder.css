@@ -580,6 +580,30 @@
   background: var(--fg);
 }
 
+/* First-click marker on an audio / reference lane: a dashed amber post with a
+   small flag at the top (the flag is the hover target for its tooltip). Sits
+   over the lane without taking space; presses fall through to the lane. */
+.take-tr-click {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--color-warning-fg);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.take-tr-click-flag {
+  position: absolute;
+  top: 0;
+  left: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 0 2px 2px 0;
+  background: var(--color-warning-fg);
+  pointer-events: auto;
+}
+
 /* IN / OUT markers: thin accent posts with a grab area wider than they look. */
 .take-tr-handle {
   position: absolute;

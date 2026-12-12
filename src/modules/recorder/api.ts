@@ -5,8 +5,8 @@ import type { FxDevices, FxPatch, FxPlugin, FxParam, FxStatus } from './fx/fx.ty
 export const recorderList = (): Promise<Recording[]> => invoke('recorder_list');
 
 /** Open a streamed take on disk; returns the take id for `recorderChunk`.
- *  With `refOf` (an open take's id) it opens that take's camera-mic
- *  reference sidecar instead — indexed by the main take's `recorderFinish`. */
+ *  With `refOf` (an open take's id) it opens that take's reference-mic
+ *  sidecar instead — indexed by the main take's `recorderFinish`. */
 export const recorderBegin = (ext: string, refOf?: string): Promise<string> =>
   invoke('recorder_begin', { ext, refOf });
 
@@ -32,8 +32,8 @@ export const recorderFinish = (args: {
   /** Cut leading / trailing silence (count-in pre-roll, the reach for Stop).
    *  When it trims, the returned `note` says how much. */
   autoTrim?: boolean;
-  /** A camera-mic reference was captured alongside (video takes): where its
-   *  t = 0 sits on the take's clock (reference start − main start, ms). */
+  /** A reference mic was captured alongside: where its t = 0 sits on the
+   *  take's clock (reference start − main start, ms). */
   reference?: { skew_ms: number };
   /** Session backing tracks played under the take: where their t = 0 (the
    *  downbeat, as heard and played along to) sits on the take file's clock
@@ -80,9 +80,12 @@ export type TrackWaveform = {
   /** Where the track's t = 0 sits on the take's timeline (ms). */
   start_ms: number;
   duration_ms: number;
+  /** First strong transient (clap / click / pick), ms from the track's OWN
+   *  t = 0 — add `start_ms` for the take's timeline. null = none clear. */
+  first_click_ms: number | null;
 };
 
-/** Waveform of the take's own audio or of its camera-mic reference — cached
+/** Waveform of the take's own audio or of its reference mic — cached
  *  on disk per file version, so only the first call decodes. */
 export const recorderWaveform = (id: string, track: 'audio' | 'reference'): Promise<TrackWaveform> =>
   invoke('recorder_waveform', { id, track });
@@ -94,7 +97,7 @@ export const recorderFilmstrip = (id: string, count: number): Promise<TakeFilmst
   invoke('recorder_filmstrip', { id, count });
 
 /** Absolute target A/V offset (ms, > 0 = audio delayed) found by lining the
- *  audio up with the camera-mic reference. Never changes the file. */
+ *  audio up with the reference mic (video takes only). Never changes the file. */
 export type AutoSyncResult = { offset_ms: number; confidence: number; confident: boolean };
 
 export const recorderAutosync = (id: string): Promise<AutoSyncResult> =>

@@ -12,11 +12,12 @@ import { accent } from '../../../shared/theme/accent';
 import { Button } from '../../../shared/ui/Button';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { NumberInput } from '../../../shared/ui/NumberInput';
+import { Tooltip } from '../../../shared/ui/Tooltip';
 import { WaveformIcon } from '../../../shared/ui/icons';
 import type { TakeFilmstrip, TrackWaveform } from '../api';
 import type { BackingTrack } from '../recorder.constants';
 import { AV_OFFSET_LIMIT_MS, BACKING_OFFSET_LIMIT_MS } from '../recorder.constants';
-import { formatAvOffset, formatPreciseTime } from '../recorder.utils';
+import { formatAvOffset, formatClickGap, formatFirstClick, formatPreciseTime } from '../recorder.utils';
 import {
   clampView,
   formatOffsetBadge,
@@ -51,6 +52,8 @@ type Drag =
 type Props = {
   /** Seconds. */
   duration: number;
+  /* `hasVideo` false = an audio take: no A/V offset to edit — the lanes
+     compare the interface audio with the reference mic by first click. */
   current: number;
   region: Region | null;
   loop: boolean;
@@ -170,6 +173,23 @@ const WaveLane = memo(function WaveLane({
   return <canvas ref={ref} className="take-lane-canvas absolute inset-0 h-full w-full" data-tone={tone} aria-hidden />;
 });
 
+/** First-click marker over a lane at `x` px: purely visual (no layout), the
+ *  flag at its top carries the tooltip. */
+const ClickMarker = ({ x, sec, lane }: { x: number; sec: number; lane: string }) => (
+  <div className="take-tr-click" style={{ left: x }} role="img" aria-label={`${lane}: ${formatFirstClick(sec)}`}>
+    <Tooltip label={formatFirstClick(sec)} side="top">
+      <span className="take-tr-click-flag" />
+    </Tooltip>
+  </div>
+);
+
+/** Where a lane's first click sits on the take's timeline (s), shifted like
+ *  the lane is drawn; null when none was detected. */
+const firstClickAt = (wave: TrackWaveform | null | undefined, shiftSec: number): number | null =>
+  wave && typeof wave.first_click_ms === 'number'
+    ? wave.start_ms / 1000 + shiftSec + wave.first_click_ms / 1000
+    : null;
+
 /** Filmstrip lane: lane-height tiles, each showing the frame nearest its centre. */
 const FilmLane = memo(function FilmLane({
   strip,
@@ -210,8 +230,11 @@ const FilmLane = memo(function FilmLane({
 /** DAW-style timeline under the take player: a time ruler with the loop /
  *  trim region, the video filmstrip, the take's audio (drag it sideways to
  *  re-sync — snaps to frames, ⌥ frees it) and, on demand, the camera-mic
- *  reference auto-sync lines the audio up with. Wheel / pinch zooms around
- *  the cursor down to single frames; horizontal scroll pans. */
+ *  reference auto-sync lines the audio up with. Audio takes show the audio
+ *  and their reference mic (always) with no A/V controls. Both audio lanes
+ *  mark their first click, and the toolbar shows how far apart they are.
+ *  Wheel / pinch zooms around the cursor down to single frames; horizontal
+ *  scroll pans. */
 export const TakeTracks = ({
   duration,
   current,
@@ -420,6 +443,17 @@ export const TakeTracks = ({
 
   const deltaSec = (pending - applied) / 1000;
   const previewing = pending !== applied;
+  // Audio takes have nothing to calibrate — the reference lane is the point.
+  const refShown = hasReference && (showReference || !hasVideo);
+  const refName = hasVideo ? 'Camera mic' : 'Reference mic';
+  const mainClick = firstClickAt(audio, deltaSec);
+  const refClick = refShown ? firstClickAt(reference, 0) : null;
+  const gapMs =
+    mainClick !== null && refClick !== null && Math.abs(mainClick - refClick) * 1000 <= AV_OFFSET_LIMIT_MS
+      ? (mainClick - refClick) * 1000
+      : null;
+  const marker = (t: number | null, lane: string) =>
+    t !== null && width > 0 && t <= duration && inView(t) ? <ClickMarker x={xOf(t)} sec={t} lane={lane} /> : null;
   const step = tickStep(pxPerSec || 1, frameSec);
   const ticks = width > 0 ? ticksIn(view, step) : [];
   const zoomed = view.span < safeDur - 1e-6;
@@ -453,11 +487,26 @@ export const TakeTracks = ({
       {/* Phone (lives in the fixed take-player overlay → viewport variants):
           the sync actions wrap onto their own line. */}
       <div className="flex h-7 min-w-0 items-center gap-1 max-md:h-auto max-md:min-h-7 max-md:flex-wrap max-md:gap-y-1">
-        <span className="shrink-0 text-body font-medium t-primary">A/V sync</span>
-        <span className="ml-1 shrink-0 text-meta tabular-nums t-primary" aria-live="polite">
-          {formatAvOffset(pending)}
-          {previewing && <span className="t-tertiary"> · saved {formatOffsetBadge(applied)}</span>}
-        </span>
+        <span className="shrink-0 text-body font-medium t-primary">{hasVideo ? 'A/V sync' : 'Reference mic'}</span>
+        {hasVideo && (
+          <span className="ml-1 shrink-0 text-meta tabular-nums t-primary" aria-live="polite">
+            {formatAvOffset(pending)}
+            {previewing && <span className="t-tertiary"> · saved {formatOffsetBadge(applied)}</span>}
+          </span>
+        )}
+        {gapMs !== null ? (
+          <Tooltip label={`First click: the audio hears it ${Math.abs(Math.round(gapMs))} ms ${gapMs >= 0 ? 'after' : 'before'} the ${refName.toLowerCase()}`}>
+            <span className="ml-1 shrink-0 text-meta tabular-nums t-secondary" aria-live="polite">
+              {formatClickGap(gapMs)}
+            </span>
+          </Tooltip>
+        ) : (
+          !hasVideo &&
+          audio &&
+          reference && (
+            <span className="ml-1 shrink-0 text-meta t-tertiary">No common first click — clap once at the start</span>
+          )
+        )}
         {hint && (
           <span className="ml-1 min-w-0 truncate text-meta t-secondary" role="status">
             {hint}
@@ -500,20 +549,24 @@ export const TakeTracks = ({
               Auto
             </Button>
           )}
-          <Button size="sm" onClick={onCancel} disabled={!previewing || locked} title="Discard the pending offset (Esc)">
-            Cancel
-          </Button>
-          <Button
-            size="sm"
-            variant="solid"
-            tone="accent"
-            disabled={!previewing}
-            loading={applyBusy}
-            onClick={onApply}
-            title="Rewrite the take with this offset and remember it for this camera (↵)"
-          >
-            Apply
-          </Button>
+          {hasVideo && (
+            <>
+              <Button size="sm" onClick={onCancel} disabled={!previewing || locked} title="Discard the pending offset (Esc)">
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant="solid"
+                tone="accent"
+                disabled={!previewing}
+                loading={applyBusy}
+                onClick={onApply}
+                title="Rewrite the take with this offset and remember it for this camera (↵)"
+              >
+                Apply
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -526,17 +579,17 @@ export const TakeTracks = ({
               Video
             </div>
           )}
-          {hasVideo && showReference && hasReference && (
+          {refShown && (
             <div
               className="take-tr-label text-meta t-tertiary"
               style={{ height: LANE_H.reference }}
             >
-              Cam mic
+              {hasVideo ? 'Cam mic' : 'Ref mic'}
             </div>
           )}
           <div className="take-tr-label relative flex-col !items-start justify-center gap-0.5" style={{ height: LANE_H.audio }}>
             <span className="text-meta t-tertiary">Audio</span>
-            {editing ? (
+            {!hasVideo ? null : editing ? (
               <div
                 className="absolute left-0 top-1/2 z-10 w-28 -translate-y-1/2"
                 onBlur={(e) => {
@@ -663,18 +716,28 @@ export const TakeTracks = ({
             </div>
           )}
 
-          {hasVideo && showReference && hasReference && (
-            <div className="take-tr-lane" style={{ height: LANE_H.reference }}>
+          {refShown && (
+            <div
+              className="take-tr-lane"
+              style={{ height: LANE_H.reference }}
+              onPointerDown={startSeek}
+              onPointerMove={onMove}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+            >
               <WaveLane wave={reference} view={view} width={width} shiftSec={0} ghost={false} tone="reference" />
+              {marker(refClick, refName)}
             </div>
           )}
 
           <div
-            className="take-tr-lane take-tr-audio"
+            className={hasVideo ? 'take-tr-lane take-tr-audio' : 'take-tr-lane'}
             data-dragging={dragging === 'audio' || undefined}
             data-locked={locked || undefined}
             style={{ height: LANE_H.audio }}
             onPointerDown={(e) => {
+              // Audio take: nothing to re-sync — the lane seeks like the ruler.
+              if (!hasVideo) return startSeek(e);
               if (locked) return;
               beginDrag({ kind: 'audio', x0: e.clientX, origin: pending }, e, e.currentTarget);
             }}
@@ -683,6 +746,7 @@ export const TakeTracks = ({
             onPointerCancel={endDrag}
           >
             <WaveLane wave={audio} view={view} width={width} shiftSec={deltaSec} ghost={previewing} tone="audio" />
+            {marker(mainClick, 'Audio')}
           </div>
 
           {backing.map(({ track, wave }) => {

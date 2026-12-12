@@ -3,6 +3,7 @@ import { AudioPlayer } from '../../../shared/ui/AudioPlayer';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { Input } from '../../../shared/ui/Input';
 import {
+  ExternalIcon,
   FolderIcon,
   MicIcon,
   PencilIcon,
@@ -26,7 +27,8 @@ type Props = {
   onToggleFavorite: () => void;
   onReveal: () => void;
   onDelete: () => void;
-  /** Open a camera take in the take player. */
+  /** Open the take in the take player (video takes, and audio takes with a
+   *  reference mic — to compare first clicks). */
   onPlayVideo: () => void;
   /** Bumped when the file was rewritten in place — busts the poster cache. */
   revision?: number;
@@ -172,6 +174,11 @@ export const RecordingRow = ({
         {rec.has_video && (
           <IconButton onClick={onPlayVideo} title="Play video">
             <PlayIcon size={13} />
+          </IconButton>
+        )}
+        {!rec.has_video && rec.has_reference && (
+          <IconButton onClick={onPlayVideo} title="Open in the take player — first click vs the reference mic">
+            <ExternalIcon size={13} />
           </IconButton>
         )}
 

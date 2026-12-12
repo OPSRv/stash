@@ -289,8 +289,7 @@ pub async fn waveform(state: &RecorderState, id: &str) -> Result<super::tracks::
         .map(|s| s.to_string_lossy().into_owned())
         .ok_or("bad backing file name")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (peaks, duration_ms) = super::tracks::waveform(&dir, &key, "backing", &media, false)?;
-        Ok(super::tracks::Waveform { peaks, start_ms: 0, duration_ms })
+        Ok(super::tracks::waveform(&dir, &key, "backing", &media, false)?.at(0))
     })
     .await
     .map_err(|e| e.to_string())?

@@ -20,6 +20,7 @@ import {
   FlipHorizontalIcon,
   FolderIcon,
   FullscreenIcon,
+  MicIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -214,7 +215,9 @@ type FullscreenDoc = Document & {
 };
 
 /** Full-popup player for camera takes: frame-accurate transport, loop/trim
- *  region, slowed practice playback and the A/V sync calibrator. */
+ *  region, slowed practice playback and the A/V sync calibrator. Audio takes
+ *  with a reference mic open here too, to compare first clicks lane by lane
+ *  (no picture: crop, mirror, fullscreen and the A/V controls are hidden). */
 export const TakePlayer = ({
   rec,
   revision,
@@ -330,12 +333,14 @@ export const TakePlayer = ({
   useAvPreview({ videoRef, src: url, deltaMs: pending - applied, volume, muted });
 
   const hasReference = rec.has_reference === true;
+  const isVideo = rec.has_video;
   const tracks = useTakeTracks({
     id: rec.id,
     revision,
     durationMs: rec.duration_ms,
     hasVideo: rec.has_video,
-    withReference: showReference && hasReference,
+    // An audio take is opened here for its reference — always shown.
+    withReference: hasReference && (showReference || !isVideo),
     ready: url !== null,
   });
   const laneWaves = useBackingWaves(lanes, url !== null);
@@ -583,7 +588,7 @@ export const TakePlayer = ({
   }, [hint]);
 
   const autoSync = async () => {
-    if (!hasReference || autoBusy || syncBusy || trimBusy) return;
+    if (!isVideo || !hasReference || autoBusy || syncBusy || trimBusy) return;
     const id = rec.id;
     setAutoBusy(true);
     setHint(null);
@@ -807,7 +812,7 @@ export const TakePlayer = ({
           return true;
         case 'ArrowLeft':
         case 'ArrowRight':
-          if (!syncBusy) nudge((e.shiftKey ? 10 : frameMs) * (k === 'ArrowLeft' ? -1 : 1));
+          if (isVideo && !syncBusy) nudge((e.shiftKey ? 10 : frameMs) * (k === 'ArrowLeft' ? -1 : 1));
           return true;
         case ',':
         case '<':
@@ -840,10 +845,10 @@ export const TakePlayer = ({
           setMuted((m) => !m);
           return true;
         case 'f':
-          toggleFullscreen();
+          if (isVideo) toggleFullscreen();
           return true;
         case 'c':
-          toggleCrop();
+          if (isVideo) toggleCrop();
           return true;
         case 'a':
           void autoSync();
@@ -919,7 +924,7 @@ export const TakePlayer = ({
       ref={panelRef}
       role="dialog"
       aria-modal="true"
-      aria-label={`Video take: ${rec.name}`}
+      aria-label={`${isVideo ? 'Video' : 'Audio'} take: ${rec.name}`}
       className="take-player stash-fade-in fixed inset-0 z-[60] flex flex-col gap-(--sp-gap) p-(--sp-canvas) max-md:overflow-y-auto"
     >
       {/* Header — floating row on the canvas: take name + meta, round actions. */}
@@ -951,10 +956,10 @@ export const TakePlayer = ({
             </div>
           )}
         </div>
-        <IconButton size="lg" onClick={() => onPrev?.()} disabled={!onPrev} title="Previous video take (↑)">
+        <IconButton size="lg" onClick={() => onPrev?.()} disabled={!onPrev} title="Previous take (↑)">
           <ArrowUpIcon size={14} />
         </IconButton>
-        <IconButton size="lg" onClick={() => onNext?.()} disabled={!onNext} title="Next video take (↓)">
+        <IconButton size="lg" onClick={() => onNext?.()} disabled={!onNext} title="Next take (↓)">
           <ArrowDownIcon size={14} />
         </IconButton>
         <IconButton
@@ -1011,6 +1016,13 @@ export const TakePlayer = ({
               onEmptied={() => setPlaying(false)}
               onEnded={onEnded}
             />
+          )}
+          {!isVideo && url && !loadError && (
+            // An audio file plays through the same element; nothing to see.
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 t-tertiary">
+              <MicIcon size={28} />
+              <span className="text-meta">Audio take{hasReference ? ' · reference mic below' : ''}</span>
+            </div>
           )}
           {cropOn && url && !loadError && cropDisplayRect && videoDims && stageSize && (
             <CropFrame
@@ -1082,6 +1094,7 @@ export const TakePlayer = ({
             </div>
           </Card>
 
+          {isVideo && (
           <Card
             rounded="card"
             padding="lg"
@@ -1175,6 +1188,7 @@ export const TakePlayer = ({
             )}
             </div>
           </Card>
+          )}
 
           {lanes.length > 0 && (
             <Card
@@ -1344,17 +1358,21 @@ export const TakePlayer = ({
             value={volume}
             onChange={setVolume}
           />
-          <IconButton
-            onClick={toggleMirror}
-            active={mirror}
-            title={mirror ? 'Show as recorded' : 'Mirror (selfie view)'}
-            tooltipSide="top"
-          >
-            <FlipHorizontalIcon size={14} />
-          </IconButton>
-          <IconButton onClick={toggleFullscreen} title="Fullscreen (F)" tooltipSide="top">
-            <FullscreenIcon size={14} />
-          </IconButton>
+          {isVideo && (
+            <>
+              <IconButton
+                onClick={toggleMirror}
+                active={mirror}
+                title={mirror ? 'Show as recorded' : 'Mirror (selfie view)'}
+                tooltipSide="top"
+              >
+                <FlipHorizontalIcon size={14} />
+              </IconButton>
+              <IconButton onClick={toggleFullscreen} title="Fullscreen (F)" tooltipSide="top">
+                <FullscreenIcon size={14} />
+              </IconButton>
+            </>
+          )}
           <IconButton onClick={() => setSheetOpen(true)} title="Keyboard shortcuts (?)" tooltipSide="top">
             <span className="text-body font-medium leading-none" aria-hidden>
               ?
