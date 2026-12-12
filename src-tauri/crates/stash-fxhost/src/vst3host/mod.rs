@@ -17,7 +17,7 @@ use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::*;
 use vst3::{ComPtr, ComWrapper, Interface};
 
-use crate::chain::{RtProc, MAX_BLOCK};
+use crate::chain::{ProcessMode, RtProc, MAX_BLOCK};
 use com::*;
 
 // ------------------------------------------------------------------ modules
@@ -323,6 +323,7 @@ pub struct Vst3Instance {
     pub dirty: Arc<AtomicBool>,
     active: bool,
     max_block: i32,
+    mode: ProcessMode,
 }
 
 impl Vst3Instance {
@@ -335,6 +336,7 @@ impl Vst3Instance {
         sample_rate: f64,
         state: Option<&[u8]>,
         tempo: Arc<AtomicU64>,
+        mode: ProcessMode,
     ) -> Result<(Vst3Instance, Vst3Rt), String> {
         let cid = hex_to_cid(uid).ok_or("bad VST3 class id")?;
         unsafe {
@@ -424,6 +426,7 @@ impl Vst3Instance {
                 dirty,
                 active: false,
                 max_block: MAX_BLOCK as i32,
+                mode,
             };
             let (in_bus, out_bus) = inst.configure_buses()?;
             if let Some(s) = state {
@@ -434,7 +437,7 @@ impl Vst3Instance {
                 inst.sync_controller_from_component();
             }
             inst.setup(sample_rate)?;
-            let rt = Vst3Rt::new(inst.processor.clone(), in_bus, out_bus, cons, sample_rate, tempo);
+            let rt = Vst3Rt::new(inst.processor.clone(), in_bus, out_bus, cons, sample_rate, tempo, mode);
             Ok((inst, rt))
         }
     }
@@ -505,7 +508,7 @@ impl Vst3Instance {
         unsafe {
             self.deactivate();
             let mut ps = ProcessSetup {
-                processMode: ProcessModes_::kRealtime as int32,
+                processMode: process_mode(self.mode),
                 symbolicSampleSize: SymbolicSampleSizes_::kSample32 as int32,
                 maxSamplesPerBlock: self.max_block,
                 sampleRate: sample_rate,
@@ -520,6 +523,17 @@ impl Vst3Instance {
             self.active = true;
         }
         Ok(())
+    }
+
+    /// Processing latency in samples (valid once activated).
+    pub fn latency_samples(&self) -> u32 {
+        unsafe { self.processor.getLatencySamples() }
+    }
+
+    /// Tail length in samples; `None` for an infinite tail.
+    pub fn tail_samples(&self) -> Option<u32> {
+        let n = unsafe { self.processor.getTailSamples() };
+        (n != kInfiniteTail).then_some(n)
     }
 
     pub fn deactivate(&mut self) {
@@ -696,6 +710,14 @@ pub struct Vst3Rt {
     changes: ComWrapper<ParamChanges>,
     ctx: ProcessContext,
     tempo: Arc<AtomicU64>,
+    mode: ProcessMode,
+}
+
+fn process_mode(m: ProcessMode) -> int32 {
+    match m {
+        ProcessMode::Realtime => ProcessModes_::kRealtime as int32,
+        ProcessMode::Offline => ProcessModes_::kOffline as int32,
+    }
 }
 
 // SAFETY: the processor is only called from the audio thread once moved
@@ -710,6 +732,7 @@ impl Vst3Rt {
         edits: rtrb::Consumer<(u32, f64)>,
         sample_rate: f64,
         tempo: Arc<AtomicU64>,
+        mode: ProcessMode,
     ) -> Self {
         let alloc = |l: &BusLayout| -> Vec<Vec<Vec<f32>>> {
             l.channels.iter().map(|&c| vec![vec![0.0; MAX_BLOCK]; c]).collect()
@@ -748,6 +771,7 @@ impl Vst3Rt {
             changes: ComWrapper::new(ParamChanges::new()),
             ctx,
             tempo,
+            mode,
         }
     }
 }
@@ -787,6 +811,13 @@ impl RtProc for Vst3Rt {
         self.ctx.state = ProcessContext_::StatesAndFlags_::kTempoValid
             | ProcessContext_::StatesAndFlags_::kTimeSigValid
             | ProcessContext_::StatesAndFlags_::kContTimeValid;
+        if self.mode == ProcessMode::Offline {
+            // File render: the transport is rolling from bar 1.
+            self.ctx.state |= ProcessContext_::StatesAndFlags_::kPlaying
+                | ProcessContext_::StatesAndFlags_::kProjectTimeMusicValid;
+            self.ctx.projectTimeMusic =
+                self.ctx.projectTimeSamples as f64 / self.ctx.sampleRate.max(1.0) * self.ctx.tempo / 60.0;
+        }
 
         let changes_ptr = if self.changes.len() > 0 {
             self.changes
@@ -797,7 +828,7 @@ impl RtProc for Vst3Rt {
             std::ptr::null_mut()
         };
         let mut data = ProcessData {
-            processMode: ProcessModes_::kRealtime as int32,
+            processMode: process_mode(self.mode),
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as int32,
             numSamples: n as int32,
             numInputs: self.in_bus.len() as int32,

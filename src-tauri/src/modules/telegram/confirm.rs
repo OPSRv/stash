@@ -205,6 +205,14 @@ pub fn tool_needs_confirmation(name: &str, args: &Value) -> bool {
             args.get("action").and_then(Value::as_str).is_some_and(|a| a.trim() == "remove_track")
                 && args.get("take_id").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty())
         }
+        // Resetting a take's timeline drops every edit made in the take
+        // editor; removing imported media deletes its file. Clip / track
+        // edits are not gated: they never touch a file and stay undoable in
+        // the editor.
+        "record_edit" => args
+            .get("action")
+            .and_then(Value::as_str)
+            .is_some_and(|a| a.trim().eq_ignore_ascii_case("reset") || a.trim().eq_ignore_ascii_case("remove_media")),
         // Dropping practice history (one session or the whole journal).
         "practice_journal" => args
             .get("action")
@@ -284,6 +292,13 @@ pub fn describe_tool(name: &str, args: &Value) -> String {
         "npm_run_script" => Some("Запустити npm-скрипт"),
         "record_control" => Some("Обрізати запис рекордера"),
         "record_tracks" => Some("Видалити бекінг-доріжку з дубля"),
+        "record_edit" => Some(
+            if args.get("action").and_then(Value::as_str).is_some_and(|a| a.trim().eq_ignore_ascii_case("remove_media")) {
+                "Видалити імпортований файл із дубля"
+            } else {
+                "Скинути всі зміни монтажу й міксера дубля"
+            },
+        ),
         "control_download" => Some(
             if args.get("purge_file").and_then(Value::as_bool) == Some(true) {
                 "Видалити завантаження разом із файлом"
@@ -484,6 +499,20 @@ mod tests {
         // Crop writes a new take and leaves the original alone.
         let crop = serde_json::json!({"action": "crop", "aspect": "9:16"});
         assert!(!tool_needs_confirmation("record_control", &crop));
+    }
+
+    #[test]
+    fn record_edit_is_gated_only_for_reset() {
+        assert!(tool_needs_confirmation("record_edit", &serde_json::json!({"action": "reset"})));
+        assert!(!tool_needs_confirmation("record_edit", &serde_json::json!({"action": "set_track", "track": "a1"})));
+        assert!(!tool_needs_confirmation("record_edit", &serde_json::json!({"action": "render"})));
+        assert!(!tool_needs_confirmation("record_edit", &serde_json::json!({"action": "delete_range", "from_ms": 0, "to_ms": 10})));
+        assert!(!tool_needs_confirmation("record_edit", &serde_json::json!({"action": "delete_clips", "clips": ["a1#1"]})));
+        assert!(describe_tool("record_edit", &serde_json::json!({"action": "reset"})).contains("міксера"));
+        assert!(tool_needs_confirmation("record_edit", &serde_json::json!({"action": "remove_media", "media_id": "md-1"})));
+        assert!(!tool_needs_confirmation("record_edit", &serde_json::json!({"action": "remove_track", "track": "a2"})));
+        assert!(!tool_needs_confirmation("record_edit", &serde_json::json!({"action": "import_media", "path": "/x.wav"})));
+        assert!(describe_tool("record_edit", &serde_json::json!({"action": "remove_media"})).contains("імпортований"));
     }
 
     #[test]

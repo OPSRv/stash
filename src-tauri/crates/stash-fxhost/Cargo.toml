@@ -1,6 +1,6 @@
 [package]
 name = "stash-fxhost"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
 description = "Out-of-process audio-plugin host (VST3 + AU) for the Stash recorder"
 

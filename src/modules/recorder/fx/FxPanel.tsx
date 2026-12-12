@@ -1,27 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Badge } from '../../../shared/ui/Badge';
+import { useEffect, useState } from 'react';
 import { Button } from '../../../shared/ui/Button';
 import { Drawer } from '../../../shared/ui/Drawer';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { NumberInput } from '../../../shared/ui/NumberInput';
-import { ProgressBar } from '../../../shared/ui/ProgressBar';
 import { RangeSlider } from '../../../shared/ui/RangeSlider';
-import { SearchInput } from '../../../shared/ui/SearchInput';
 import { SegmentedControl } from '../../../shared/ui/SegmentedControl';
 import { Select } from '../../../shared/ui/Select';
 import { Spinner } from '../../../shared/ui/Spinner';
 import { Toggle } from '../../../shared/ui/Toggle';
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  CloseIcon,
-  PlusIcon,
-  RefreshIcon,
-  SlidersIcon,
-  TrashIcon,
-} from '../../../shared/ui/icons';
-import { fxDevices, fxPlugins } from '../api';
-import type { FxChannel, FxDevices, FxPlugin, FxSlot } from './fx.types';
+import { CloseIcon, PlusIcon } from '../../../shared/ui/icons';
+import { fxDevices } from '../api';
+import type { FxChannel, FxDevices, FxSlot } from './fx.types';
+import { FxInstallCta } from './FxInstallCta';
+import { FxSlotRow } from './FxSlotRow';
+import { PluginBrowser } from './PluginBrowser';
 import { useFxMeter, type FxController } from './useFx';
 
 const CHANNELS = [
@@ -69,126 +61,22 @@ const SlotRow = ({
   active: boolean;
   fx: FxController;
 }) => (
-  <div className="group fx-slot flex items-center gap-2 px-2 py-1.5" data-bypassed={slot.bypass || undefined}>
-    <span className="t-tertiary text-meta tabular-nums w-4 shrink-0 text-right">{index + 1}</span>
-    <div className="min-w-0 flex-1">
-      <div className="flex items-center gap-1.5">
-        <span className="t-primary text-body truncate">{slot.name || 'Plugin'}</span>
-        <Badge tone="neutral">{slot.format === 'au' ? 'AU' : 'VST3'}</Badge>
-      </div>
-      {error ? (
-        <p className="text-meta text-[color:var(--color-danger-fg)] truncate">
-          {error}
-        </p>
-      ) : (
-        slot.vendor && <p className="t-tertiary text-meta truncate">{slot.vendor}</p>
-      )}
-    </div>
-    <div className="fx-slot-actions flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-      <IconButton title="Move up" disabled={index === 0} onClick={() => void fx.move(slot.key, index - 1)}>
-        <ArrowUpIcon size={13} />
-      </IconButton>
-      <IconButton
-        title="Move down"
-        disabled={index === count - 1}
-        onClick={() => void fx.move(slot.key, index + 1)}
-      >
-        <ArrowDownIcon size={13} />
-      </IconButton>
-      <IconButton title="Remove from chain" tone="danger" onClick={() => void fx.remove(slot.key)}>
-        <TrashIcon size={13} />
-      </IconButton>
-    </div>
-    <IconButton
-      title={active ? 'Open plugin window' : 'Turn FX on to open the plugin window'}
-      disabled={!active || Boolean(error)}
-      onClick={() => void fx.openEditor(slot.key)}
-    >
-      <SlidersIcon size={14} />
-    </IconButton>
-    <Toggle
-      checked={!slot.bypass}
-      onChange={(on) => void fx.bypass(slot.key, !on)}
-      label={slot.bypass ? `Enable ${slot.name}` : `Bypass ${slot.name}`}
-    />
-  </div>
+  <FxSlotRow
+    index={index}
+    count={count}
+    name={slot.name}
+    vendor={slot.vendor}
+    format={slot.format}
+    bypass={slot.bypass}
+    error={error}
+    openTitle={active ? 'Open plugin window' : 'Turn FX on to open the plugin window'}
+    canOpen={active && !error}
+    onMove={(to) => void fx.move(slot.key, to)}
+    onRemove={() => void fx.remove(slot.key)}
+    onOpen={() => void fx.openEditor(slot.key)}
+    onBypass={(on) => void fx.bypass(slot.key, on)}
+  />
 );
-
-const PluginBrowser = ({ fx, onDone }: { fx: FxController; onDone: () => void }) => {
-  const [plugins, setPlugins] = useState<FxPlugin[] | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const [query, setQuery] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-
-  const load = (rescan: boolean) => {
-    setScanning(true);
-    setErr(null);
-    fxPlugins(rescan)
-      .then(setPlugins)
-      .catch((e) => setErr(String(e)))
-      .finally(() => setScanning(false));
-  };
-  useEffect(() => load(false), []);
-
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = plugins ?? [];
-    return q
-      ? list.filter((p) => `${p.vendor} ${p.name}`.toLowerCase().includes(q))
-      : list;
-  }, [plugins, query]);
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          placeholder="Search installed effects"
-          compact
-          autoFocus
-        />
-        <IconButton title="Rescan plugin folders" disabled={scanning} onClick={() => load(true)}>
-          <RefreshIcon size={14} />
-        </IconButton>
-        <IconButton title="Close plugin list" onClick={onDone}>
-          <CloseIcon size={13} />
-        </IconButton>
-      </div>
-      {scanning && (
-        <div className="flex items-center gap-2 t-secondary text-meta px-1">
-          <Spinner size={12} /> Scanning plugins — each one is checked in isolation, this can take a
-          minute.
-        </div>
-      )}
-      {err && <p className="text-meta text-[color:var(--color-danger-fg)] px-1">{err}</p>}
-      {!scanning && plugins && shown.length === 0 && (
-        <p className="t-tertiary text-meta px-1">
-          {plugins.length === 0
-            ? 'No VST3 or Audio Unit effects found. Install some, then rescan.'
-            : 'Nothing matches.'}
-        </p>
-      )}
-      <div className="fx-browser flex flex-col overflow-y-auto">
-        {shown.map((p) => (
-          <button
-            key={`${p.format}:${p.uid}`}
-            type="button"
-            className="fx-browser-row ring-focus flex items-center gap-2 px-2 py-1 text-left"
-            onClick={() => {
-              void fx.add(p).then((ok) => ok && onDone());
-            }}
-          >
-            <PlusIcon size={12} className="t-tertiary shrink-0" />
-            <span className="t-primary text-body truncate flex-1">{p.name}</span>
-            <span className="t-tertiary text-meta truncate max-w-[40%]">{p.vendor}</span>
-            <Badge tone="neutral">{p.format === 'au' ? 'AU' : 'VST3'}</Badge>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
 
 type FxPanelProps = {
   open: boolean;
@@ -263,22 +151,7 @@ export const FxPanel = ({ open, onClose, fx, recording }: FxPanelProps) => {
             <Spinner />
           </div>
         ) : !s.installed ? (
-          <div className="fx-section flex flex-col gap-3">
-            <p className="t-secondary text-body">
-              Plugins run in a separate low-latency audio engine, so a misbehaving plugin can never
-              take Stash down. It's a one-time download (a few MB).
-            </p>
-            {fx.install ? (
-              <ProgressBar
-                value={fx.install.total ? fx.install.received / fx.install.total : 0}
-                ariaLabel="Downloading the plugin host"
-              />
-            ) : (
-              <Button tone="accent" variant="solid" onClick={() => void fx.doInstall()}>
-                Install plugin host
-              </Button>
-            )}
-          </div>
+          <FxInstallCta progress={fx.install} onInstall={() => void fx.doInstall()} />
         ) : (
           cfg && (
             <>
@@ -382,7 +255,7 @@ export const FxPanel = ({ open, onClose, fx, recording }: FxPanelProps) => {
                     </Button>
                   )}
                 </div>
-                {browsing && <PluginBrowser fx={fx} onDone={() => setBrowsing(false)} />}
+                {browsing && <PluginBrowser onPick={(p) => fx.add(p)} onDone={() => setBrowsing(false)} />}
                 {cfg.chain.length === 0 && !browsing ? (
                   <p className="t-tertiary text-meta">
                     No plugins yet — the dry input is recorded. Add an amp sim, reverb or anything

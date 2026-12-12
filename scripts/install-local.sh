@@ -57,6 +57,23 @@ npm run tauri build -- --bundles app \
 
 [[ -d "$BUILT" ]] || { echo "build produced no $BUILT" >&2; exit 1; }
 
+# The plugin host sidecar (track FX / FX rack) isn't part of the bundle: the
+# app runs `<app data>/fxhost/bin/stash-fxhost`, normally downloaded from the
+# latest GitHub release. Install this checkout's build over it so the app
+# gets the matching host (e.g. `--render` for track FX before a release has
+# it). Only when the app has run here before (its data dir exists);
+# STASH_SKIP_FXHOST=1 skips it.
+APP_DATA="${HOME}/Library/Application Support/com.opsrv.stash"
+FXHOST_BUILT="${REPO_ROOT}/src-tauri/target/release/stash-fxhost"
+FXHOST_DEST="${APP_DATA}/fxhost/bin/stash-fxhost"
+FXHOST_READY=""
+if [[ "${STASH_SKIP_FXHOST:-0}" != "1" && -d "${APP_DATA}" ]]; then
+  log "Building stash-fxhost (release)…"
+  cargo build --release -p stash-fxhost --manifest-path "${REPO_ROOT}/src-tauri/Cargo.toml"
+  [[ -f "${FXHOST_BUILT}" ]] || { echo "build produced no ${FXHOST_BUILT}" >&2; exit 1; }
+  FXHOST_READY="1"
+fi
+
 if [[ -n "$SIGN_HASH" ]]; then
   log "Signing with \"${SIGN_CN}\" (${SIGN_HASH})"
   # Inside out: the bundled CLI first, then the app that seals it.
@@ -81,6 +98,18 @@ rm -rf "$STAGED"
 ditto "$BUILT" "$STAGED"
 rm -rf "$DEST"
 mv "$STAGED" "$DEST"
+
+if [[ -n "${FXHOST_READY}" ]]; then
+  log "Installing stash-fxhost into ${FXHOST_DEST}…"
+  mkdir -p "$(dirname -- "${FXHOST_DEST}")"
+  FXHOST_STAGED="${FXHOST_DEST}.installing"
+  cp -f "${FXHOST_BUILT}" "${FXHOST_STAGED}"
+  chmod 755 "${FXHOST_STAGED}"
+  if [[ -n "${SIGN_HASH}" ]]; then
+    codesign --force --sign "${SIGN_HASH}" "${FXHOST_STAGED}"
+  fi
+  mv -f "${FXHOST_STAGED}" "${FXHOST_DEST}"
+fi
 
 log "Launching…"
 open "$DEST"

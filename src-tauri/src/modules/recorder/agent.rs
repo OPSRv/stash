@@ -122,18 +122,50 @@ impl CommandHandler for RecordCmd {
     }
     fn usage(&self) -> &'static str {
         "/record [start|stop|toggle|video|audio [count_in <0-4>] [auto_trim <on|off>]|gain <0..2>|mode <audio|video>|backing <on|off>|channel <stereo|1|2>|float <on|off>|track …|mix [take]]\n\
-         /record track [list|add <path>|drums [bars]|remove <n|name>|gain <n|name> <0..1>|mute <n|name>|unmute <n|name>|offset <n|name> <ms>] [take <id>]"
+         /record track [list|add <path>|drums [bars]|remove <n|name>|gain <n|name> <0..1>|mute <n|name>|unmute <n|name>|offset <n|name> <ms>] [take <id>]\n\
+         /record edit [show|open|track <n|name> gain <dB>|pan <-1..1>|mute|unmute|solo|unsolo|name <text>|master gain <dB>|master mute|master unmute|split <time> [track…]|cut <from> <to>|lift <from> <to>|delete <clip…> [ripple]|move <clip> <time> [track]|trim <clip> start|end <time> [ripple]|slip <clip> <±time>|place <track> <time>|insert <track> <source> <time>|link <clip…>|unlink <clip…>|level <clip> <dB>|fade <clip> in|out <s>|fade <clip> default|dup <clip> <time> [track]|track add audio|video [name]|track remove <t>|track move <t> <pos>|import <path> [at <time>]|unimport <media id>|fx list [t]|fx add <t> <plugin>|fx remove <t> <slot>|fx move <t> <slot> <pos>|fx bypass|enable <t> [slot]|fx open <t> <slot>|fx audition <t> [stop]|fx render [t]|render [label]|reset] [take <id>] — times in s or m:ss, clips as id or <track>#<n>"
     }
     fn dangerous(&self, args: &str) -> bool {
         // Removing a lane from a saved take (session lanes are scratch).
         let t: Vec<String> = args.split_whitespace().map(str::to_ascii_lowercase).collect();
-        t.first().is_some_and(|w| w == "track")
+        let lane_removal = t.first().is_some_and(|w| w == "track")
             && t.get(1).is_some_and(|w| w == "remove" || w == "rm")
-            && t.iter().any(|w| w == "take")
+            && t.iter().any(|w| w == "take");
+        // Resetting a take's mixer drops every edit made in the editor;
+        // `unimport` deletes an imported file (both gated like the tool).
+        let edit_head = if t.first().is_some_and(|w| w == "edit") {
+            let mut words = t.iter().skip(1);
+            let mut head = None;
+            while let Some(w) = words.next() {
+                if w == "take" {
+                    words.next();
+                } else {
+                    head = Some(w.as_str());
+                    break;
+                }
+            }
+            head
+        } else {
+            None
+        };
+        let edit_destructive = matches!(edit_head, Some("reset" | "unimport"));
+        lane_removal || edit_destructive
     }
     async fn handle(&self, ctx: Ctx, args: &str) -> Reply {
         let mut toks = args.split_whitespace();
         let first = toks.next();
+
+        // Take editor mixer: `/record edit …`.
+        if first.is_some_and(|w| w.eq_ignore_ascii_case("edit")) {
+            let rest: Vec<&str> = toks.collect();
+            return match parse_edit_args(&rest) {
+                Ok(v) => match edit_action(&ctx.app, &v).await {
+                    Ok(out) => Reply::text(out.get("result").and_then(Value::as_str).unwrap_or("Done.").to_string()),
+                    Err(e) => Reply::text(format!("⚠️ {e}")),
+                },
+                Err(e) => Reply::text(format!("⚠️ {e}\nUsage: {}", self.usage())),
+            };
+        }
 
         // Backing tracks: `/record track …`, `/record mix [take]`.
         if let Some(word @ ("track" | "tracks" | "mix")) = first.map(str::to_ascii_lowercase).as_deref() {
@@ -507,6 +539,10 @@ async fn edit_take(app: &tauri::AppHandle, action: &str, args: &Value) -> Result
         }
         _ => rc::set_av_offset(&st, &id, int("offset_ms")?).await?,
     };
+    if action != "crop" {
+        // The take's clock moved: an open editor refetches its timeline.
+        crate::modules::recorder::timeline_store::notify(Some(app), &st, &rec.id);
+    }
     Ok(json!({
         "result": match action {
             "trim" => format!("Trimmed \"{}\" to {:.2} s.", rec.name, rec.duration_ms as f64 / 1000.0),
@@ -693,7 +729,7 @@ async fn tracks_action(app: &tauri::AppHandle, args: &Value) -> Result<Value, St
         .map(str::to_string);
     if action == "export_mix" {
         let take = rc::take_or_latest(&st, take_id.as_deref(), false)?;
-        let rec = backing::export_mix(&st, &take.id).await?;
+        let rec = backing::export_mix(Some(app), &st, &take.id).await?;
         let _ = app.emit("recorder:created", &rec);
         return Ok(json!({
             "result": format!(
@@ -850,6 +886,488 @@ impl Tool for RecordTracks {
     }
 }
 
+// -------------------- take editor mixer: /record edit + record_edit --------------------
+
+/// A timeline position: `1:05`, `1:05.250`, `0:01:05`, `12.5s`, `800ms`, or a
+/// bare number in `bare_ms` milliseconds (1 for the tool's `*_ms` fields,
+/// 1000 for the slash command's seconds).
+fn parse_clock(s: &str, bare_ms: f64) -> Option<i64> {
+    let s = s.trim().to_ascii_lowercase();
+    let ms = if let Some(v) = s.strip_suffix("ms") {
+        v.trim().parse::<f64>().ok()?
+    } else if let Some(v) = s.strip_suffix('s') {
+        v.trim().parse::<f64>().ok()? * 1000.0
+    } else if s.contains(':') {
+        let mut total = 0.0;
+        for part in s.split(':') {
+            let v = part.trim().parse::<f64>().ok()?;
+            if v < 0.0 {
+                return None;
+            }
+            total = total * 60.0 + v;
+        }
+        total * 1000.0
+    } else {
+        s.parse::<f64>().ok()? * bare_ms
+    };
+    ms.is_finite().then(|| ms.round() as i64)
+}
+
+/// A `*_ms` tool argument: a number of ms, or a clock string ([`parse_clock`]).
+pub(super) fn arg_ms(args: &Value, key: &str) -> Result<Option<i64>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n.as_f64().map(|v| Some(v.round() as i64)).ok_or_else(|| format!("`{key}` is not a number")),
+        Some(Value::String(t)) => parse_clock(t, 1.0).map(Some).ok_or_else(|| format!("`{key}`: can't read \"{t}\" as a time")),
+        Some(_) => Err(format!("`{key}` must be ms or a time like 1:05.5")),
+    }
+}
+
+/// A list argument: an array of strings, or one string.
+pub(super) fn arg_list(args: &Value, key: &str) -> Option<Vec<String>> {
+    match args.get(key)? {
+        Value::Array(a) => Some(
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+                .collect(),
+        ),
+        Value::String(s) => Some(vec![s.clone()]),
+        _ => None,
+    }
+}
+
+/// Verbs of `/record edit track <target> <verb> [value]`.
+const EDIT_VERBS: &[&str] = &["gain", "volume", "pan", "mute", "unmute", "solo", "unsolo", "name", "rename"];
+
+/// `/record edit …` → `record_edit` args.
+fn parse_edit_args(rest: &[&str]) -> Result<Value, String> {
+    let mut words: Vec<&str> = Vec::new();
+    let mut take: Option<&str> = None;
+    let mut it = rest.iter();
+    while let Some(w) = it.next() {
+        if w.eq_ignore_ascii_case("take") {
+            take = Some(it.next().copied().ok_or("`take` needs a take id")?);
+        } else {
+            words.push(w);
+        }
+    }
+    let mut v = json!({ "take_id": take });
+    let head = words.first().map(|w| w.to_ascii_lowercase()).unwrap_or_else(|| "show".into());
+    if head == "fx" {
+        return super::agent_fx::parse_words(&words[1..], &mut v).map(|_| v);
+    }
+    if let Some(r) = super::agent_edit::parse_words(&head, &words, &mut v, &|w| parse_clock(w, 1000.0)) {
+        return r.map(|_| v);
+    }
+    let number = |s: Option<&&str>, what: &str| -> Result<f64, String> {
+        let s = s.ok_or_else(|| format!("`{what}` needs a number"))?;
+        s.trim_end_matches("dB").trim_end_matches("db").parse::<f64>().map_err(|_| format!("`{s}` is not a number"))
+    };
+    match head.as_str() {
+        "show" | "list" | "ls" | "mixer" => v["action"] = json!("get_timeline"),
+        "render" | "export" => {
+            v["action"] = json!("render");
+            if words.len() > 1 {
+                v["label"] = json!(words[1..].join(" "));
+            }
+        }
+        "reset" => v["action"] = json!("reset"),
+        "open" | "editor" => v["action"] = json!("open_editor"),
+        // Clip editing; times in seconds or m:ss.
+        "split" | "razor" => {
+            let at = words.get(1).and_then(|w| parse_clock(w, 1000.0)).ok_or("`split` needs a time, e.g. `split 1:05`")?;
+            v["action"] = json!("split");
+            v["at_ms"] = json!(at);
+            if words.len() > 2 {
+                v["tracks"] = json!(words[2..].iter().map(|w| w.to_string()).collect::<Vec<_>>());
+            }
+        }
+        "cut" | "lift" => {
+            let t = |i: usize| words.get(i).and_then(|w| parse_clock(w, 1000.0));
+            let (Some(from), Some(to)) = (t(1), t(2)) else {
+                return Err(format!("`{head}` needs a range, e.g. `{head} 0:12 0:20`"));
+            };
+            v["action"] = json!("delete_range");
+            v["from_ms"] = json!(from);
+            v["to_ms"] = json!(to);
+            v["ripple"] = json!(head == "cut");
+        }
+        "delete" | "remove" => {
+            if words.len() < 2 {
+                return Err("`delete` needs clips (ids or `<track>#<n>`)".into());
+            }
+            let ripple = words.last().is_some_and(|w| w.eq_ignore_ascii_case("ripple"));
+            let clips = &words[1..words.len() - usize::from(ripple)];
+            if clips.is_empty() {
+                return Err("`delete` needs clips (ids or `<track>#<n>`)".into());
+            }
+            v["action"] = json!("delete_clips");
+            v["clips"] = json!(clips.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+            if ripple {
+                v["ripple"] = json!(true);
+            }
+        }
+        "move" => {
+            let clip = words.get(1).ok_or("`move` needs a clip and a time, e.g. `move a1#2 0:30`")?;
+            let to = words.get(2).and_then(|w| parse_clock(w, 1000.0)).ok_or("`move` needs a time after the clip")?;
+            v["action"] = json!("move_clip");
+            v["clip"] = json!(clip);
+            v["to_ms"] = json!(to);
+            if let Some(t) = words.get(3) {
+                v["track"] = json!(t);
+            }
+        }
+        "link" | "unlink" => {
+            if words.len() < 2 {
+                return Err(format!("`{head}` needs clips (ids or `<track>#<n>`)"));
+            }
+            v["action"] = json!(head);
+            v["clips"] = json!(words[1..].iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        }
+        "master" => {
+            v["action"] = json!("set_master");
+            match words.get(1).map(|w| w.to_ascii_lowercase()).as_deref() {
+                Some("gain" | "volume") => v["gain_db"] = json!(number(words.get(2), "gain")?),
+                Some("mute") => v["muted"] = json!(true),
+                Some("unmute") => v["muted"] = json!(false),
+                _ => return Err("`master` takes `gain <dB>`, `mute` or `unmute`".into()),
+            }
+        }
+        "track" => {
+            let body = &words[1..];
+            let at = body
+                .iter()
+                .position(|w| EDIT_VERBS.contains(&w.to_ascii_lowercase().as_str()))
+                .ok_or("`track` needs a verb: gain, pan, mute, unmute, solo, unsolo or name")?;
+            if at == 0 {
+                return Err("`track` needs a track (number, name or id) before the verb".into());
+            }
+            v["action"] = json!("set_track");
+            v["track"] = json!(body[..at].join(" "));
+            let value = body.get(at + 1);
+            match body[at].to_ascii_lowercase().as_str() {
+                "gain" | "volume" => v["gain_db"] = json!(number(value, "gain")?),
+                "pan" => v["pan"] = json!(number(value, "pan")?),
+                "mute" => v["muted"] = json!(true),
+                "unmute" => v["muted"] = json!(false),
+                "solo" => v["solo"] = json!(true),
+                "unsolo" => v["solo"] = json!(false),
+                _ => {
+                    let name = body[at + 1..].join(" ");
+                    if name.trim().is_empty() {
+                        return Err("`name` needs the new name".into());
+                    }
+                    v["name"] = json!(name);
+                }
+            }
+        }
+        other => return Err(format!("unknown edit action `{other}`")),
+    }
+    Ok(v)
+}
+
+/// Shared by `/record edit` and `record_edit`: the take editor's mixer and
+/// render on a saved take (works with the window closed; an open editor
+/// follows live through `recorder:timeline`).
+async fn edit_action(app: &tauri::AppHandle, args: &Value) -> Result<Value, String> {
+    use crate::modules::recorder::commands::{self as rc, RecorderState};
+    use crate::modules::recorder::timeline::{self as tl, Op};
+    use crate::modules::recorder::{render, timeline_store as store};
+    let st = app.try_state::<RecorderState>().ok_or("the recorder is not available")?;
+    let action = args.get("action").and_then(Value::as_str).ok_or("missing `action`")?;
+    let take = rc::take_or_latest(&st, args.get("take_id").and_then(Value::as_str), false)?;
+    let id = take.id.clone();
+    let summary = |v: &store::TimelineView, head: String| {
+        json!({
+            "result": format!("{head}\n{}", tl::describe(&v.doc)),
+            "take": { "id": take.id, "name": take.name },
+            "rev": v.rev,
+            "timeline": v.doc,
+        })
+    };
+    let f = |k: &str| args.get(k).and_then(Value::as_f64);
+    let b = |k: &str| args.get(k).and_then(Value::as_bool);
+    match action {
+        "get_timeline" => {
+            let v = store::get(&st, &id).await?;
+            let mut out = summary(&v, format!("Mixer of \"{}\"{}:", take.name, if v.stored { "" } else { " (untouched)" }));
+            let mut media = super::agent_edit::describe_media(&v.media);
+            if let Ok(fx) = super::track_fx::status(app, &id) {
+                media.push_str(&super::agent_fx::describe_status(&fx, &v.doc));
+            }
+            if let Some(r) = out["result"].as_str().map(|r| format!("{r}{media}")) {
+                out["result"] = json!(r);
+            }
+            Ok(out)
+        }
+        a if super::agent_fx::FX_ACTIONS.contains(&a) => {
+            let (head, v) = super::agent_fx::run(app, &st, &id, a, args).await?;
+            Ok(match v {
+                Some(v) => summary(&v, head),
+                None => json!({ "result": head, "take": { "id": take.id, "name": take.name } }),
+            })
+        }
+        a if super::agent_edit::OP_ACTIONS.contains(&a) => {
+            let doc = store::get(&st, &id).await?.doc;
+            let ops = super::agent_edit::op_for(a, args, &arg_ms, &doc)?;
+            let v = store::apply(Some(app), &st, &id, &ops, None).await?;
+            Ok(summary(&v, format!("Edited \"{}\" ({a}; the source files are untouched).", take.name)))
+        }
+        "import_media" => {
+            let path = args.get("path").and_then(Value::as_str).ok_or("`import_media` needs `path` (a file on this Mac)")?;
+            let path = match path.trim().strip_prefix("~/") {
+                Some(rest) => std::env::var("HOME").map(|h| format!("{h}/{rest}")).unwrap_or_else(|_| path.to_string()),
+                None => path.trim().to_string(),
+            };
+            let v = super::timeline_media::import(
+                Some(app),
+                &st,
+                &id,
+                std::path::Path::new(&path),
+                args.get("track").and_then(Value::as_str),
+                arg_ms(args, "at_ms")?,
+            )
+            .await?;
+            let added = v.media.iter().rev().find(|m| m.kind == tl::SourceKind::Media);
+            let head = format!(
+                "Imported {} into \"{}\" as media:{} and placed it on the timeline.",
+                path,
+                take.name,
+                added.and_then(|m| m.id.as_deref()).unwrap_or("?")
+            );
+            Ok(summary(&v, head))
+        }
+        "remove_media" => {
+            let media = args.get("media_id").and_then(Value::as_str).ok_or("`remove_media` needs `media_id`")?;
+            let media = media.trim().trim_start_matches("media:");
+            let v = super::timeline_media::remove(Some(app), &st, &id, media).await?;
+            Ok(summary(&v, format!("Removed media:{media} from \"{}\" (its clips and file are gone).", take.name)))
+        }
+        "set_track" => {
+            let track = args
+                .get("track")
+                .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+                .ok_or("`set_track` needs `track` (id, 1-based number or name)")?;
+            let name = args.get("name").and_then(Value::as_str).map(str::to_string);
+            let op = Op::SetTrack { track: track.clone(), gain_db: f("gain_db"), pan: f("pan"), muted: b("muted"), solo: b("solo"), name };
+            if matches!(&op, Op::SetTrack { gain_db: None, pan: None, muted: None, solo: None, name: None, .. }) {
+                return Err("`set_track` needs at least one of `gain_db`, `pan`, `muted`, `solo`, `name`".into());
+            }
+            let v = store::apply(Some(app), &st, &id, &[op], None).await?;
+            Ok(summary(&v, format!("Updated \"{track}\" in \"{}\".", take.name)))
+        }
+        "set_master" => {
+            let op = Op::SetMaster { gain_db: f("gain_db"), muted: b("muted") };
+            if matches!(&op, Op::SetMaster { gain_db: None, muted: None }) {
+                return Err("`set_master` needs `gain_db` and/or `muted`".into());
+            }
+            let v = store::apply(Some(app), &st, &id, &[op], None).await?;
+            Ok(summary(&v, format!("Updated the master of \"{}\".", take.name)))
+        }
+        "open_editor" => {
+            // The Recorder shell listens for this and opens the take's editor.
+            app.emit("recorder:open_take", json!({ "id": id })).map_err(|e| e.to_string())?;
+            Ok(json!({ "result": format!("Opened the editor for \"{}\".", take.name) }))
+        }
+        "reset" => {
+            let v = store::reset(Some(app), &st, &id).await?;
+            Ok(summary(&v, format!("Reset the edit and mixer of \"{}\" to the take as recorded.", take.name)))
+        }
+        "split" | "trim_clip" | "move_clip" | "delete_clips" | "delete_range" | "link" | "unlink" => {
+            let op = clip_op(action, args)?;
+            let v = store::apply(Some(app), &st, &id, std::slice::from_ref(&op), None).await?;
+            Ok(summary(&v, format!("Edited \"{}\" ({action}; the source files are untouched).", take.name)))
+        }
+        "render" => {
+            let label = args.get("label").and_then(Value::as_str).map(str::to_string);
+            let rec = render::render(Some(app), &st, &id, render::RenderOpts { label }).await?;
+            let _ = app.emit("recorder:created", &rec);
+            Ok(json!({
+                "result": format!(
+                    "Rendered \"{}\" ({:.2} s) as a new take with the current mix; the original is untouched.",
+                    rec.name,
+                    rec.duration_ms as f64 / 1000.0
+                ),
+                "take": { "id": rec.id, "name": rec.name, "duration_ms": rec.duration_ms, "has_video": rec.has_video }
+            }))
+        }
+        other => Err(format!("unknown action `{other}`")),
+    }
+}
+
+/// `record_edit` clip-editing args → the timeline op.
+fn clip_op(action: &str, args: &Value) -> Result<crate::modules::recorder::timeline::Op, String> {
+    use crate::modules::recorder::timeline::{Edge, Op};
+    let need_ms = |k: &str| arg_ms(args, k)?.ok_or_else(|| format!("`{action}` needs `{k}`"));
+    let clip = || {
+        args.get("clip").and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("`{action}` needs `clip` (id or `<track>#<n>`)"))
+    };
+    let clips = || arg_list(args, "clips").filter(|l| !l.is_empty()).ok_or_else(|| format!("`{action}` needs `clips`"));
+    let ripple = args.get("ripple").and_then(Value::as_bool).unwrap_or(false);
+    let tracks = arg_list(args, "tracks").filter(|l| !l.is_empty());
+    Ok(match action {
+        "split" => Op::SplitAt { at_ms: need_ms("at_ms")?, tracks, clip: args.get("clip").and_then(Value::as_str).map(str::to_string) },
+        "trim_clip" => Op::TrimClip {
+            clip: clip()?,
+            edge: match args.get("edge").and_then(Value::as_str) {
+                Some("start") => Edge::Start,
+                Some("end") => Edge::End,
+                _ => return Err("`trim_clip` needs `edge`: \"start\" or \"end\"".into()),
+            },
+            to_ms: need_ms("to_ms")?,
+            ripple,
+        },
+        "move_clip" => Op::MoveClip {
+            clip: clip()?,
+            to_ms: need_ms("to_ms")?,
+            track: args.get("track").and_then(Value::as_str).map(str::to_string),
+        },
+        "delete_clips" => Op::DeleteClips { clips: clips()?, ripple, only: args.get("only").and_then(Value::as_bool).unwrap_or(false) },
+        "delete_range" => Op::DeleteRange { from_ms: need_ms("from_ms")?, to_ms: need_ms("to_ms")?, tracks, ripple },
+        "link" | "unlink" => Op::SetLink { clips: clips()?, linked: action == "link" },
+        other => return Err(format!("unknown action `{other}`")),
+    })
+}
+
+pub struct RecordEdit;
+
+#[async_trait]
+impl Tool for RecordEdit {
+    fn name(&self) -> &'static str {
+        "record_edit"
+    }
+    fn description(&self) -> &'static str {
+        "Non-destructive edit + mixer + render of a SAVED recorder take — the same timeline the \
+         take editor in the Studio tab shows (an open editor updates live; every edit there is \
+         undoable; the take's files are never touched). Every take has tracks: `v1` (the picture, \
+         video takes only), `a1` (the take's own audio), `ref` (the reference mic recorded beside \
+         the take — muted by default) and one `b:<lane id>` per backing lane; each track holds \
+         clips (windows of a source placed on the timeline, gaps between them are silence / \
+         black). `action:\"get_timeline\"` lists tracks with level, pan, mute, solo and every \
+         clip (`#n [id] start–end ← src in–out, linked (group)`). A clip is named by its id or \
+         `<track>#<n>` (n-th clip of the track in time order, e.g. `a1#2`, `Guitar#1`). Times: \
+         ms, or strings like \"1:05\", \"1:05.250\", \"12.5s\". Linked clips (the take's picture \
+         + sound by default) split, trim, move and delete together. Clip actions: \
+         `split` (`at_ms`; optional `clip` = that clip and its links, or `tracks`; default every \
+         track) — \"split at 1:05\"; `delete_range` (`from_ms`, `to_ms`, optional `tracks`, \
+         `ripple`: true closes the gap — \"cut out 0:12–0:20\" = ripple true on every track; \
+         false leaves silence / black); `delete_clips` (`clips`, `ripple`, `only`: true = not \
+         their linked clips) — \"split at 1:05 and delete the second half\" = split then \
+         delete_clips the clip that starts at 1:05; `move_clip` (`clip`, `to_ms` = new start, \
+         optional `track` of the same kind; whatever it lands on is overwritten); `trim_clip` \
+         (`clip`, `edge` start|end, `to_ms` = new edge position, `ripple`: later clips follow; \
+         clamped to the source and neighbours); `slip_clip` (`clip`, `delta_ms` signed: the clip \
+         and its linked clips keep their place and length on the timeline while the material \
+         inside shifts — + shows later material, − earlier; clamped to the sources); `link` / `unlink` (`clips`) — \"unlink audio \
+         from video\" = unlink [`v1#1`, `a1#1`] (or the clips at that time). Mixer: \
+         `action:\"set_track\"` with `track` (id, 1-based number or name fragment) changes any \
+         of `gain_db` (−60…+12 dB; −60 = silent), `pan` (−1 left … 0 centre … 1 right), \
+         `muted`, `solo` (solo overrides mute: when any track is soloed only soloed tracks \
+         play) and `name`. `action:\"set_master\"` changes the master `gain_db` / `muted`. \
+         `action:\"render\"` writes the current edit + mix as a NEW take \"<name> (<label>)\" \
+         (label default `edit`; the picture is stream-copied when untouched, re-encoded when \
+         cut; the programme runs to the end of the take's own clips; original untouched). \
+         `action:\"reset\"` drops every edit of the take (asks the user to confirm). \
+         Clip level + fades: `set_clip` (`clip`, any of `gain_db` −60…+12 = the clip's own level \
+         on top of the track fader, sound clips only; `fade_in_ms` / `fade_out_ms`: linear fades — \
+         sound from / to silence, picture from / to black — clamped to fit the clip; `linked`: \
+         the whole link group); `default_fades` (`clip`, `linked`): 10 ms on sound, 500 ms on a \
+         picture. Tracks: `add_track` (`kind` audio|video, optional `name`, `index` among the \
+         tracks of that kind, 0 = top; a new picture track goes on top of the stack — the top \
+         video track wins wherever it has a clip, others show through its gaps); `remove_track` \
+         (`track`; only tracks that were added — the take's own, `ref` and backing tracks stay); \
+         `move_track` (`track`, `index`); `place_track` (`track`, `offset_ms`) slides a whole \
+         track (a backing lane's or the reference's sync) so its source t = 0 sits at `offset_ms`. Placing: `insert_clip` (`track`, `source` = \"take\", \
+         \"reference\", \"backing:<lane id>\" or \"media:<id>\", `at_ms`, optional `src_in_ms` / \
+         `src_out_ms` window, `linked_track` = a track of the other kind for the source's other \
+         stream; overwrites); `duplicate_clips` (`clips`, `at_ms` = where the earliest copy starts, \
+         optional `track` for the first clip's copies, `only`: without their linked clips; \
+         copies keep level and fades). Media: `import_media` (`path` of an audio or video file on \
+         this Mac; optional `track` to place it on, `at_ms` default 0) copies it into the take \
+         (other formats are converted) and places it — a video on a new picture track on top plus \
+         its sound linked on a new audio track; it is listed as `media:<id>` by get_timeline and \
+         renders with the take (an audio take that gains a picture renders as an mp4 video). \
+         `remove_media` (`media_id`) deletes the imported file and its clips (asks to confirm). \
+         Track FX (VST3 / AU insert chains on sound tracks, up to 8 plugins, processed before the \
+         track fader / pan / mute — the mixer stays post-FX): `fx_list` (optional `track`) shows each \
+         chain and whether its render is ready; `fx_add` (`track`, `plugin` name fragment, optional \
+         `position`); `fx_remove` / `fx_move` (`track`, `slot`, `position`); `fx_bypass` (`track`, \
+         optional `slot` — without it the whole chain; `on` false re-enables); `fx_open` (`track`, \
+         `slot`) opens the plugin's own window on the Mac (tweaks are saved into the timeline and \
+         the track re-renders a second or two later); `fx_audition` (`track`, optional `at_ms` = \
+         where to start, `from_ms` + `to_ms` = a range to loop, default the whole track; `stop`: \
+         true stops) plays the track's sound through its plugins LIVE on the Mac's output, looping, \
+         so tweaks in an open plugin window are heard at once; `fx_freeze` (optional `track`, `force`) \
+         renders the plugins now — this also happens automatically after every edit and before a \
+         render, which fails (naming the track and plugin) when a plugin is missing. \
+         Targets \
+         `take_id`, or the latest take when omitted. Backing lanes themselves (add / remove \
+         files) are managed with `record_tracks`; destructive trims / A/V sync of the file with \
+         `record_control`."
+    }
+    fn schema(&self) -> Value {
+        let mut v = self.schema_base();
+        // Past `json!`'s recursion limit in one literal.
+        v["properties"]["delta_ms"] = json!({ "type": ["integer", "string"], "description": "slip_clip: how far the material shifts inside the clip (ms or \"-0:01.5\"; + = later material)." });
+        v["properties"]["stop"] = json!({ "type": "boolean", "description": "fx_audition: stop the live audition." });
+        v
+    }
+    async fn invoke(&self, ctx: &ToolCtx, args: Value) -> Result<Value, String> {
+        let app = ctx.app.as_ref().ok_or("app handle unavailable")?;
+        edit_action(app, &args).await
+    }
+}
+
+impl RecordEdit {
+    fn schema_base(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["get_timeline", "open_editor", "split", "delete_range", "delete_clips", "move_clip", "trim_clip", "slip_clip", "link", "unlink", "set_track", "set_master", "set_clip", "default_fades", "add_track", "remove_track", "move_track", "place_track", "insert_clip", "duplicate_clips", "import_media", "remove_media", "render", "reset", "fx_list", "fx_add", "fx_remove", "fx_move", "fx_bypass", "fx_open", "fx_audition", "fx_freeze"]
+                },
+                "take_id": { "type": "string", "description": "Saved take; omitted = the latest take." },
+                "track": { "type": "string", "description": "set_track / remove_track / move_track / insert_clip: track id (v1, a1, ref, b:<lane id>, added v2 / a2 …), 1-based number or name fragment. move_clip / duplicate_clips: destination track (same kind). import_media: track to place the file on." },
+                "tracks": { "type": "array", "items": { "type": "string" }, "description": "split / delete_range: only these tracks (default: every track)." },
+                "clip": { "type": "string", "description": "split / move_clip / trim_clip / slip_clip / set_clip / default_fades: clip id or `<track>#<n>`." },
+                "clips": { "type": "array", "items": { "type": "string" }, "description": "delete_clips / link / unlink / duplicate_clips: clip ids or `<track>#<n>`." },
+                "at_ms": { "type": ["integer", "string"], "description": "split: where to cut (ms or \"1:05.5\"); insert_clip / import_media / duplicate_clips: where it starts; fx_audition: where playback starts." },
+                "from_ms": { "type": ["integer", "string"], "description": "delete_range: start (ms or \"0:12\"); fx_audition: start of the loop." },
+                "to_ms": { "type": ["integer", "string"], "description": "delete_range: end; move_clip: new start; trim_clip: new edge position (ms or \"0:20\"); fx_audition: end of the loop." },
+                "edge": { "type": "string", "enum": ["start", "end"], "description": "trim_clip: which edge moves." },
+                "ripple": { "type": "boolean", "description": "delete_range / delete_clips / trim_clip: close the gap / later clips follow (default false)." },
+                "only": { "type": "boolean", "description": "delete_clips / duplicate_clips: leave the linked clips (default false — they go too)." },
+                "gain_db": { "type": "number", "minimum": -60, "maximum": 12, "description": "set_track / set_master: fader level in dB (0 = unity, −60 = silent); set_clip: the clip's own level." },
+                "pan": { "type": "number", "minimum": -1, "maximum": 1, "description": "set_track: −1 hard left, 0 centre, 1 hard right." },
+                "muted": { "type": "boolean", "description": "set_track / set_master: mute." },
+                "solo": { "type": "boolean", "description": "set_track: solo (overrides mute)." },
+                "name": { "type": "string", "description": "set_track: new track name." },
+                "label": { "type": "string", "description": "render: suffix of the new take's name (default `edit`)." },
+                "fade_in_ms": { "type": ["integer", "string"], "description": "set_clip: fade-in length (0 = none)." },
+                "fade_out_ms": { "type": ["integer", "string"], "description": "set_clip: fade-out length (0 = none)." },
+                "linked": { "type": "boolean", "description": "set_clip / default_fades: apply to the clip's whole link group (default false)." },
+                "kind": { "type": "string", "enum": ["audio", "video"], "description": "add_track: track kind." },
+                "offset_ms": { "type": ["integer", "string"], "description": "place_track: where the track's source t = 0 lands on the timeline (ms, may be negative = starts part-way in) — every clip of the track shifts together." },
+                "index": { "type": "integer", "minimum": 0, "description": "add_track / move_track: position among tracks of the same kind (0 = top)." },
+                "source": { "type": "string", "description": "insert_clip: take | reference | backing:<lane id> | media:<id>." },
+                "src_in_ms": { "type": ["integer", "string"], "description": "insert_clip: start of the source window (default 0)." },
+                "src_out_ms": { "type": ["integer", "string"], "description": "insert_clip: end of the source window (default the source's end)." },
+                "linked_track": { "type": "string", "description": "insert_clip: track of the other kind that gets the source's other stream, linked." },
+                "path": { "type": "string", "description": "import_media: absolute path (or ~/…) of an audio / video file." },
+                "media_id": { "type": "string", "description": "remove_media: the imported file's id (media:<id> from get_timeline)." },
+                "plugin": { "type": "string", "description": "fx_add: installed VST3 / AU effect, name fragment (\"valhalla room\", \"AUDelay\")." },
+                "slot": { "type": "string", "description": "fx_remove / fx_move / fx_bypass / fx_open: plugin in the track's chain — key, 1-based position or name fragment." },
+                "position": { "type": "integer", "minimum": 1, "description": "fx_add / fx_move: 1-based place in the chain (1 = processes first; default: last)." },
+                "on": { "type": "boolean", "description": "fx_bypass: true = bypass (default), false = re-enable." },
+                "force": { "type": "boolean", "description": "fx_freeze: re-render even an up-to-date track." }
+            },
+            "required": ["action"],
+            "additionalProperties": false
+        })
+    }
+}
+
 // -------------------- /fx + fx_chain (plugin FX) --------------------
 //
 // FX runs in the backend (plugin host sidecar), so unlike `/record` these
@@ -874,24 +1392,7 @@ fn find_slot<'a>(chain: &'a [FxSlot], query: &str) -> Result<&'a FxSlot, String>
         .ok_or_else(|| format!("no plugin matching \"{query}\" in the chain"))
 }
 
-/// Best match for `query` among scanned plugins: exact name, then
-/// "vendor name" containing every word of the query.
-fn find_plugin(list: &[Value], query: &str) -> Option<fx::PluginRef> {
-    let q = query.trim().to_lowercase();
-    let label = |v: &Value| {
-        format!(
-            "{} {}",
-            v.get("vendor").and_then(Value::as_str).unwrap_or(""),
-            v.get("name").and_then(Value::as_str).unwrap_or("")
-        )
-        .to_lowercase()
-    };
-    let words: Vec<&str> = q.split_whitespace().collect();
-    list.iter()
-        .find(|v| v.get("name").and_then(Value::as_str).map(str::to_lowercase).as_deref() == Some(q.as_str()))
-        .or_else(|| list.iter().find(|v| { let l = label(v); words.iter().all(|w| l.contains(w)) }))
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-}
+use crate::modules::recorder::fx::commands::find_plugin;
 
 fn describe(s: &fx::FxStatus) -> String {
     let mut out = format!(
@@ -1183,6 +1684,7 @@ pub fn register_commands(tg: &Arc<TelegramState>, _app: &tauri::AppHandle) {
 pub fn register_tools(tools: &mut ToolRegistry, _app: &tauri::AppHandle) {
     tools.register(RecordControl);
     tools.register(RecordTracks);
+    tools.register(RecordEdit);
     tools.register(FxChain);
 }
 
@@ -1190,6 +1692,84 @@ pub fn register_tools(tools: &mut ToolRegistry, _app: &tauri::AppHandle) {
 mod tests {
     use super::*;
     use crate::modules::telegram::agent_util::test_support::assert_fits;
+
+    #[test]
+    fn parses_edit_subcommands() {
+        assert_eq!(parse_edit_args(&[]).unwrap()["action"], "get_timeline");
+        let v = parse_edit_args(&["track", "Drum", "loop", "gain", "-4.5dB", "take", "rec-1"]).unwrap();
+        assert_eq!((v["action"].as_str(), v["track"].as_str(), v["gain_db"].as_f64()), (Some("set_track"), Some("Drum loop"), Some(-4.5)));
+        assert_eq!(v["take_id"], "rec-1");
+        let v = parse_edit_args(&["track", "2", "pan", "-0.5"]).unwrap();
+        assert_eq!(v["pan"].as_f64(), Some(-0.5));
+        assert_eq!(parse_edit_args(&["track", "ref", "unmute"]).unwrap()["muted"], false);
+        assert_eq!(parse_edit_args(&["track", "a1", "solo"]).unwrap()["solo"], true);
+        assert_eq!(parse_edit_args(&["track", "3", "name", "Lead", "gtr"]).unwrap()["name"], "Lead gtr");
+        let v = parse_edit_args(&["master", "gain", "-3"]).unwrap();
+        assert_eq!((v["action"].as_str(), v["gain_db"].as_f64()), (Some("set_master"), Some(-3.0)));
+        assert_eq!(parse_edit_args(&["master", "mute"]).unwrap()["muted"], true);
+        let v = parse_edit_args(&["render", "short", "mix"]).unwrap();
+        assert_eq!((v["action"].as_str(), v["label"].as_str()), (Some("render"), Some("short mix")));
+        assert_eq!(parse_edit_args(&["reset"]).unwrap()["action"], "reset");
+        assert!(parse_edit_args(&["track", "gain", "3"]).is_err(), "no target");
+        assert!(parse_edit_args(&["track", "a1"]).is_err(), "no verb");
+        assert!(parse_edit_args(&["track", "a1", "gain", "loud"]).is_err());
+        assert!(parse_edit_args(&["master", "pan"]).is_err());
+        assert!(parse_edit_args(&["take"]).is_err());
+        assert!(parse_edit_args(&["wobble"]).is_err());
+    }
+
+    #[test]
+    fn clock_times_and_clip_ops() {
+        use crate::modules::recorder::timeline::{Edge, Op};
+        assert_eq!(parse_clock("1:05", 1.0), Some(65_000));
+        assert_eq!(parse_clock("1:05.250", 1.0), Some(65_250));
+        assert_eq!(parse_clock("0:01:05", 1.0), Some(65_000));
+        assert_eq!(parse_clock("12.5s", 1.0), Some(12_500));
+        assert_eq!(parse_clock("800ms", 1.0), Some(800));
+        assert_eq!(parse_clock("1200", 1.0), Some(1_200));
+        assert_eq!(parse_clock("12", 1000.0), Some(12_000));
+        assert_eq!(parse_clock("soon", 1.0), None);
+        let op = clip_op("delete_range", &json!({ "from_ms": "0:12", "to_ms": 20000, "ripple": true })).unwrap();
+        assert_eq!(op, Op::DeleteRange { from_ms: 12_000, to_ms: 20_000, tracks: None, ripple: true });
+        let op = clip_op("trim_clip", &json!({ "clip": "a1#2", "edge": "end", "to_ms": "1:00" })).unwrap();
+        assert_eq!(op, Op::TrimClip { clip: "a1#2".into(), edge: Edge::End, to_ms: 60_000, ripple: false });
+        let op = clip_op("move_clip", &json!({ "clip": "Guitar#2", "to_ms": "0:30", "track": "ref" })).unwrap();
+        assert_eq!(op, Op::MoveClip { clip: "Guitar#2".into(), to_ms: 30_000, track: Some("ref".into()) });
+        let op = clip_op("unlink", &json!({ "clips": ["v1#1", "a1#1"] })).unwrap();
+        assert_eq!(op, Op::SetLink { clips: vec!["v1#1".into(), "a1#1".into()], linked: false });
+        assert_eq!(clip_op("split", &json!({ "at_ms": 65000, "tracks": "a1" })).unwrap(), Op::SplitAt { at_ms: 65_000, tracks: Some(vec!["a1".into()]), clip: None });
+        assert!(clip_op("split", &json!({})).is_err());
+        assert!(clip_op("trim_clip", &json!({ "clip": "a1#1", "to_ms": 5 })).is_err(), "edge missing");
+        assert!(clip_op("delete_clips", &json!({ "clips": [] })).is_err());
+        // Slash forms.
+        let v = parse_edit_args(&["cut", "0:12", "0:20"]).unwrap();
+        assert_eq!((v["action"].as_str(), v["from_ms"].as_i64(), v["to_ms"].as_i64(), v["ripple"].as_bool()), (Some("delete_range"), Some(12_000), Some(20_000), Some(true)));
+        assert_eq!(parse_edit_args(&["lift", "1", "2.5"]).unwrap()["ripple"], false);
+        let v = parse_edit_args(&["split", "1:05", "a1"]).unwrap();
+        assert_eq!((v["at_ms"].as_i64(), v["tracks"][0].as_str()), (Some(65_000), Some("a1")));
+        let v = parse_edit_args(&["move", "Guitar#2", "30"]).unwrap();
+        assert_eq!((v["clip"].as_str(), v["to_ms"].as_i64()), (Some("Guitar#2"), Some(30_000)));
+        assert_eq!(parse_edit_args(&["unlink", "v1#1", "a1#1"]).unwrap()["action"], "unlink");
+        assert!(parse_edit_args(&["cut", "0:12"]).is_err());
+        assert!(parse_edit_args(&["split"]).is_err());
+    }
+
+    #[test]
+    fn edit_reset_by_slash_is_dangerous() {
+        assert!(RecordCmd.dangerous("edit reset"));
+        assert!(RecordCmd.dangerous("edit reset take rec-1"));
+        assert!(!RecordCmd.dangerous("edit track a1 gain -3"));
+        assert!(!RecordCmd.dangerous("edit render"));
+    }
+
+    #[test]
+    fn edit_schema_lists_every_action() {
+        let s = RecordEdit.schema();
+        let actions = s["properties"]["action"]["enum"].as_array().unwrap();
+        for a in ["get_timeline", "set_track", "set_master", "render", "reset", "split", "delete_range", "delete_clips", "move_clip", "trim_clip", "link", "unlink"] {
+            assert!(actions.iter().any(|x| x == a), "{a}");
+        }
+    }
 
     #[test]
     fn parses_settings_words() {

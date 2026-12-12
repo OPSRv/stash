@@ -15,13 +15,13 @@
 //! (`recorder/agent.rs`); every mutation emits `recorder:tracks` so an open
 //! Recorder refreshes its session list / player lanes.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
 use tauri::{Emitter, State};
 
 use super::commands::{self as rc, Recording, RecorderState};
-use super::repo::{RecorderRepo, RecordingRow, TrackPatch, TrackRow};
+use super::repo::{RecorderRepo, TrackPatch, TrackRow};
 
 /// Sub-folder of the recorder audio dir holding backing files.
 pub const BACKING_DIR: &str = "backing";
@@ -145,8 +145,14 @@ fn lock(state: &RecorderState) -> Result<std::sync::MutexGuard<'_, RecorderRepo>
 }
 
 pub fn list(state: &RecorderState, recording_id: Option<&str>) -> Result<Vec<BackingTrack>, String> {
-    let rows = lock(state)?.list_tracks(recording_id).map_err(|e| e.to_string())?;
-    Ok(rows.into_iter().map(|t| to_track(t, &state.audio_dir)).collect())
+    let repo = lock(state)?;
+    let rows = repo.list_tracks(recording_id).map_err(|e| e.to_string())?;
+    let mut out: Vec<_> = rows.into_iter().map(|t| to_track(t, &state.audio_dir)).collect();
+    if let Some(id) = recording_id {
+        // A take with a timeline: the document is the truth for the mix.
+        super::timeline_store::overlay_lanes(&repo, id, &mut out);
+    }
+    Ok(out)
 }
 
 fn get(state: &RecorderState, id: &str) -> Result<TrackRow, String> {
@@ -248,21 +254,52 @@ pub fn add_wav(
 }
 
 /// Change a lane's gain / mute / offset / name (session or take).
+///
+/// A take lane whose take has a timeline document is edited THROUGH the
+/// document (it is the truth for the mix; the row is mirrored from it), so
+/// the editor, the lane list and "Export mix" never disagree.
 pub fn update(
     app: Option<&tauri::AppHandle>,
     state: &RecorderState,
     id: &str,
     patch: &TrackPatch,
 ) -> Result<BackingTrack, String> {
-    let row = {
+    let (row, via_timeline) = {
         let mut repo = lock(state)?;
-        repo.update_track(id, patch).map_err(|e| e.to_string())?;
-        repo.get_track(id)
+        let lane = repo
+            .get_track(id)
             .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("backing track {id} not found"))?
+            .ok_or_else(|| format!("backing track {id} not found"))?;
+        let take = match lane.recording_id.as_deref() {
+            Some(take) => repo.get(take).map_err(|e| e.to_string())?,
+            None => None,
+        };
+        let ops = super::timeline::ops_for_lane_patch(id, patch.gain, patch.muted, patch.name.clone(), patch.offset_ms);
+        let via_timeline = match &take {
+            Some(take) if !ops.is_empty() => super::timeline_store::apply_to_stored(&mut repo, take, &ops)?,
+            _ => false,
+        };
+        if !via_timeline {
+            repo.update_track(id, patch).map_err(|e| e.to_string())?;
+        }
+        let row = repo
+            .get_track(id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("backing track {id} not found"))?;
+        (row, via_timeline)
     };
     emit_changed(app, row.recording_id.as_deref());
-    Ok(to_track(row, &state.audio_dir))
+    let take = row.recording_id.clone();
+    let mut track = to_track(row, &state.audio_dir);
+    if let Some(take) = take {
+        if via_timeline {
+            super::timeline_store::notify(app, state, &take);
+            if let Ok(repo) = lock(state) {
+                super::timeline_store::overlay_lanes(&repo, &take, std::slice::from_mut(&mut track));
+            }
+        }
+    }
+    Ok(track)
 }
 
 /// Remove a lane; its file goes once nothing else references it.
@@ -295,65 +332,22 @@ pub async fn waveform(state: &RecorderState, id: &str) -> Result<super::tracks::
     .map_err(|e| e.to_string())?
 }
 
-/// Render take `id` with its unmuted backing lanes mixed in as a NEW take
-/// (`<name> (mix)`); the original and its lanes stay as they are.
-pub async fn export_mix(state: &RecorderState, id: &str) -> Result<Recording, String> {
-    use super::edit::{self, MixInput};
-    let src = rc::load_row(state, id)?;
-    let tracks: Vec<TrackRow> = lock(state)?
-        .list_tracks(Some(id))
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .filter(|t| !t.muted && t.gain > 0.0)
-        .collect();
-    if tracks.is_empty() {
+/// Render take `id` with its audible backing lanes mixed in as a NEW take
+/// (`<name> (mix)`); the original and its lanes stay as they are. A thin
+/// wrapper over the timeline render (`render.rs`) — one render path — that
+/// keeps the old guard: there must be a backing lane to hear.
+pub async fn export_mix(app: Option<&tauri::AppHandle>, state: &RecorderState, id: &str) -> Result<Recording, String> {
+    let view = super::timeline_store::get(state, id).await?;
+    let doc = &view.doc;
+    let solo = super::timeline::any_solo(doc);
+    let audible = doc.tracks.iter().any(|t| {
+        t.clips.iter().any(|c| c.source.kind == super::timeline::SourceKind::Backing)
+            && super::timeline::effective_gain(t, solo, &doc.master) > 0.0
+    });
+    if !audible {
         return Err("this take has no audible backing tracks to mix in".into());
     }
-    let backing: Vec<(PathBuf, MixInput)> = tracks
-        .iter()
-        .map(|t| (state.audio_dir.join(&t.file_name), MixInput { offset_ms: t.offset_ms, gain: t.gain }))
-        .collect();
-    if let Some((p, _)) = backing.iter().find(|(p, _)| !p.exists()) {
-        return Err(format!("backing file {} is missing", p.display()));
-    }
-    let new_id = rc::new_take_id();
-    let file_name = format!("{new_id}.{}", src.ext);
-    let input = state.audio_dir.join(&src.file_name);
-    let out = state.audio_dir.join(&file_name);
-    let (out2, has_video) = (out.clone(), src.has_video);
-    let duration = tauri::async_runtime::spawn_blocking(move || {
-        edit::mix_to_new(&input, &backing, &out2, has_video)?;
-        if has_video {
-            let _ = edit::make_thumbnail(&out2);
-        }
-        Ok::<_, String>(edit::probe_duration_ms(&out2))
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    let row = RecordingRow {
-        id: new_id,
-        name: format!("{} (mix)", src.name),
-        file_name,
-        ext: src.ext.clone(),
-        duration_ms: duration.unwrap_or(src.duration_ms).max(0),
-        size_bytes: std::fs::metadata(&out).map(|m| m.len() as i64).unwrap_or(0),
-        device: src.device.clone(),
-        favorite: false,
-        created_at: rc::now_ms(),
-        has_video: src.has_video,
-        camera: src.camera.clone(),
-        // The picture is stream-copied; its sync is unchanged.
-        av_offset_ms: src.av_offset_ms,
-        ref_file_name: None,
-        ref_offset_ms: 0,
-    };
-    let inserted = lock(state).and_then(|mut r| r.insert(&row).map_err(|e| e.to_string()));
-    if let Err(e) = inserted {
-        let _ = std::fs::remove_file(&out);
-        let _ = std::fs::remove_file(edit::thumb_path(&out));
-        return Err(e);
-    }
-    Ok(rc::recording_of(state, row))
+    super::render::render(app, state, id, super::render::RenderOpts { label: Some("mix".into()) }).await
 }
 
 // -------------------- Tauri commands --------------------
@@ -450,8 +444,8 @@ pub async fn recorder_track_waveform(
 }
 
 #[tauri::command]
-pub async fn recorder_export_mix(state: State<'_, RecorderState>, id: String) -> Result<Recording, String> {
-    export_mix(&state, &id).await
+pub async fn recorder_export_mix(app: tauri::AppHandle, state: State<'_, RecorderState>, id: String) -> Result<Recording, String> {
+    export_mix(Some(&app), &state, &id).await
 }
 
 #[cfg(test)]

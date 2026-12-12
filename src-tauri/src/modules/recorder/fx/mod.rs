@@ -13,27 +13,26 @@
 //! and are saved after a short debounce.
 
 pub mod commands;
+pub mod host;
 pub mod mux;
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::oneshot;
+
+use host::HostProc;
 
 pub const BIN_NAME: &str = "stash-fxhost";
 pub const DOWNLOAD_URL: &str = "https://github.com/OPSRv/stash/releases/latest/download/stash-fxhost";
 /// Below this the download is a truncated / error page, not the binary.
 pub const MIN_BIN_BYTES: u64 = 300_000;
 
-const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Scanning probes every bundle in a subprocess; big plugin folders take a while.
 const SCAN_TIMEOUT: Duration = Duration::from_secs(240);
 
@@ -145,34 +144,6 @@ fn finite_or(v: f32, d: f32) -> f32 {
     }
 }
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
-
-struct Client {
-    child: Child,
-    stdin: ChildStdin,
-    pending: Pending,
-    next_id: u64,
-    generation: u64,
-}
-
-impl Drop for Client {
-    fn drop(&mut self) {
-        // Closing stdin makes the host quit cleanly (it releases the audio
-        // devices); kill only as a fallback.
-        let _ = self.stdin.write_all(b"{\"id\":0,\"cmd\":\"quit\"}\n");
-        let _ = self.stdin.flush();
-        let deadline = std::time::Instant::now() + Duration::from_millis(1500);
-        while std::time::Instant::now() < deadline {
-            if let Ok(Some(_)) = self.child.try_wait() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 /// An FX take being captured by the sidecar alongside a web take.
 #[derive(Debug, Clone)]
 pub struct FxTake {
@@ -183,7 +154,7 @@ pub struct FxTake {
 pub struct FxState {
     pub dir: PathBuf,
     pub config: Mutex<FxConfig>,
-    client: Mutex<Option<Client>>,
+    client: Mutex<Option<HostProc>>,
     generation: AtomicU64,
     /// Engine info from the last successful `start` (devices, rate, buffer).
     pub engine: Mutex<Option<Value>>,
@@ -219,22 +190,7 @@ impl FxState {
     /// The binary to run: an explicit override, the downloaded copy, or (dev
     /// builds) the workspace build.
     pub fn bin_path(&self) -> Option<PathBuf> {
-        if let Some(p) = std::env::var_os("STASH_FXHOST_BIN").map(PathBuf::from) {
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-        let installed = self.installed_bin();
-        if std::fs::metadata(&installed).is_ok_and(|m| m.len() >= MIN_BIN_BYTES) {
-            return Some(installed);
-        }
-        if cfg!(debug_assertions) {
-            let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("debug").join(BIN_NAME);
-            if dev.is_file() {
-                return Some(dev);
-            }
-        }
-        None
+        host::resolve_bin(&self.dir)
     }
 
     pub fn host_running(&self) -> bool {
@@ -259,7 +215,7 @@ impl FxState {
         let timeout = if cmd.get("cmd").and_then(Value::as_str) == Some("scan") {
             SCAN_TIMEOUT
         } else {
-            CALL_TIMEOUT
+            host::CALL_TIMEOUT
         };
         let rx = {
             let mut guard = self.client.lock().map_err(|e| e.to_string())?;
@@ -267,25 +223,15 @@ impl FxState {
                 *guard = Some(self.spawn(app)?);
             }
             let client = guard.as_mut().ok_or("plugin host unavailable")?;
-            client.next_id += 1;
-            let id = client.next_id;
-            let mut msg = cmd;
-            msg["id"] = json!(id);
-            let (tx, rx) = oneshot::channel();
-            client.pending.lock().map_err(|e| e.to_string())?.insert(id, tx);
-            let mut line = serde_json::to_vec(&msg).map_err(|e| e.to_string())?;
-            line.push(b'\n');
-            if let Err(e) = client.stdin.write_all(&line).and_then(|_| client.stdin.flush()) {
-                *guard = None;
-                return Err(format!("plugin host stopped: {e}"));
+            match client.send(cmd) {
+                Ok(rx) => rx,
+                Err(e) => {
+                    *guard = None;
+                    return Err(e);
+                }
             }
-            rx
         };
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(res)) => res,
-            Ok(Err(_)) => Err("the plugin host stopped (a plugin may have crashed)".into()),
-            Err(_) => Err("the plugin host did not answer in time".into()),
-        }
+        host::wait_reply(rx, timeout).await
     }
 
     /// Stop the sidecar (and with it the engine and every plugin window).
@@ -297,39 +243,28 @@ impl FxState {
         }
     }
 
-    fn spawn(&self, app: &AppHandle) -> Result<Client, String> {
+    fn spawn(&self, app: &AppHandle) -> Result<HostProc, String> {
         let bin = self
             .bin_path()
             .ok_or("the plugin host isn't installed yet — install it from the FX panel")?;
-        let mut child = Command::new(&bin)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("start plugin host: {e}"))?;
-        let stdin = child.stdin.take().ok_or("no stdin")?;
-        let stdout = child.stdout.take().ok_or("no stdout")?;
-        let stderr = child.stderr.take();
-        let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-
-        let p2 = pending.clone();
-        let app2 = app.clone();
-        std::thread::Builder::new()
-            .name("fxhost-reader".into())
-            .spawn(move || reader_loop(app2, stdout, p2, generation))
-            .map_err(|e| e.to_string())?;
-        if let Some(err) = stderr {
-            std::thread::Builder::new()
-                .name("fxhost-stderr".into())
-                .spawn(move || {
-                    for line in BufReader::new(err).lines().map_while(Result::ok) {
-                        tracing::debug!(target: "fxhost", "{line}");
-                    }
-                })
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(Client { child, stdin, pending, next_id: 0, generation })
+        let (app_ev, app_exit) = (app.clone(), app.clone());
+        HostProc::spawn(
+            &bin,
+            generation,
+            move |name, msg| match name {
+                "ready" => {}
+                "dirty" => app_ev.state::<FxState>().schedule_state_save(&app_ev),
+                other => {
+                    let _ = app_ev.emit(&format!("recorder:fx:{other}"), msg);
+                }
+            },
+            move || {
+                if app_exit.state::<FxState>().on_exit(generation) {
+                    let _ = app_exit.emit("recorder:fx:exited", json!({}));
+                }
+            },
+        )
     }
 
     /// Called by the reader thread when the sidecar's stdout closes.
@@ -374,40 +309,6 @@ impl FxState {
             self.save_config()?;
         }
         Ok(())
-    }
-}
-
-fn reader_loop(app: AppHandle, stdout: std::process::ChildStdout, pending: Pending, generation: u64) {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
-        if let Some(name) = msg.get("event").and_then(Value::as_str) {
-            match name {
-                "ready" => {}
-                "dirty" => app.state::<FxState>().schedule_state_save(&app),
-                other => {
-                    let _ = app.emit(&format!("recorder:fx:{other}"), &msg);
-                }
-            }
-            continue;
-        }
-        let Some(id) = msg.get("id").and_then(Value::as_u64) else { continue };
-        let res = if msg.get("ok").and_then(Value::as_bool) == Some(true) {
-            Ok(msg.get("result").cloned().unwrap_or(Value::Null))
-        } else {
-            Err(msg.get("error").and_then(Value::as_str).unwrap_or("plugin host error").to_string())
-        };
-        if let Some(tx) = pending.lock().ok().and_then(|mut p| p.remove(&id)) {
-            let _ = tx.send(res);
-        }
-    }
-    // EOF: the sidecar exited (quit, or a plugin crashed it).
-    if let Ok(mut p) = pending.lock() {
-        for (_, tx) in p.drain() {
-            let _ = tx.send(Err("the plugin host stopped (a plugin may have crashed)".into()));
-        }
-    }
-    if app.state::<FxState>().on_exit(generation) {
-        let _ = app.emit("recorder:fx:exited", json!({}));
     }
 }
 

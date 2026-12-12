@@ -117,6 +117,9 @@ pub enum Command {
         path: String,
     },
     RecordStop,
+    /// Play a WAV through the chain to an output only (take-editor track FX).
+    AuditionStart(crate::audition::AuditionArgs),
+    AuditionStop,
     Quit,
 }
 
@@ -179,5 +182,19 @@ mod tests {
         }
         let r: Request = serde_json::from_str(r#"{"id":5,"cmd":"get_states"}"#).unwrap();
         assert!(matches!(r.cmd, Command::GetStates));
+        let r: Request = serde_json::from_str(
+            r#"{"id":6,"cmd":"audition_start","path":"/t.wav","start_ms":1500,"loop_from_ms":1000,"loop_to_ms":2000.5,"gain":0}"#,
+        )
+        .unwrap();
+        match r.cmd {
+            Command::AuditionStart(a) => {
+                assert_eq!(a.path, "/t.wav");
+                assert_eq!((a.start_ms, a.loop_to_ms, a.gain), (Some(1500.0), Some(2000.5), Some(0.0)));
+                assert!(a.output.is_none());
+            }
+            _ => panic!(),
+        }
+        let r: Request = serde_json::from_str(r#"{"id":7,"cmd":"audition_stop"}"#).unwrap();
+        assert!(matches!(r.cmd, Command::AuditionStop));
     }
 }

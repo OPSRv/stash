@@ -36,7 +36,9 @@ export const Drawer = ({
   dismissOnBackdropClick = true,
   dismissOnEscape = true,
   initialFocus = 'first',
-  panelClassName = 'pane h-full overflow-auto',
+  // Opaque (`modal-surface`): a drawer overlays content that must not bleed
+  // through its text, whatever the popup's translucency.
+  panelClassName = 'pane modal-surface h-full overflow-auto',
 }: DrawerProps) => {
   const panelRef = useRef<HTMLDivElement>(null);
   const [rendered, setRendered] = useState(open);

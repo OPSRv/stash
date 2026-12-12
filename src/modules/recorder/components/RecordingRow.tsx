@@ -3,7 +3,7 @@ import { AudioPlayer } from '../../../shared/ui/AudioPlayer';
 import { IconButton } from '../../../shared/ui/IconButton';
 import { Input } from '../../../shared/ui/Input';
 import {
-  ExternalIcon,
+  SlidersIcon,
   FolderIcon,
   MicIcon,
   PencilIcon,
@@ -171,14 +171,20 @@ export const RecordingRow = ({
         {/* Actions cluster — in a narrow column it wraps under the name as
             one right-aligned row instead of crushing the title. */}
         <div className="ml-auto flex shrink-0 items-center">
-        {rec.has_video && (
-          <IconButton onClick={onPlayVideo} title="Play video">
+        {rec.has_video ? (
+          <IconButton onClick={onPlayVideo} title="Play in the editor">
             <PlayIcon size={13} />
           </IconButton>
-        )}
-        {!rec.has_video && rec.has_reference && (
-          <IconButton onClick={onPlayVideo} title="Open in the take player — first click vs the reference mic">
-            <ExternalIcon size={13} />
+        ) : (
+          <IconButton
+            onClick={onPlayVideo}
+            title={
+              rec.has_reference
+                ? 'Open in the editor — mixer, render, first click vs the reference mic'
+                : 'Open in the editor — mixer, trim, render'
+            }
+          >
+            <SlidersIcon size={13} />
           </IconButton>
         )}
 

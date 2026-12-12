@@ -38,7 +38,7 @@ test('settings appearance tab exposes theme & accent controls', async ({ page })
   // Settings sub-tabs are role="tab", not plain buttons.
   await page.getByRole('tab', { name: 'Appearance' }).click();
   // SURFACE/ACCENT headers and the Translucency slider are stable anchors.
-  await expect(page.getByText('ACCENT', { exact: true })).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'Accent' })).toBeVisible();
   await expect(page.getByText('Translucency', { exact: true })).toBeVisible();
 });
 
@@ -46,7 +46,7 @@ test('settings downloads tab exposes the folder picker & rate limit', async ({ p
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('tab', { name: 'Downloads' }).click();
-  await expect(page.getByText('Download folder')).toBeVisible();
+  await expect(page.getByText('Download folder').first()).toBeVisible();
   await expect(page.getByRole('button', { name: /Choose/ })).toBeVisible();
   await expect(page.getByText('Max parallel downloads')).toBeVisible();
   await expect(page.getByText(/Bandwidth limit/)).toBeVisible();

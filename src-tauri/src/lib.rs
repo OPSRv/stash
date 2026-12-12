@@ -220,7 +220,19 @@ use modules::recorder::float::{
     camera_float_close, camera_float_command, camera_float_config, camera_float_open,
     camera_float_resize, recorder_set_capture_active, CameraFloatState,
 };
+use modules::recorder::render::{recorder_render, recorder_render_cancel};
+use modules::recorder::track_fx::{
+    recorder_track_fx_close_editors, recorder_track_fx_freeze, recorder_track_fx_open_editor,
+    recorder_track_fx_status,
+};
+use modules::recorder::track_fx_audition::{recorder_track_fx_audition_start, recorder_track_fx_audition_stop};
+use modules::recorder::timeline_media::{
+    recorder_media_filmstrip, recorder_media_import, recorder_media_remove, recorder_media_waveform,
+};
 use modules::recorder::repo::RecorderRepo;
+use modules::recorder::timeline_store::{
+    recorder_timeline_apply, recorder_timeline_get, recorder_timeline_put, recorder_timeline_reset,
+};
 use modules::light::commands::{
     light_displays, light_get, light_off, light_on, light_set, light_toggle, light_window_config,
 };
@@ -805,6 +817,23 @@ pub fn run() {
             recorder_track_remove,
             recorder_track_waveform,
             recorder_export_mix,
+            recorder_timeline_get,
+            recorder_timeline_apply,
+            recorder_timeline_put,
+            recorder_timeline_reset,
+            recorder_render,
+            recorder_render_cancel,
+            recorder_track_fx_status,
+            recorder_track_fx_freeze,
+            recorder_track_fx_open_editor,
+            recorder_track_fx_close_editors,
+            recorder_track_fx_audition_start,
+            recorder_track_fx_audition_stop,
+            recorder_media_import,
+            recorder_media_remove,
+            recorder_media_waveform,
+            recorder_media_filmstrip,
+            modules::recorder::peaks::recorder_peaks_range,
             recorder_set_capture_active,
             camera_float_open,
             camera_float_close,
@@ -1134,6 +1163,19 @@ pub fn run() {
                 .and_then(|c| RecorderRepo::new(c).map_err(|e| e.to_string()))
             {
                 Ok(repo) => {
+                    // Plugin state blobs no stored timeline references.
+                    let docs = repo.all_timeline_docs().unwrap_or_default();
+                    let gc_dir = recorder_dir.clone();
+                    std::thread::spawn(move || {
+                        modules::recorder::track_fx::gc_states(&gc_dir, &docs);
+                        // Half-written renders / freezes of a crashed run.
+                        modules::recorder::cleanup::sweep_leftovers(&gc_dir);
+                    });
+                    app.manage(modules::recorder::track_fx::TrackFxState::new(
+                        recorder_dir.clone(),
+                        data_dir.join("fxhost"),
+                    ));
+                    app.manage(modules::recorder::track_fx_edit::TrackFxEditState::default());
                     app.manage(RecorderState::new(repo, recorder_dir));
                 }
                 Err(e) => tracing::error!("recorder repo init failed: {e}"),
@@ -1552,6 +1594,9 @@ pub fn run() {
                 }
                 // Put displays the light boosted back to their own brightness.
                 modules::light::shutdown(app_handle);
+                // Take-editor renders, track freezes and the plugin-window
+                // host: save open plugin windows, kill the children.
+                modules::recorder::cleanup::shutdown(app_handle);
             }
         });
 }

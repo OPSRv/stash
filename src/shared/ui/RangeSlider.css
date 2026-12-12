@@ -92,3 +92,31 @@
 .stash-range--no-fill::-moz-range-progress {
   background: var(--bg-track);
 }
+
+/* Compact: 16 px tall, 4 px track, 12 px thumb (dense mixer rows). The
+   44 px coarse-pointer hit area comes from `.hit-slop`-style padding of the
+   row, not from the input. */
+.stash-range--sm {
+  height: 16px;
+}
+
+.stash-range--sm::-webkit-slider-runnable-track {
+  height: 4px;
+}
+
+.stash-range--sm::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  /* (track 4 − thumb 12) / 2 */
+  margin-top: -4px;
+}
+
+.stash-range--sm::-moz-range-track,
+.stash-range--sm::-moz-range-progress {
+  height: 4px;
+}
+
+.stash-range--sm::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+}

@@ -50,7 +50,7 @@ pub fn list_devices() -> serde_json::Value {
     json!({ "inputs": ins, "outputs": outs })
 }
 
-fn find_device(input: bool, name: Option<&str>) -> Result<cpal::Device, String> {
+pub(crate) fn find_device(input: bool, name: Option<&str>) -> Result<cpal::Device, String> {
     let host = cpal::default_host();
     if let Some(name) = name.filter(|n| !n.is_empty()) {
         let devs = if input { host.input_devices() } else { host.output_devices() }

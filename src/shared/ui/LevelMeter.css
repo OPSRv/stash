@@ -1,0 +1,89 @@
+/* Level meter: accent → amber → red zones (stops via --warn-at / --hot-at),
+ * a peak-hold tick and a clip latch. Updates only write the custom
+ * properties --lvl / --hold (0..1) and data-clipped, so a 60 fps meter never
+ * re-lays out: the fill is clipped and the tick translated. */
+.stash-meter {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--bg-track);
+  --warn-at: 80%;
+  --hot-at: 95%;
+}
+
+.stash-meter[data-orientation='horizontal'] {
+  width: 100%;
+  height: 4px;
+}
+
+.stash-meter[data-orientation='vertical'] {
+  width: 4px;
+  height: 100%;
+  min-height: 16px;
+}
+
+.stash-meter-fill {
+  position: absolute;
+  inset: 0;
+}
+
+.stash-meter[data-orientation='horizontal'] .stash-meter-fill {
+  background: linear-gradient(
+    to right,
+    rgb(var(--stash-accent-rgb)) 0 var(--warn-at),
+    var(--color-warning-fg) var(--warn-at) var(--hot-at),
+    var(--color-danger-fg) var(--hot-at) 100%
+  );
+  clip-path: inset(0 calc((1 - var(--lvl, 0)) * 100%) 0 0);
+}
+
+.stash-meter[data-orientation='vertical'] .stash-meter-fill {
+  background: linear-gradient(
+    to top,
+    rgb(var(--stash-accent-rgb)) 0 var(--warn-at),
+    var(--color-warning-fg) var(--warn-at) var(--hot-at),
+    var(--color-danger-fg) var(--hot-at) 100%
+  );
+  clip-path: inset(calc((1 - var(--lvl, 0)) * 100%) 0 0 0);
+}
+
+.stash-meter-hold {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--hold-on, 0);
+}
+
+.stash-meter[data-orientation='horizontal'] .stash-meter-hold {
+  transform: translateX(calc((var(--hold, 0) - 1) * 100%));
+}
+
+.stash-meter[data-orientation='vertical'] .stash-meter-hold {
+  transform: translateY(calc((1 - var(--hold, 0)) * 100%));
+}
+
+.stash-meter-hold::after {
+  content: '';
+  position: absolute;
+  background: var(--fg);
+}
+
+.stash-meter[data-orientation='horizontal'] .stash-meter-hold::after {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+}
+
+.stash-meter[data-orientation='vertical'] .stash-meter-hold::after {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+}
+
+/* Clip latch: the whole track turns red-tinted until cleared. */
+.stash-meter[data-clipped] {
+  box-shadow: inset 0 0 0 1px var(--color-danger-fg);
+}

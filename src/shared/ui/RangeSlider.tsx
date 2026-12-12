@@ -8,7 +8,15 @@ export interface RangeSliderProps {
   max?: number;
   step?: number;
   label?: string;
+  /// Human-readable value for assistive tech (`aria-valuetext`), e.g.
+  /// "−6.0 dB" for a fader whose raw value is just a number.
+  valueText?: string;
   showFill?: boolean;
+  /// `md` (default) — 24 px tall, 22 px thumb. `sm` — 16 px tall with a
+  /// thin track and 12 px thumb, for dense rows (mixer track headers).
+  size?: 'md' | 'sm';
+  /// e.g. reset a fader to its default on double-click.
+  onDoubleClick?: () => void;
   disabled?: boolean;
   className?: string;
   style?: CSSProperties;
@@ -28,7 +36,10 @@ export const RangeSlider = ({
   max = 100,
   step = 1,
   label,
+  valueText,
   showFill = true,
+  size = 'md',
+  onDoubleClick,
   disabled,
   className,
   style: styleProp,
@@ -66,10 +77,13 @@ export const RangeSlider = ({
       value={value}
       disabled={disabled}
       aria-label={label}
+      aria-valuetext={valueText}
       onChange={(e) => onChange(Number(e.currentTarget.value))}
+      onDoubleClick={onDoubleClick}
       data-testid={dataTestId}
       className={[
         'stash-range ring-focus',
+        size === 'sm' ? 'stash-range--sm' : '',
         !showFill ? 'stash-range--no-fill' : '',
         className ?? '',
       ]

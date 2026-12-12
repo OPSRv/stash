@@ -406,7 +406,7 @@
   }
 }
 
-/* ---- Take player (video takes) ---- */
+/* ---- Take editor (every take) ---- */
 
 .take-player {
   background: var(--bg-window);
@@ -415,6 +415,10 @@
 /* Black letterbox regardless of theme — it frames the picture. */
 .take-stage {
   background: #000;
+}
+
+.take-stage.take-stage-audio {
+  background: var(--bg-pane);
 }
 
 .take-stage:fullscreen {
@@ -439,9 +443,86 @@
 }
 
 .take-tr-gutter {
-  width: 64px;
+  width: 236px;
   padding-left: 8px;
   border-right: 0.5px solid var(--hairline);
+}
+
+/* Phone (the editor is a fixed overlay → viewport query): a narrower
+   mixer column leaves the lanes room. */
+@media (max-width: 767.98px) {
+  .take-tr-gutter {
+    width: 190px;
+  }
+}
+
+/* A mixer header's top row: name, its chips (FX, A/V offset, menu), M / S.
+   In the phone-narrow column the chips pack tighter and the offset drops its
+   unit, so the name keeps a few letters and S stays inside the column. */
+.take-mix-row {
+  gap: 4px;
+}
+
+@media (max-width: 767.98px) {
+  .take-mix-row {
+    gap: 2px;
+  }
+
+  .take-mix-row .take-mix-name {
+    min-width: 2.5em;
+  }
+
+  .take-offset-unit {
+    display: none;
+  }
+}
+
+/* Lanes scroll vertically when a take has many tracks; the ruler stays. */
+.take-tr-scroll {
+  max-height: 46vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.take-tr-scroll .take-tr-ruler,
+.take-tr-scroll .take-tr-ruler-gap {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--bg-elev);
+}
+
+/* Mixer header of an audio lane: name + M / S over fader + pan, meter at
+   the right edge. */
+.take-mix-head {
+  gap: 6px;
+  padding-right: 6px;
+}
+
+.take-mix-name {
+  color: var(--fg);
+}
+
+.take-mix-head[data-silent] .take-mix-name {
+  color: var(--fg-faint);
+}
+
+.take-mix-db {
+  width: 2.6em;
+  text-align: right;
+}
+
+.take-mix-pan {
+  width: 44px;
+}
+
+.take-mix-meter {
+  align-self: center;
+  height: calc(100% - 12px);
+}
+
+.take-mix-master {
+  height: 36px;
 }
 
 .take-tr-ruler-gap {
@@ -454,11 +535,6 @@
   align-items: center;
   flex-shrink: 0;
   border-top: 0.5px solid var(--hairline);
-}
-
-/* The offset badge sits flush with the label column. */
-.take-tr-badge {
-  margin-left: -6px;
 }
 
 .take-tr-ruler {
@@ -486,16 +562,175 @@
   touch-action: none;
 }
 
-.take-tr-audio {
-  cursor: grab;
-}
-
-.take-tr-audio[data-dragging] {
+/* ⇧-drag slipping the take's audio against the picture. */
+.take-tr-lane[data-dragging] {
   cursor: grabbing;
 }
 
-.take-tr-audio[data-locked] {
-  cursor: default;
+/* Clip blocks over a lane (the canvas / frames show through). Selected
+   clips take the accent; edges are 6 px trim grips. */
+.take-clip {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border-radius: 3px;
+  border: 0.5px solid var(--hairline-strong);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+  overflow: hidden;
+  cursor: grab;
+}
+
+.take-clip[data-selected] {
+  border: 1px solid rgb(var(--stash-accent-rgb));
+  background: rgba(var(--stash-accent-rgb), 0.12);
+}
+
+.take-tr-lanes[data-tool='razor'] .take-clip {
+  cursor: crosshair;
+}
+
+.take-tr-lanes[data-active='move'],
+.take-tr-lanes[data-active='move'] .take-clip {
+  cursor: grabbing;
+}
+
+.take-tr-lanes[data-active='trim'],
+.take-tr-lanes[data-active='trim'] .take-clip {
+  cursor: ew-resize;
+}
+
+/* ⌥⌘ held / dragging: slip — the material slides under the clip frame. */
+.take-tr-lanes[data-slip] .take-clip,
+.take-tr-lanes[data-active='slip'],
+.take-tr-lanes[data-active='slip'] .take-clip {
+  cursor: col-resize;
+}
+
+.take-clip-link {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  color: var(--fg-mute);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.take-clip-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 1;
+}
+
+.take-clip-edge[data-edge='start'] {
+  left: 0;
+}
+
+.take-clip-edge[data-edge='end'] {
+  right: 0;
+}
+
+.take-clip-edge:hover {
+  background: rgba(var(--stash-accent-rgb), 0.35);
+}
+
+/* Fades: the part of the clip the ramp keeps quiet is shaded, the ramp
+   itself is a line; a small square at each top corner drags the fade. */
+.take-clip-fades {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.take-clip-fade {
+  fill: color-mix(in srgb, var(--bg-pane) 55%, transparent);
+}
+
+.take-clip-fade-line {
+  stroke: var(--fg-mute);
+  stroke-width: 1;
+}
+
+.take-clip-fade-handle {
+  position: absolute;
+  top: 1px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 1.5px;
+  background: var(--bg-pane);
+  border: 1px solid var(--fg-mute);
+  cursor: ew-resize;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.take-clip:hover .take-clip-fade-handle,
+.take-clip[data-selected] .take-clip-fade-handle,
+.take-tr-lanes[data-active='fade'] .take-clip-fade-handle {
+  opacity: 1;
+}
+
+.take-clip-fade-handle:hover {
+  border-color: rgb(var(--stash-accent-rgb));
+  background: rgb(var(--stash-accent-rgb));
+}
+
+.take-tr-lanes[data-active='fade'],
+.take-tr-lanes[data-active='fade'] .take-clip {
+  cursor: ew-resize;
+}
+
+@media (hover: none) {
+  .take-clip-fade-handle {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .take-clip-fade-handle {
+    transition: none;
+  }
+}
+
+/* Rubber-band selection (Select tool drag on empty lane space). */
+.take-tr-lanes[data-active='marquee'] {
+  cursor: crosshair;
+}
+
+.take-tr-marquee {
+  position: absolute;
+  z-index: 2;
+  border: 1px solid;
+  border-radius: 2px;
+}
+
+/* Files dragged from Finder over the lanes. */
+.take-tr-lanes[data-drop] {
+  outline: 2px dashed rgb(var(--stash-accent-rgb));
+  outline-offset: -2px;
+}
+
+/* Snap line / razor guide across the lanes (positioned by transform). */
+.take-tr-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: rgb(var(--stash-accent-rgb));
+  z-index: 2;
+}
+
+.take-tr-guide[data-kind='razor'] {
+  background: var(--fg);
+  opacity: 0.6;
 }
 
 .take-lane-canvas {
@@ -511,8 +746,9 @@
   opacity: 0.7;
 }
 
-/* A muted backing lane stays draggable but reads as off. */
-.take-tr-backing[data-muted] .take-lane-canvas {
+/* A lane the mix doesn't play (muted / not soloed) stays editable but
+   reads as off. */
+.take-tr-lane[data-muted] .take-lane-canvas {
   opacity: 0.25;
 }
 
@@ -571,13 +807,16 @@
   cursor: grabbing;
 }
 
+/* Positioned by transform from the playhead clock (no React renders). */
 .take-tr-playhead {
   position: absolute;
   top: 0;
   bottom: 0;
+  left: 0;
   width: 1px;
   margin-left: -0.5px;
   background: var(--fg);
+  will-change: transform;
 }
 
 /* First-click marker on an audio / reference lane: a dashed amber post with a
@@ -638,7 +877,7 @@
   pointer-events: none;
   z-index: 2;
   color: var(--fg);
-  background: var(--bg-elev);
+  background: var(--bg-elev-solid);
   border: 0.5px solid var(--hairline-strong);
   box-shadow: var(--sh-floating);
 }
@@ -737,4 +976,70 @@
 .take-crop-frame:focus-visible {
   /* No ring-focus utility: it would replace the dimming box-shadow. */
   border-width: 2px;
+}
+
+/* Picture layers the preview engine adds over / under the take's <video>
+   (other video tracks, imported video): letterboxed on black like the
+   render's scale-to-fit, never a click target. */
+.take-picture-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  pointer-events: none;
+}
+
+/* Track FX (take editor): header chip with the active-plugin count; the
+   ring tells the freeze state (stale / rendering / error). */
+.track-fx-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 9px;
+  line-height: 13px;
+  text-align: center;
+  pointer-events: none;
+  color: var(--accent-fg);
+  background: var(--stash-accent);
+}
+
+.track-fx-btn[data-state='stale'] .track-fx-badge,
+.track-fx-btn[data-state='rendering'] .track-fx-badge {
+  color: var(--color-warning-fg);
+  background: var(--color-warning-bg);
+}
+
+.track-fx-btn[data-state='rendering'] .track-fx-badge {
+  animation: track-fx-pulse 1.2s ease-in-out infinite;
+}
+
+.track-fx-btn[data-state='error'] .track-fx-badge {
+  color: var(--color-danger-fg);
+  background: var(--color-danger-bg);
+}
+
+.track-fx-status {
+  color: var(--fg-mute);
+}
+
+.track-fx-status[data-state='error'] {
+  color: var(--color-danger-fg);
+}
+
+@keyframes track-fx-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track-fx-btn[data-state='rendering'] .track-fx-badge {
+    animation: none;
+  }
 }

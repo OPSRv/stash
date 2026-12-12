@@ -22,6 +22,7 @@ import { copyText } from '../../shared/util/clipboard';
 import { dragIconPath, mediaStreamUrl, mixdown, readPeaks, STEM_LABELS, stemColor, writePeaks, type ChordSegment } from './api';
 import { getSharedAudioContext } from '../../shared/audio/sharedAudioContext';
 import { useSharedAudioHold } from '../../shared/audio/useSharedAudioHold';
+import { anySoloOf, effectiveGain as mixEffectiveGain } from '../../shared/audio/mixPolicy';
 
 interface StemMixerProps {
   /// Stable identifier for the job whose stems we're mixing. Used as
@@ -376,9 +377,7 @@ export function StemMixer({
   const effectiveGain = useCallback(
     (name: string, master: number = masterVolume) => {
       const l = lanes[name] ?? DEFAULT_LANE;
-      const someSolo = Object.values(lanes).some((x) => x.solo);
-      const audible = someSolo ? l.solo : !l.muted;
-      return audible ? l.volume * master : 0;
+      return mixEffectiveGain(l, anySoloOf(Object.values(lanes)), l.volume, master);
     },
     [lanes, masterVolume],
   );

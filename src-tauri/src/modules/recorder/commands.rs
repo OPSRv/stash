@@ -33,6 +33,8 @@ pub struct RecorderState {
     pub repo: Mutex<RecorderRepo>,
     pub audio_dir: PathBuf,
     pending: Mutex<HashMap<String, PendingTake>>,
+    /// Running timeline renders by source take id (see `render.rs`).
+    pub renders: Mutex<HashMap<String, std::sync::Arc<super::render::RenderJob>>>,
 }
 
 impl RecorderState {
@@ -41,6 +43,7 @@ impl RecorderState {
             repo: Mutex::new(repo),
             audio_dir,
             pending: Mutex::new(HashMap::new()),
+            renders: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -97,12 +100,14 @@ fn to_recording(row: RecordingRow, audio_dir: &Path) -> Recording {
 
 /// [`to_recording`] plus the take's backing tracks (caller holds the repo).
 pub(super) fn to_recording_in(repo: &RecorderRepo, row: RecordingRow, audio_dir: &Path) -> Recording {
-    let tracks = repo
+    let mut tracks: Vec<_> = repo
         .list_tracks(Some(&row.id))
         .unwrap_or_default()
         .into_iter()
         .map(|t| super::backing::to_track(t, audio_dir))
         .collect();
+    // Once the take has a timeline it is the truth for the lanes' mix.
+    super::timeline_store::overlay_lanes(repo, &row.id, &mut tracks);
     Recording { tracks, ..to_recording(row, audio_dir) }
 }
 
@@ -134,10 +139,18 @@ fn clamp_offset(ms: i64) -> i64 {
 /// Monotonic-ish, collision-free take id keyed off the wall clock in nanos —
 /// two takes in the same millisecond still land on distinct files.
 pub(super) fn new_take_id() -> String {
-    let nonce = std::time::SystemTime::now()
+    use std::sync::atomic::{AtomicU64, Ordering};
+    // The macOS clock ticks in microseconds, so two back-to-back calls can
+    // read the same instant; never hand out a value twice.
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
+        .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
+    let prev = LAST
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |last| Some(now.max(last + 1)))
+        .unwrap_or(0);
+    let nonce = now.max(prev + 1);
     format!("rec-{nonce}")
 }
 
@@ -602,7 +615,10 @@ pub fn recorder_set_favorite(
 /// the user's intent is "make this take gone", and a half-deleted record left
 /// in the list would be more surprising than a silently-already-gone file.
 #[tauri::command]
-pub fn recorder_delete(state: State<'_, RecorderState>, id: String) -> Result<(), String> {
+pub fn recorder_delete(app: tauri::AppHandle, state: State<'_, RecorderState>, id: String) -> Result<(), String> {
+    // Its render / freezes / plugin host would otherwise outlive it (and a
+    // finishing freeze recreate the cache dir purged below).
+    super::cleanup::on_take_deleted(&app, &id);
     let mut repo = state.repo.lock().map_err(|e| e.to_string())?;
     if let Some(row) = repo.get(&id).map_err(|e| e.to_string())? {
         let abs = state.audio_dir.join(&row.file_name);
@@ -612,6 +628,11 @@ pub fn recorder_delete(state: State<'_, RecorderState>, id: String) -> Result<()
             let _ = std::fs::remove_file(state.audio_dir.join(r));
         }
         super::tracks::purge_cache(&state.audio_dir, &id);
+    }
+    super::track_fx::purge_take(&state.audio_dir, &id);
+    // Imported media belongs to the take alone.
+    for f in repo.delete_media_of(&id).map_err(|e| e.to_string())? {
+        super::timeline_media::remove_file(&state.audio_dir, &f);
     }
     let files = repo.delete(&id).map_err(|e| e.to_string())?;
     for f in files {
@@ -666,21 +687,42 @@ pub async fn set_av_offset(state: &RecorderState, id: &str, offset_ms: i64) -> R
         return Ok(recording_of(state, row));
     }
     let abs = state.audio_dir.join(&row.file_name);
+    let track_ref = row.ref_file_name.is_some();
     // Backing lanes follow the audio: measure how far the shift moved it.
-    let audio_moved = tauri::async_runtime::spawn_blocking(move || {
+    // The reference shares the picture's clock: it moves with the first
+    // video frame (the shift may delay the picture).
+    let (audio_moved, video_moved) = tauri::async_runtime::spawn_blocking(move || {
         let before = super::tracks::probe_audio_start_ms(&abs);
+        let v_before = track_ref.then(|| super::tracks::probe_video(&abs)).flatten();
         super::edit::shift_in_place(&abs, delta)?;
         let after = super::tracks::probe_audio_start_ms(&abs);
-        Ok::<_, String>(match (before, after) {
+        let v_after = track_ref.then(|| super::tracks::probe_video(&abs)).flatten();
+        let moved = match (before, after) {
             (Some(b), Some(a)) => (a - b).round() as i64,
             _ => delta.max(0),
-        })
+        };
+        let video_moved = match (v_before, v_after) {
+            (Some(b), Some(a)) => (a.start_ms - b.start_ms).round() as i64,
+            _ => 0,
+        };
+        Ok::<_, String>((moved, video_moved))
     })
     .await
     .map_err(|e| e.to_string())??;
     super::tracks::purge_cache(&state.audio_dir, id);
     if let Ok(mut repo) = state.repo.lock() {
         let _ = repo.shift_tracks(id, audio_moved);
+        // Same move for the take's timeline document (when it has one).
+        let lanes: Vec<String> = repo.list_tracks(Some(id)).unwrap_or_default().into_iter().map(|t| t.id).collect();
+        if let Err(e) = super::timeline_store::rebase_stored(&mut repo, &row, |doc| {
+            use super::timeline::{rebase_source, SourceRef};
+            for lane in &lanes {
+                rebase_source(doc, &SourceRef::backing(lane), audio_moved);
+            }
+            rebase_source(doc, &SourceRef::reference(), video_moved);
+        }) {
+            tracing::warn!("recorder: rebasing the timeline after an A/V shift failed: {e}");
+        }
     }
     store_media(state, &row, row.duration_ms, target)
 }
@@ -689,34 +731,54 @@ pub async fn set_av_offset(state: &RecorderState, id: &str, offset_ms: i64) -> R
 pub async fn trim(state: &RecorderState, id: &str, start_ms: i64, end_ms: i64) -> Result<Recording, String> {
     let row = load_row(state, id)?;
     validate_trim(start_ms, end_ms, row.duration_ms)?;
+    // The region is in edit time — the file's own time only while the take's
+    // clips keep their default layout.
+    let blocked = super::timeline_store::trim_blocker(&*state.repo.lock().map_err(|e| e.to_string())?, &row);
+    if let Some(why) = blocked {
+        return Err(why);
+    }
     let abs = state.audio_dir.join(&row.file_name);
     let has_video = row.has_video;
     let track_ref = row.ref_file_name.is_some();
-    let (duration, video) = tauri::async_runtime::spawn_blocking(move || {
+    let (duration, video, video_after) = tauri::async_runtime::spawn_blocking(move || {
         // Where the picture starts, before the cut moves it.
         let video = track_ref.then(|| super::tracks::probe_video(&abs)).flatten();
         super::edit::trim_in_place(&abs, start_ms, end_ms, has_video)?;
         if has_video {
             let _ = super::edit::make_thumbnail(&abs);
         }
-        Ok::<_, String>((super::edit::probe_duration_ms(&abs).unwrap_or(end_ms - start_ms), video))
+        let video_after = track_ref.then(|| super::tracks::probe_video(&abs)).flatten();
+        Ok::<_, String>((super::edit::probe_duration_ms(&abs).unwrap_or(end_ms - start_ms), video, video_after))
     })
     .await
     .map_err(|e| e.to_string())??;
     super::tracks::purge_cache(&state.audio_dir, id);
-    // The cut moves the audio (and the backing lanes with it) earlier.
-    if let Ok(mut repo) = state.repo.lock() {
+    let ref_shift = if track_ref { ref_shift_for_trim(start_ms, video) } else { 0 };
+    {
+        let mut repo = state.repo.lock().map_err(|e| e.to_string())?;
+        // The cut moves the audio (and the backing lanes with it) earlier.
         let _ = repo.shift_tracks(id, -start_ms);
-    }
-    if track_ref {
-        let shift = ref_shift_for_trim(start_ms, video);
-        if shift != 0 {
-            state
-                .repo
-                .lock()
-                .map_err(|e| e.to_string())?
-                .shift_ref_offset(id, shift)
-                .map_err(|e| e.to_string())?;
+        if ref_shift != 0 {
+            repo.shift_ref_offset(id, ref_shift).map_err(|e| e.to_string())?;
+        }
+        // The take's timeline document follows: the take's own clips are cut
+        // with the file, the lanes move like their rows, the reference to
+        // where its new anchor lands (first video frame + offset).
+        let ref_moved = match (video, video_after) {
+            (Some(b), Some(a)) => (a.start_ms - b.start_ms).round() as i64 + ref_shift,
+            _ => ref_shift,
+        };
+        let lanes: Vec<String> = repo.list_tracks(Some(id)).unwrap_or_default().into_iter().map(|t| t.id).collect();
+        let old_len = row.duration_ms;
+        if let Err(e) = super::timeline_store::rebase_stored(&mut repo, &row, |doc| {
+            use super::timeline::{rebase_source, retrim_source, SourceRef};
+            retrim_source(doc, &SourceRef::take(), start_ms, old_len, duration);
+            for lane in &lanes {
+                rebase_source(doc, &SourceRef::backing(lane), -start_ms);
+            }
+            rebase_source(doc, &SourceRef::reference(), ref_moved);
+        }) {
+            tracing::warn!("recorder: rebasing the timeline after a trim failed: {e}");
         }
     }
     store_media(state, &row, duration, row.av_offset_ms)
@@ -868,21 +930,27 @@ pub async fn thumbnail(state: &RecorderState, id: &str) -> Result<Option<String>
 
 #[tauri::command]
 pub async fn recorder_set_av_offset(
+    app: tauri::AppHandle,
     state: State<'_, RecorderState>,
     id: String,
     offset_ms: i64,
 ) -> Result<Recording, String> {
-    set_av_offset(&state, &id, offset_ms).await
+    let rec = set_av_offset(&state, &id, offset_ms).await?;
+    super::timeline_store::notify(Some(&app), &state, &id);
+    Ok(rec)
 }
 
 #[tauri::command]
 pub async fn recorder_trim(
+    app: tauri::AppHandle,
     state: State<'_, RecorderState>,
     id: String,
     start_ms: i64,
     end_ms: i64,
 ) -> Result<Recording, String> {
-    trim(&state, &id, start_ms, end_ms).await
+    let rec = trim(&state, &id, start_ms, end_ms).await?;
+    super::timeline_store::notify(Some(&app), &state, &id);
+    Ok(rec)
 }
 
 /// JS: `invoke('recorder_crop', { id, rect: {x,y,w,h}, startMs?, endMs?, label? })`.
@@ -957,6 +1025,8 @@ pub async fn click_gap(state: &RecorderState, id: &str) -> Result<super::tracks:
 pub struct Filmstrip {
     pub frames: Vec<String>,
     pub fps: Option<f64>,
+    /// Width / height of the frames as displayed (rotation applied).
+    pub aspect: Option<f64>,
 }
 
 pub async fn filmstrip(state: &RecorderState, id: &str, count: usize) -> Result<Filmstrip, String> {
@@ -967,34 +1037,42 @@ pub async fn filmstrip(state: &RecorderState, id: &str, count: usize) -> Result<
     let dir = state.audio_dir.clone();
     let take = dir.join(&row.file_name);
     let id = row.id.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        use base64::Engine;
-        let paths = super::tracks::filmstrip(&dir, &id, &take, count)?;
-        let fps = super::tracks::probe_video(&take).and_then(|v| v.fps);
-        let read: Vec<Option<String>> = paths
-            .iter()
-            .map(|p| {
-                std::fs::read(p).ok().map(|b| {
-                    format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))
-                })
-            })
-            .collect();
-        // A frame that couldn't be extracted borrows its nearest neighbour.
-        let first = read.iter().flatten().next().cloned().ok_or("couldn't extract any frames")?;
-        let mut last = first;
-        let frames = read
-            .into_iter()
-            .map(|f| {
-                if let Some(f) = f {
-                    last = f;
-                }
-                last.clone()
-            })
-            .collect();
-        Ok(Filmstrip { frames, fps })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || filmstrip_of(&dir, &id, &take, count))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Filmstrip of any video file (`key` names its cache entries). Blocking.
+pub(super) fn filmstrip_of(dir: &Path, key: &str, media: &Path, count: usize) -> Result<Filmstrip, String> {
+    use base64::Engine;
+    let paths = super::tracks::filmstrip(dir, key, media, count)?;
+    let fps = super::tracks::probe_video(media).and_then(|v| v.fps);
+    let read: Vec<Option<String>> = paths
+        .iter()
+        .map(|p| {
+            std::fs::read(p)
+                .ok()
+                .map(|b| format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(b)))
+        })
+        .collect();
+    // A frame that couldn't be extracted borrows its nearest neighbour.
+    let first = read.iter().flatten().next().cloned().ok_or("couldn't extract any frames")?;
+    let aspect = paths
+        .iter()
+        .find_map(|p| std::fs::read(p).ok().as_deref().and_then(super::tracks::jpeg_dims))
+        .filter(|(w, h)| *w > 0 && *h > 0)
+        .map(|(w, h)| f64::from(w) / f64::from(h));
+    let mut last = first;
+    let frames = read
+        .into_iter()
+        .map(|f| {
+            if let Some(f) = f {
+                last = f;
+            }
+            last.clone()
+        })
+        .collect();
+    Ok(Filmstrip { frames, fps, aspect })
 }
 
 /// Line the take's audio up against its camera-mic reference. Returns the

@@ -304,6 +304,20 @@ export const RefreshIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 );
 
+export const UndoIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </svg>
+);
+
+export const RedoIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+  </svg>
+);
+
 export const RepeatIcon = ({ size = 14, className }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
     <path d="M17 2l4 4-4 4" />
@@ -567,5 +581,32 @@ export const LightIcon = ({ size = 14, className }: IconProps) => (
     <path d="M9 18h6" />
     <path d="M10 21h4" />
     <path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" />
+  </svg>
+);
+
+/** Razor / split tool. */
+export const ScissorsIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <circle cx="6" cy="6" r="3" />
+    <circle cx="6" cy="18" r="3" />
+    <path d="M20 4 8.12 15.88" />
+    <path d="M14.47 14.48 20 20" />
+    <path d="M8.12 8.12 12 12" />
+  </svg>
+);
+
+/** Selection tool (arrow pointer). */
+export const CursorIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="M5 3l14 7-6 2-2 6z" />
+  </svg>
+);
+
+/** Snapping on / off. */
+export const MagnetIcon = ({ size = 14, className }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" className={className} {...baseProps}>
+    <path d="M6 4v7a6 6 0 0 0 12 0V4" />
+    <path d="M6 4h4v7a2 2 0 0 0 4 0V4h4" />
+    <path d="M6 8h4M14 8h4" />
   </svg>
 );

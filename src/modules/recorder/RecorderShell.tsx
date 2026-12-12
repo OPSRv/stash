@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { emit, listen } from '@tauri-apps/api/event';
 import { Card } from '../../shared/ui/Card';
@@ -55,10 +55,10 @@ type RecorderRemote = {
   ack_id?: number | null;
 };
 
-// The player is only needed on demand — keep it (and its CSS-heavy tree) out of
-// the Studio tab's initial chunk.
-const TakePlayer = lazy(() =>
-  import('./components/TakePlayer').then((m) => ({ default: m.TakePlayer })),
+// The take editor is only needed on demand — keep it (and its Web Audio /
+// canvas tree) out of the Studio tab's initial chunk.
+const TakeEditor = lazy(() =>
+  import('./editor/TakeEditor').then((m) => ({ default: m.TakeEditor })),
 );
 
 const formatClock = (ms: number) => formatDuration(ms, { unit: 'ms', includeHours: 'never' });
@@ -265,6 +265,15 @@ export const RecorderShell = ({
       void un.then((f) => f()).catch(() => {});
     };
   }, []);
+  // The assistant's "open the editor" action.
+  useEffect(() => {
+    const un = listen<{ id?: string }>('recorder:open_take', (e) => {
+      if (e.payload?.id) setPlayingId(e.payload.id);
+    });
+    return () => {
+      void un.then((f) => f()).catch(() => {});
+    };
+  }, []);
   const lastAckRef = useRef<number | null>(null);
   useEffect(() => {
     const unlisten = listen<RecorderRemote>('recorder:remote', (e) => {
@@ -351,11 +360,8 @@ export const RecorderShell = ({
     setRevisions((prev) => ({ ...prev, [updated.id]: (prev[updated.id] ?? 0) + 1 }));
   }, []);
 
-  // The player opens video takes and audio takes with a reference mic.
-  const playerTakes = useMemo(
-    () => recordings.filter((r) => r.has_video || r.has_reference),
-    [recordings],
-  );
+  // Every take opens in the editor; ↑ / ↓ walk the whole list.
+  const playerTakes = recordings;
   const playingIndex = playingId ? playerTakes.findIndex((r) => r.id === playingId) : -1;
   const playing = playingIndex >= 0 ? playerTakes[playingIndex] : null;
   const prevTake = playingIndex > 0 ? playerTakes[playingIndex - 1] : null;
@@ -810,7 +816,7 @@ export const RecorderShell = ({
 
       {playing && (
         <Suspense fallback={null}>
-          <TakePlayer
+          <TakeEditor
             rec={playing}
             revision={revisions[playing.id] ?? 0}
             onClose={closePlayer}

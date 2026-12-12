@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { BackingTrack, CropRect, Recording } from './recorder.constants';
+import type { TakeFxStatus, Timeline, TimelineOp, TimelineView } from './editor/timeline.types';
 import type { FxDevices, FxPatch, FxPlugin, FxParam, FxStatus } from './fx/fx.types';
 
 export const recorderList = (): Promise<Recording[]> => invoke('recorder_list');
@@ -83,7 +84,15 @@ export type TrackWaveform = {
   /** First strong transient (clap / click / pick), ms from the track's OWN
    *  t = 0 — add `start_ms` for the take's timeline. null = none clear. */
   first_click_ms: number | null;
+  /** Cache file of the zoomed-in min / max peaks (`recorderPeaksRange`). */
+  pyramid?: string | null;
 };
+
+/** Min / max peaks of source seconds `fromS`..`toS` from a waveform's
+ *  `pyramid`, at the level for `pxPerS` device pixels per second. Wire:
+ *  spb · rate · first bucket (u32 LE) · `[min, max]` i8 pairs. */
+export const recorderPeaksRange = (file: string, pxPerS: number, fromS: number, toS: number): Promise<ArrayBuffer> =>
+  invoke('recorder_peaks_range', { file, pxPerS, fromS, toS });
 
 /** Waveform of the take's own audio or of its reference mic — cached
  *  on disk per file version, so only the first call decodes. */
@@ -91,7 +100,12 @@ export const recorderWaveform = (id: string, track: 'audio' | 'reference'): Prom
   invoke('recorder_waveform', { id, track });
 
 /** `count` evenly spaced frames (`data:` JPEGs) + the take's frame rate. */
-export type TakeFilmstrip = { frames: string[]; fps: number | null };
+export type TakeFilmstrip = {
+  frames: string[];
+  fps: number | null;
+  /** Width / height of the frames as shown (rotation applied). */
+  aspect?: number | null;
+};
 
 export const recorderFilmstrip = (id: string, count: number): Promise<TakeFilmstrip> =>
   invoke('recorder_filmstrip', { id, count });
@@ -145,6 +159,100 @@ export const recorderTrackWaveform = (id: string): Promise<TrackWaveform> =>
 /** Render the take with its unmuted lanes mixed in as a NEW take. */
 export const recorderExportMix = (id: string): Promise<Recording> =>
   invoke('recorder_export_mix', { id });
+
+// ---- take editor: non-destructive timeline + render ----
+
+/** The take's timeline (the default one when nothing was edited yet). */
+export const recorderTimelineGet = (id: string): Promise<TimelineView> =>
+  invoke('recorder_timeline_get', { id });
+
+/** Apply edits on top of revision `baseRev` — rejected with "stale timeline"
+ *  when the document moved on meanwhile (refetch and retry). */
+export const recorderTimelineApply = (
+  id: string,
+  ops: TimelineOp[],
+  baseRev: number | null,
+): Promise<TimelineView> => invoke('recorder_timeline_apply', { id, ops, baseRev });
+
+/** Replace the whole document (undo / redo). */
+export const recorderTimelinePut = (
+  id: string,
+  doc: Timeline,
+  baseRev: number | null,
+): Promise<TimelineView> => invoke('recorder_timeline_put', { id, doc, baseRev });
+
+/** Drop every edit: the take is back to its default timeline. */
+export const recorderTimelineReset = (id: string): Promise<TimelineView> =>
+  invoke('recorder_timeline_reset', { id });
+
+/** Freeze state of the take's track insert chains. */
+export const recorderTrackFxStatus = (takeId: string): Promise<TakeFxStatus> =>
+  invoke('recorder_track_fx_status', { takeId });
+
+/** Render `track`'s plugins (every stale track when omitted; retries failed
+ *  ones). `force` re-renders an up-to-date track. Progress on
+ *  `recorder:trackfx`. */
+export const recorderTrackFxFreeze = (takeId: string, track?: string, force?: boolean): Promise<TakeFxStatus> =>
+  invoke('recorder_track_fx_freeze', { takeId, track: track ?? null, force: force ?? null });
+
+/** Play `track`'s dry sound through its plugins LIVE (the plugin-window
+ *  host, default output) from `fromMs`, looping `[loopFromMs, loopToMs)` or
+ *  the whole track. Position on `recorder:trackfx:audition`. */
+export const recorderTrackFxAuditionStart = (
+  takeId: string,
+  track: string,
+  fromMs?: number,
+  loop?: { fromMs: number; toMs: number },
+): Promise<unknown> =>
+  invoke('recorder_track_fx_audition_start', {
+    takeId,
+    track,
+    fromMs: fromMs === undefined ? null : Math.round(fromMs),
+    loopFromMs: loop ? Math.round(loop.fromMs) : null,
+    loopToMs: loop ? Math.round(loop.toMs) : null,
+  });
+
+export const recorderTrackFxAuditionStop = (takeId: string): Promise<void> =>
+  invoke('recorder_track_fx_audition_stop', { takeId });
+
+/** Open a track plugin's own window (the plugin-window host; heard live
+ *  while the track is auditioned). */
+export const recorderTrackFxOpenEditor = (takeId: string, track: string, slot: string): Promise<void> =>
+  invoke('recorder_track_fx_open_editor', { takeId, track, slot });
+
+/** Save what plugin windows changed and close them (the editor closed). */
+export const recorderTrackFxCloseEditors = (takeId: string): Promise<void> =>
+  invoke('recorder_track_fx_close_editors', { takeId });
+
+/** Render the timeline as a NEW take "<name> (<label>)"; progress arrives on
+ *  `recorder:render`. */
+export const recorderRender = (id: string, label?: string): Promise<Recording> =>
+  invoke('recorder_render', { id, opts: label ? { label } : null });
+
+/** Copy (or convert) an audio / video file into take `takeId` and place it
+ *  at `atMs` (default 0): a video on a new picture track on top + its sound
+ *  linked on a new audio track; `track` places it there instead. */
+export const recorderMediaImport = (args: {
+  takeId: string;
+  path: string;
+  track?: string;
+  atMs?: number;
+}): Promise<TimelineView> => invoke('recorder_media_import', { args });
+
+/** Delete imported media (its clips and file) — not undoable. */
+export const recorderMediaRemove = (takeId: string, mediaId: string): Promise<TimelineView> =>
+  invoke('recorder_media_remove', { takeId, mediaId });
+
+/** Peaks of an imported file's sound (its t = 0 at 0). */
+export const recorderMediaWaveform = (id: string): Promise<TrackWaveform> =>
+  invoke('recorder_media_waveform', { id });
+
+/** Filmstrip frames of an imported video. */
+export const recorderMediaFilmstrip = (id: string, count: number): Promise<TakeFilmstrip> =>
+  invoke('recorder_media_filmstrip', { id, count });
+
+export const recorderRenderCancel = (id: string): Promise<boolean> =>
+  invoke('recorder_render_cancel', { id });
 
 export const recorderDelete = (id: string): Promise<void> =>
   invoke('recorder_delete', { id });

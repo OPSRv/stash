@@ -75,5 +75,7 @@ export const tickLabel = (t: number, step: number, frameSec: number): string => 
 };
 
 /** Compact offset badge: `+42 ms`, `−8 ms`, `0 ms`. */
-export const formatOffsetBadge = (ms: number): string =>
-  ms === 0 ? '0 ms' : `${ms > 0 ? '+' : '−'}${Math.abs(ms)} ms`;
+/** Signed offset without its unit: "0", "+12", "−40". */
+export const formatOffsetValue = (ms: number): string => (ms === 0 ? '0' : `${ms > 0 ? '+' : '−'}${Math.abs(ms)}`);
+
+export const formatOffsetBadge = (ms: number): string => `${formatOffsetValue(ms)} ms`;

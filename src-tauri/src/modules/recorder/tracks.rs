@@ -215,6 +215,8 @@ pub struct Waveform {
     /// TRACK's own t = 0 (add `start_ms` for the take's timeline). `None`
     /// when nothing stands out clearly. See [`first_click_ms`].
     pub first_click_ms: Option<f64>,
+    /// Cache file of the zoomed-in peaks (`peaks::recorder_peaks_range`).
+    pub pyramid: Option<String>,
 }
 
 /// Decoded once per file version: what a waveform lane needs.
@@ -223,11 +225,13 @@ pub struct TrackPeaks {
     pub peaks: Vec<u8>,
     pub duration_ms: i64,
     pub first_click_ms: Option<f64>,
+    /// Not in the overview file: set by [`waveform`].
+    pub pyramid: Option<String>,
 }
 
 impl TrackPeaks {
     pub fn at(self, start_ms: i64) -> Waveform {
-        Waveform { peaks: self.peaks, start_ms, duration_ms: self.duration_ms, first_click_ms: self.first_click_ms }
+        Waveform { peaks: self.peaks, start_ms, duration_ms: self.duration_ms, first_click_ms: self.first_click_ms, pyramid: self.pyramid }
     }
 }
 
@@ -248,18 +252,24 @@ fn decode_peaks_file(bytes: &[u8]) -> Option<TrackPeaks> {
         peaks,
         duration_ms: i64::from_le_bytes(dur),
         first_click_ms: click.is_finite().then_some(click),
+        pyramid: None,
     })
 }
 
 /// Peaks, duration and first click of `media`'s audio, cached as
 /// `<id>.<tag>.<key>.wave` (the older `.peaks` entries carry no click and
-/// are swept on the first miss). Blocking (ffmpeg on a miss).
+/// are swept on the first miss), plus its zoom pyramid (`peaks.rs`; an
+/// overview cached before the pyramid existed decodes once more to add it).
+/// Blocking (ffmpeg on a miss).
 pub fn waveform(audio_dir: &Path, id: &str, tag: &str, media: &Path, pad_to_zero: bool) -> Result<TrackPeaks, String> {
     let key = file_key(media)?;
     let dir = cache_dir(audio_dir);
     let cached = dir.join(format!("{id}.{tag}.{key}.wave"));
+    let pyramid = super::peaks::file_name(id, tag, &key);
     if let Some(hit) = std::fs::read(&cached).ok().as_deref().and_then(decode_peaks_file) {
-        return Ok(hit);
+        if dir.join(&pyramid).is_file() {
+            return Ok(TrackPeaks { pyramid: Some(pyramid), ..hit });
+        }
     }
     let samples = decode_mono(media, WAVE_RATE, pad_to_zero, None)?;
     if samples.is_empty() {
@@ -270,11 +280,14 @@ pub fn waveform(audio_dir: &Path, id: &str, tag: &str, media: &Path, pad_to_zero
         peaks: peak_bins(&samples, bins_for(duration_ms)),
         duration_ms,
         first_click_ms: first_click_ms(&samples, WAVE_RATE),
+        pyramid: None,
     };
     purge_matching(audio_dir, &format!("{id}.{tag}."), None);
     let _ = std::fs::create_dir_all(&dir);
     let _ = std::fs::write(&cached, encode_peaks_file(&out));
-    Ok(out)
+    super::peaks::store(&dir, &pyramid, &samples);
+    let pyramid = dir.join(&pyramid).is_file().then_some(pyramid);
+    Ok(TrackPeaks { pyramid, ..out })
 }
 
 // -------------------- first click --------------------
@@ -376,6 +389,29 @@ pub fn click_gap(main: &Waveform, reference: &Waveform) -> ClickGap {
 
 /// Filmstrip frame height, px (the lane is shorter; 2× for Retina).
 pub const FILMSTRIP_HEIGHT: u32 = 80;
+
+/// `(width, height)` from a JPEG's start-of-frame header.
+pub fn jpeg_dims(b: &[u8]) -> Option<(u16, u16)> {
+    if b.get(..2)? != [0xFF, 0xD8] {
+        return None;
+    }
+    let mut i = 2;
+    while i + 4 <= b.len() {
+        if b[i] != 0xFF {
+            return None;
+        }
+        let marker = b[i + 1];
+        let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+        // SOF0..SOF15 minus DHT (C4), JPG (C8) and DAC (CC).
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            let h = u16::from_be_bytes([*b.get(i + 5)?, *b.get(i + 6)?]);
+            let w = u16::from_be_bytes([*b.get(i + 7)?, *b.get(i + 8)?]);
+            return Some((w, h));
+        }
+        i += 2 + len;
+    }
+    None
+}
 pub const MAX_FRAMES: usize = 96;
 /// Parallel ffmpeg seeks while extracting.
 const FRAME_WORKERS: usize = 4;
@@ -656,6 +692,15 @@ mod tests {
     }
 
     #[test]
+    fn jpeg_dims_read_the_frame_header() {
+        // SOI · APP0 (len 4) · SOF0: len 17, precision 8, h = 80, w = 142.
+        let jpg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF, 0xC0, 0, 17, 8, 0, 80, 0, 142, 3];
+        assert_eq!(jpeg_dims(&jpg), Some((142, 80)));
+        assert_eq!(jpeg_dims(&jpg[..10]), None);
+        assert_eq!(jpeg_dims(b"PNG"), None);
+    }
+
+    #[test]
     fn peak_bins_scale_and_cover_the_take() {
         let s = [0i16, 100, -32768, 5, 0, 0, 16384, -10];
         assert_eq!(peak_bins(&s, 4), vec![1, 255, 0, 128]);
@@ -674,7 +719,7 @@ mod tests {
 
     #[test]
     fn peaks_cache_file_roundtrips() {
-        let t = TrackPeaks { peaks: vec![1, 2, 3], duration_ms: 4321, first_click_ms: Some(1240.5) };
+        let t = TrackPeaks { peaks: vec![1, 2, 3], duration_ms: 4321, first_click_ms: Some(1240.5), pyramid: None };
         let bytes = encode_peaks_file(&t);
         assert_eq!(decode_peaks_file(&bytes), Some(t.clone()));
         let none = TrackPeaks { first_click_ms: None, ..t };
@@ -746,7 +791,7 @@ mod tests {
 
     #[test]
     fn click_gap_lives_on_the_take_timeline() {
-        let lane = |start_ms: i64, click: Option<f64>| Waveform { peaks: vec![1], start_ms, duration_ms: 1, first_click_ms: click };
+        let lane = |start_ms: i64, click: Option<f64>| Waveform { peaks: vec![1], start_ms, duration_ms: 1, first_click_ms: click, pyramid: None };
         // Reference started 20 ms into the take; its click at 1200 → 1220.
         let g = click_gap(&lane(0, Some(1258.0)), &lane(20, Some(1200.0)));
         assert_eq!((g.main_ms, g.reference_ms), (Some(1258.0), Some(1220.0)));

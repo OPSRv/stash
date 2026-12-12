@@ -7,7 +7,7 @@
 
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,7 @@ use objc2_audio_toolbox::*;
 use objc2_core_audio_types::*;
 use objc2_core_foundation::*;
 
-use crate::chain::{RtProc, MAX_BLOCK};
+use crate::chain::{ProcessMode, RtProc, MAX_BLOCK};
 use crate::vst3host::{ClassInfo, ParamInfo};
 
 const PROP_CLASS_INFO: u32 = 0;
@@ -24,6 +24,10 @@ const PROP_PARAMETER_INFO: u32 = 4;
 const PROP_SET_RENDER_CALLBACK: u32 = 23;
 const PROP_STREAM_FORMAT: u32 = 8;
 const PROP_MAX_FRAMES: u32 = 14;
+const PROP_LATENCY: u32 = 12;
+const PROP_TAIL_TIME: u32 = 20;
+const PROP_HOST_CALLBACKS: u32 = 27;
+const PROP_OFFLINE_RENDER: u32 = 37;
 const SCOPE_GLOBAL: u32 = 0;
 const SCOPE_INPUT: u32 = 1;
 const SCOPE_OUTPUT: u32 = 2;
@@ -200,6 +204,9 @@ pub struct AuInstance {
     unit: Arc<Unit>,
     channels: u32,
     pub dirty: Arc<AtomicBool>,
+    mode: ProcessMode,
+    /// Declared after `unit`: outlives the unit it is registered with.
+    _transport: Option<Arc<Transport>>,
 }
 
 pub struct AuRt {
@@ -209,6 +216,100 @@ pub struct AuRt {
     out: [Vec<f32>; 2],
     mono_in: Vec<f32>,
     sample_time: f64,
+    transport: Option<Arc<Transport>>,
+}
+
+/// Musical position reported through the AU host callbacks (offline mode
+/// only). Written by `AuRt::process` right before `AudioUnitRender`, read by
+/// the callbacks the unit makes from inside that render call.
+pub struct Transport {
+    sample_time: AtomicU64,
+    sample_rate: f64,
+    tempo: Arc<AtomicU64>,
+}
+
+impl Transport {
+    fn tempo(&self) -> f64 {
+        let t = f64::from_bits(self.tempo.load(Ordering::Relaxed));
+        if t > 0.0 { t } else { 120.0 }
+    }
+    fn sample(&self) -> f64 {
+        f64::from_bits(self.sample_time.load(Ordering::Relaxed))
+    }
+    fn beat(&self) -> f64 {
+        self.sample() / self.sample_rate.max(1.0) * self.tempo() / 60.0
+    }
+}
+
+/// `HostCallbackInfo` (AudioUnitProperties.h), with our own fn signatures.
+#[repr(C)]
+struct HostCallbacks {
+    user: *mut c_void,
+    beat_and_tempo: Option<unsafe extern "C-unwind" fn(*mut c_void, *mut f64, *mut f64) -> i32>,
+    musical_time: Option<unsafe extern "C-unwind" fn(*mut c_void, *mut u32, *mut f32, *mut u32, *mut f64) -> i32>,
+    transport_state: Option<
+        unsafe extern "C-unwind" fn(*mut c_void, *mut u8, *mut u8, *mut f64, *mut u8, *mut f64, *mut f64) -> i32,
+    >,
+    transport_state2: *mut c_void,
+}
+
+unsafe extern "C-unwind" fn host_beat_and_tempo(user: *mut c_void, beat: *mut f64, tempo: *mut f64) -> i32 {
+    let t = &*(user as *const Transport);
+    if !beat.is_null() {
+        *beat = t.beat();
+    }
+    if !tempo.is_null() {
+        *tempo = t.tempo();
+    }
+    0
+}
+
+unsafe extern "C-unwind" fn host_musical_time(
+    user: *mut c_void,
+    to_next_beat: *mut u32,
+    num: *mut f32,
+    den: *mut u32,
+    downbeat: *mut f64,
+) -> i32 {
+    let t = &*(user as *const Transport);
+    let beat = t.beat();
+    if !to_next_beat.is_null() {
+        let frac = beat.ceil() - beat;
+        *to_next_beat = (frac * t.sample_rate * 60.0 / t.tempo()).round() as u32;
+    }
+    if !num.is_null() {
+        *num = 4.0;
+    }
+    if !den.is_null() {
+        *den = 4;
+    }
+    if !downbeat.is_null() {
+        *downbeat = (beat / 4.0).floor() * 4.0;
+    }
+    0
+}
+
+unsafe extern "C-unwind" fn host_transport_state(
+    user: *mut c_void,
+    playing: *mut u8,
+    changed: *mut u8,
+    sample: *mut f64,
+    cycling: *mut u8,
+    cycle_start: *mut f64,
+    cycle_end: *mut f64,
+) -> i32 {
+    let t = &*(user as *const Transport);
+    for (p, v) in [(playing, 1u8), (changed, 0), (cycling, 0)] {
+        if !p.is_null() {
+            *p = v;
+        }
+    }
+    for (p, v) in [(sample, t.sample()), (cycle_start, 0.0), (cycle_end, 0.0)] {
+        if !p.is_null() {
+            *p = v;
+        }
+    }
+    0
 }
 
 // SAFETY: `feed` holds raw pointers only while `process` runs on the audio
@@ -252,7 +353,13 @@ struct BufList2 {
 }
 
 impl AuInstance {
-    pub fn new(uid: &str, sample_rate: f64, state: Option<&[u8]>) -> Result<(AuInstance, AuRt), String> {
+    pub fn new(
+        uid: &str,
+        sample_rate: f64,
+        state: Option<&[u8]>,
+        mode: ProcessMode,
+        tempo: Arc<AtomicU64>,
+    ) -> Result<(AuInstance, AuRt), String> {
         let (t, s, m) = parse_uid(uid).ok_or("bad Audio Unit id")?;
         let mut d = desc(t, s, m);
         let comp = unsafe { AudioComponentFindNext(ptr::null_mut(), NonNull::from(&mut d)) };
@@ -269,7 +376,26 @@ impl AuInstance {
         unsafe {
             check(set_prop(u, PROP_SET_RENDER_CALLBACK, SCOPE_INPUT, 0, &cb), "connecting the input")?;
         }
-        let mut inst = AuInstance { unit: unit.clone(), channels: 2, dirty: Arc::new(AtomicBool::new(false)) };
+        let transport = (mode == ProcessMode::Offline).then(|| {
+            let t = Arc::new(Transport { sample_time: AtomicU64::new(0), sample_rate, tempo });
+            let cbs = HostCallbacks {
+                user: Arc::as_ptr(&t) as *mut c_void,
+                beat_and_tempo: Some(host_beat_and_tempo),
+                musical_time: Some(host_musical_time),
+                transport_state: Some(host_transport_state),
+                transport_state2: ptr::null_mut(),
+            };
+            // Optional: units that don't care about tempo reject it.
+            unsafe { set_prop(u, PROP_HOST_CALLBACKS, SCOPE_GLOBAL, 0, &cbs) };
+            t
+        });
+        let mut inst = AuInstance {
+            unit: unit.clone(),
+            channels: 2,
+            dirty: Arc::new(AtomicBool::new(false)),
+            mode,
+            _transport: transport.clone(),
+        };
         inst.configure(sample_rate)?;
         if let Some(st) = state {
             // A stale preset must not stop the plugin from loading.
@@ -282,6 +408,7 @@ impl AuInstance {
             out: [vec![0.0; MAX_BLOCK], vec![0.0; MAX_BLOCK]],
             mono_in: vec![0.0; MAX_BLOCK],
             sample_time: 0.0,
+            transport,
         };
         Ok((inst, rt))
     }
@@ -294,6 +421,11 @@ impl AuInstance {
             AudioUnitUninitialize(u);
             let max = MAX_BLOCK as u32;
             set_prop(u, PROP_MAX_FRAMES, SCOPE_GLOBAL, 0, &max);
+            if self.mode == ProcessMode::Offline {
+                // Not every unit supports it; the render works either way.
+                let on = 1u32;
+                set_prop(u, PROP_OFFLINE_RENDER, SCOPE_GLOBAL, 0, &on);
+            }
             let mut last = 0;
             for ch in [2u32, 1] {
                 let f = stream_format(sr, ch);
@@ -316,6 +448,32 @@ impl AuInstance {
             return Err("the Audio Unit changed its channel layout".into());
         }
         Ok(())
+    }
+
+    fn get_seconds(&self, prop: u32) -> f64 {
+        let mut v = 0f64;
+        let mut size = size_of::<f64>() as u32;
+        let st = unsafe {
+            AudioUnitGetProperty(
+                self.unit.0,
+                prop,
+                SCOPE_GLOBAL,
+                0,
+                NonNull::from(&mut v).cast(),
+                NonNull::from(&mut size),
+            )
+        };
+        if st == 0 && v.is_finite() && v > 0.0 { v } else { 0.0 }
+    }
+
+    /// Processing latency in seconds (`kAudioUnitProperty_Latency`).
+    pub fn latency_seconds(&self) -> f64 {
+        self.get_seconds(PROP_LATENCY)
+    }
+
+    /// Tail length in seconds (`kAudioUnitProperty_TailTime`).
+    pub fn tail_seconds(&self) -> f64 {
+        self.get_seconds(PROP_TAIL_TIME)
     }
 
     pub fn raw(&self) -> AudioUnit {
@@ -496,6 +654,9 @@ impl RtProc for AuRt {
             let mut ts: AudioTimeStamp = std::mem::zeroed();
             ts.mSampleTime = self.sample_time;
             ts.mFlags = AudioTimeStampFlags::SampleTimeValid;
+            if let Some(t) = &self.transport {
+                t.sample_time.store(self.sample_time.to_bits(), Ordering::Relaxed);
+            }
             let mut flags = AudioUnitRenderActionFlags(0);
             let st = AudioUnitRender(
                 self.unit.0,

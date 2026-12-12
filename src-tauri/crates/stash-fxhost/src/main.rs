@@ -11,11 +11,17 @@
 //! - **stdin**: parses requests and hands them to main.
 //! - **audio** (cpal): runs the chain; **writer**: WAV takes; **meter**/**watch**:
 //!   periodic events.
+//!
+//! Two exclusive audio modes: the live input engine (`start` — the recorder
+//! rack) and the output-only audition (`audition_start` — take-editor track
+//! FX, see `audition`). A process runs at most one of them.
 
+mod audition;
 mod chain;
 mod editor;
 mod engine;
 mod proto;
+mod render;
 mod scan;
 mod vst3host;
 
@@ -34,7 +40,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 use serde_json::{json, Value};
 
-use chain::{RtChain, RtSlot};
+use chain::{ProcessMode, RtChain, RtSlot};
 use engine::Engine;
 use proto::{event, reply, Command, Format, Request, SlotSpec, StartArgs};
 use vst3host::{HostCtx, Module, Vst3Instance};
@@ -79,6 +85,28 @@ impl Instance {
             Instance::Au(i) => i.set_param(id, v),
         }
     }
+    /// Processing latency in samples at `sr`.
+    fn latency(&self, sr: f64) -> u64 {
+        match self {
+            Instance::Vst3(i) => {
+                let _ = sr;
+                i.latency_samples() as u64
+            }
+            #[cfg(target_os = "macos")]
+            Instance::Au(i) => (i.latency_seconds() * sr).round() as u64,
+        }
+    }
+    /// Reported tail in samples at `sr`; `None` = infinite.
+    fn tail(&self, sr: f64) -> Option<u64> {
+        match self {
+            Instance::Vst3(i) => {
+                let _ = sr;
+                i.tail_samples().map(u64::from)
+            }
+            #[cfg(target_os = "macos")]
+            Instance::Au(i) => Some((i.tail_seconds() * sr).ceil() as u64),
+        }
+    }
     fn dirty(&self) -> Arc<AtomicBool> {
         match self {
             Instance::Vst3(i) => i.dirty.clone(),
@@ -100,6 +128,7 @@ struct Controller {
     slots: Vec<Slot>,
     chain: Arc<Mutex<RtChain>>,
     engine: Option<Engine>,
+    audition: Option<audition::Audition>,
     last_start: Option<StartArgs>,
     sample_rate: f64,
     tempo: Arc<AtomicU64>,
@@ -145,6 +174,7 @@ impl Controller {
                 sample_rate: DEFAULT_RATE,
             })),
             engine: None,
+            audition: None,
             last_start: None,
             sample_rate: DEFAULT_RATE,
             tempo: Arc::new(AtomicU64::new(120.0f64.to_bits())),
@@ -222,8 +252,40 @@ impl Controller {
                 let take = self.engine.as_mut().ok_or("the FX engine is not running")?.record_stop()?;
                 Ok(json!(take))
             }
+            Command::AuditionStart(args) => self.audition_start(args),
+            Command::AuditionStop => {
+                self.audition = None;
+                Ok(json!({}))
+            }
             Command::Quit => Ok(json!({})),
         }
+    }
+
+    /// Re-run the plugins' setup at `rate` (nothing may be processing).
+    fn set_rate(&mut self, rate: f64) {
+        if (rate - self.sample_rate).abs() <= 0.5 {
+            return;
+        }
+        for s in &mut self.slots {
+            if let Err(e) = s.inst.setup(rate) {
+                event("error", json!({ "key": s.spec.key, "message": e }));
+            }
+        }
+        self.sample_rate = rate;
+    }
+
+    fn audition_start(&mut self, args: audition::AuditionArgs) -> Result<Value, String> {
+        if self.engine.is_some() {
+            return Err("the live input engine is running in this plugin host — stop it before auditioning".into());
+        }
+        // A new audition replaces the running one (its stream stops first).
+        self.audition = None;
+        let prepared = audition::prepare(&args)?;
+        self.set_rate(prepared.rate as f64);
+        let a = audition::Audition::start(prepared, &args, self.chain.clone())?;
+        let info = a.info();
+        self.audition = Some(a);
+        Ok(info)
     }
 
     fn slot(&mut self, key: &str) -> Result<&mut Slot, String> {
@@ -238,17 +300,13 @@ impl Controller {
         if recording {
             return Err("can't restart the engine while recording".into());
         }
+        if self.audition.is_some() {
+            return Err("an audition is playing in this plugin host — stop it before starting the input engine".into());
+        }
         self.engine = None;
         let rate = engine::input_rate(args.input.as_deref())? as f64;
-        if (rate - self.sample_rate).abs() > 0.5 {
-            // Nothing is processing (engine is down): reconfigure in place.
-            for s in &mut self.slots {
-                if let Err(e) = s.inst.setup(rate) {
-                    event("error", json!({ "key": s.spec.key, "message": e }));
-                }
-            }
-            self.sample_rate = rate;
-        }
+        // Nothing is processing (engine is down): reconfigure in place.
+        self.set_rate(rate);
         let eng = Engine::start(&args, self.chain.clone())?;
         let out = json!({
             "sample_rate": eng.sample_rate,
@@ -262,49 +320,14 @@ impl Controller {
     }
 
     fn create(&mut self, spec: &SlotSpec) -> Result<(Instance, RtSlot, Arc<AtomicBool>), String> {
-        let state = match &spec.state {
-            Some(s) if !s.is_empty() => Some(b64().decode(s).map_err(|e| format!("bad state: {e}"))?),
-            _ => None,
-        };
-        let bypass = Arc::new(AtomicBool::new(spec.bypass));
-        let (inst, proc): (Instance, Box<dyn chain::RtProc>) = match spec.format {
-            Format::Vst3 => {
-                let path = PathBuf::from(&spec.path);
-                let module = match self.modules.get(&path) {
-                    Some(m) => m.clone(),
-                    None => {
-                        let m = Module::load(&path)?;
-                        self.modules.insert(path.clone(), m.clone());
-                        m
-                    }
-                };
-                let (i, rt) = Vst3Instance::new(
-                    module,
-                    &spec.uid,
-                    &self.host,
-                    self.sample_rate,
-                    state.as_deref(),
-                    self.tempo.clone(),
-                )?;
-                (Instance::Vst3(i), Box::new(rt))
-            }
-            #[cfg(target_os = "macos")]
-            Format::Au => {
-                let (i, rt) = au::AuInstance::new(&spec.uid, self.sample_rate, state.as_deref())?;
-                (Instance::Au(i), Box::new(rt))
-            }
-            #[cfg(not(target_os = "macos"))]
-            Format::Au => return Err("Audio Units are only available on macOS".into()),
-        };
-        Ok((
-            inst,
-            RtSlot {
-                key: spec.key.clone(),
-                bypass: bypass.clone(),
-                proc,
-            },
-            bypass,
-        ))
+        create_slot(
+            &self.host,
+            &mut self.modules,
+            spec,
+            self.sample_rate,
+            self.tempo.clone(),
+            ProcessMode::Realtime,
+        )
     }
 
     /// Diff the wanted chain against the live one: keep instances whose key +
@@ -389,9 +412,69 @@ impl Controller {
     }
 }
 
+/// Instantiate one plugin (both halves) and restore its saved state. Shared
+/// by the live chain (`set_chain`) and the offline `--render` mode.
+fn create_slot(
+    host: &HostCtx,
+    modules: &mut HashMap<PathBuf, Arc<Module>>,
+    spec: &SlotSpec,
+    sample_rate: f64,
+    tempo: Arc<AtomicU64>,
+    mode: ProcessMode,
+) -> Result<(Instance, RtSlot, Arc<AtomicBool>), String> {
+    let state = match &spec.state {
+        Some(s) if !s.is_empty() => Some(b64().decode(s).map_err(|e| format!("bad state: {e}"))?),
+        _ => None,
+    };
+    let bypass = Arc::new(AtomicBool::new(spec.bypass));
+    let (inst, proc): (Instance, Box<dyn chain::RtProc>) = match spec.format {
+        Format::Vst3 => {
+            let path = PathBuf::from(&spec.path);
+            let module = match modules.get(&path) {
+                Some(m) => m.clone(),
+                None => {
+                    let m = Module::load(&path)?;
+                    modules.insert(path.clone(), m.clone());
+                    m
+                }
+            };
+            let (i, rt) = Vst3Instance::new(
+                module,
+                &spec.uid,
+                host,
+                sample_rate,
+                state.as_deref(),
+                tempo,
+                mode,
+            )?;
+            (Instance::Vst3(i), Box::new(rt))
+        }
+        #[cfg(target_os = "macos")]
+        Format::Au => {
+            let (i, rt) = au::AuInstance::new(&spec.uid, sample_rate, state.as_deref(), mode, tempo)?;
+            (Instance::Au(i), Box::new(rt))
+        }
+        #[cfg(not(target_os = "macos"))]
+        Format::Au => {
+            let _ = (tempo, mode);
+            return Err("Audio Units are only available on macOS".into());
+        }
+    };
+    Ok((
+        inst,
+        RtSlot {
+            key: spec.key.clone(),
+            bypass: bypass.clone(),
+            proc,
+        },
+        bypass,
+    ))
+}
+
 impl Drop for Controller {
     fn drop(&mut self) {
         self.editors.clear();
+        self.audition = None;
         self.engine = None;
         self.chain.lock().unwrap().slots.clear();
         self.slots.clear();
@@ -524,6 +607,10 @@ fn main() {
             scan::scan_one_child(p);
         }
         return;
+    }
+    // One-shot offline render of a WAV through a chain; never returns.
+    if args.get(1).map(String::as_str) == Some("--render") {
+        render::main(args.get(2).map(String::as_str));
     }
     event("ready", json!({ "version": env!("CARGO_PKG_VERSION") }));
     platform::run();

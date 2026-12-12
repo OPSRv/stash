@@ -169,6 +169,25 @@ pub struct PluginRef {
     pub vendor: String,
 }
 
+/// Best match for `query` among scanned plugins: exact name, then
+/// "vendor name" containing every word of the query.
+pub fn find_plugin(list: &[Value], query: &str) -> Option<PluginRef> {
+    let q = query.trim().to_lowercase();
+    let label = |v: &Value| {
+        format!(
+            "{} {}",
+            v.get("vendor").and_then(Value::as_str).unwrap_or(""),
+            v.get("name").and_then(Value::as_str).unwrap_or("")
+        )
+        .to_lowercase()
+    };
+    let words: Vec<&str> = q.split_whitespace().collect();
+    list.iter()
+        .find(|v| v.get("name").and_then(Value::as_str).map(str::to_lowercase).as_deref() == Some(q.as_str()))
+        .or_else(|| list.iter().find(|v| { let l = label(v); words.iter().all(|w| l.contains(w)) }))
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+}
+
 pub async fn add_plugin(app: &AppHandle, p: PluginRef) -> Result<FxStatus, String> {
     let st = app.state::<FxState>();
     {

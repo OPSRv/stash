@@ -11,11 +11,13 @@ const meta = {
     max: { control: 'number' },
     step: { control: 'number' },
     label: { control: 'text' },
+    valueText: { control: 'text' },
     showFill: { control: 'boolean' },
+    size: { control: 'inline-radio', options: ['md', 'sm'] },
     disabled: { control: 'boolean' },
     className: { control: 'text' },
   },
-  args: { min: 0, max: 100, step: 1, showFill: true, disabled: false },
+  args: { min: 0, max: 100, step: 1, showFill: true, size: 'md', disabled: false },
 } satisfies Meta<typeof RangeSlider>;
 
 export default meta;
@@ -124,6 +126,42 @@ export const WidthClass: Story = {
       return (
         <div style={{ width: 320 }} className="flex items-center gap-2">
           <span className="t-secondary text-meta min-w-0 flex-1 truncate">Backing track</span>
+          <RangeSlider {...a} value={v} onChange={setV} />
+        </div>
+      );
+    };
+    return <Demo />;
+  },
+};
+
+/** A dB fader: the raw value is a number, `valueText` tells assistive tech
+ *  what it means. */
+export const DbFader: Story = {
+  args: { label: 'Track level', min: -60, max: 12, step: 0.5, size: 'sm' },
+  render: (a) => {
+    const Demo = () => {
+      const [v, setV] = useState(0);
+      const text = v <= -60 ? '−∞ dB' : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
+      return (
+        <div style={{ width: 240 }}>
+          <RangeSlider {...a} value={v} onChange={setV} valueText={text} onDoubleClick={() => setV(0)} />
+          <div className="t-tertiary text-meta" style={{ marginTop: 8 }}>
+            {text}
+          </div>
+        </div>
+      );
+    };
+    return <Demo />;
+  },
+};
+
+export const Small: Story = {
+  args: { label: 'Compact', size: 'sm' },
+  render: (a) => {
+    const Demo = () => {
+      const [v, setV] = useState(40);
+      return (
+        <div style={{ width: 160 }}>
           <RangeSlider {...a} value={v} onChange={setV} />
         </div>
       );

@@ -69,6 +69,25 @@ pub struct TrackPatch {
 
 pub const TRACK_GAIN_MAX: f64 = 1.0;
 
+/// One file imported into a take's editor (`Import media…`). Owned by the
+/// take: copied (or transcoded) under `<audio dir>/media/`, deleted with it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaRow {
+    pub id: String,
+    pub recording_id: String,
+    pub name: String,
+    /// Relative to the recorder audio dir (`media/<id>.<ext>`).
+    pub file_name: String,
+    pub has_video: bool,
+    pub has_audio: bool,
+    pub duration_ms: i64,
+    /// Displayed picture size and frame rate (0 = no picture / unknown).
+    pub width: i64,
+    pub height: i64,
+    pub fps: f64,
+    pub created_at: i64,
+}
+
 pub struct RecorderRepo {
     conn: Connection,
 }
@@ -124,6 +143,34 @@ impl RecorderRepo {
              );
              CREATE INDEX IF NOT EXISTS idx_recording_tracks_rec
                 ON recording_tracks(recording_id, position);",
+        )?;
+        // v6: the take editor's non-destructive timeline — one JSON document
+        // per take, written on the first edit (see `timeline.rs`).
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS recording_timelines (
+                recording_id TEXT PRIMARY KEY,
+                rev          INTEGER NOT NULL,
+                doc          TEXT NOT NULL,
+                updated_at   INTEGER NOT NULL
+             );",
+        )?;
+        // v7: media imported into the take editor (owned by the take).
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS recording_media (
+                id           TEXT PRIMARY KEY,
+                recording_id TEXT NOT NULL,
+                name         TEXT NOT NULL,
+                file_name    TEXT NOT NULL,
+                has_video    INTEGER NOT NULL DEFAULT 0,
+                has_audio    INTEGER NOT NULL DEFAULT 0,
+                duration_ms  INTEGER NOT NULL DEFAULT 0,
+                width        INTEGER NOT NULL DEFAULT 0,
+                height       INTEGER NOT NULL DEFAULT 0,
+                fps          REAL NOT NULL DEFAULT 0,
+                created_at   INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_recording_media_rec
+                ON recording_media(recording_id, created_at);",
         )?;
         Ok(Self { conn })
     }
@@ -223,9 +270,127 @@ impl RecorderRepo {
     /// file names those rows pointed at (candidates for garbage collection).
     pub fn delete(&mut self, id: &str) -> Result<Vec<String>> {
         let files = self.delete_tracks_of(id)?;
+        self.delete_timeline(id)?;
+        self.delete_media_of(id)?;
         self.conn
             .execute("DELETE FROM recordings WHERE id = ?1", params![id])?;
         Ok(files)
+    }
+
+    // -------------------- timeline documents --------------------
+
+    /// The stored timeline of take `id`: `(rev, json)`.
+    pub fn get_timeline(&self, id: &str) -> Result<Option<(i64, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT rev, doc FROM recording_timelines WHERE recording_id = ?1")?;
+        let mut rows = stmt.query(params![id])?;
+        match rows.next()? {
+            Some(row) => Ok(Some((row.get(0)?, row.get(1)?))),
+            None => Ok(None),
+        }
+    }
+
+    /// Insert or replace the timeline of take `id`.
+    pub fn put_timeline(&mut self, id: &str, rev: i64, doc: &str, updated_at: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO recording_timelines (recording_id, rev, doc, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(recording_id) DO UPDATE SET rev = ?2, doc = ?3, updated_at = ?4",
+            params![id, rev, doc, updated_at],
+        )?;
+        Ok(())
+    }
+
+    /// Every stored timeline document (json) — for garbage-collecting what
+    /// documents reference (plugin state blobs).
+    pub fn all_timeline_docs(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare("SELECT doc FROM recording_timelines")?;
+        let docs = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(docs)
+    }
+
+    pub fn delete_timeline(&mut self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM recording_timelines WHERE recording_id = ?1", params![id])?;
+        Ok(())
+    }
+
+    // -------------------- imported media --------------------
+
+    pub fn insert_media(&mut self, m: &MediaRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO recording_media
+                (id, recording_id, name, file_name, has_video, has_audio, duration_ms, width, height, fps, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                m.id,
+                m.recording_id,
+                m.name,
+                m.file_name,
+                m.has_video as i64,
+                m.has_audio as i64,
+                m.duration_ms,
+                m.width,
+                m.height,
+                m.fps,
+                m.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Media of take `recording_id`, oldest first.
+    pub fn list_media(&self, recording_id: &str) -> Result<Vec<MediaRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, recording_id, name, file_name, has_video, has_audio, duration_ms, width, height, fps, created_at
+             FROM recording_media WHERE recording_id = ?1 ORDER BY created_at, rowid",
+        )?;
+        let rows = stmt.query_map(params![recording_id], Self::map_media)?;
+        rows.collect()
+    }
+
+    pub fn get_media(&self, id: &str) -> Result<Option<MediaRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, recording_id, name, file_name, has_video, has_audio, duration_ms, width, height, fps, created_at
+             FROM recording_media WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        match rows.next()? {
+            Some(row) => Ok(Some(Self::map_media(row)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Delete one media row; returns its file name when it existed.
+    pub fn delete_media(&mut self, id: &str) -> Result<Option<String>> {
+        let file = self.get_media(id)?.map(|m| m.file_name);
+        self.conn.execute("DELETE FROM recording_media WHERE id = ?1", params![id])?;
+        Ok(file)
+    }
+
+    /// Drop every media row of take `recording_id`; returns their files.
+    pub fn delete_media_of(&mut self, recording_id: &str) -> Result<Vec<String>> {
+        let files = self.list_media(recording_id)?.into_iter().map(|m| m.file_name).collect();
+        self.conn
+            .execute("DELETE FROM recording_media WHERE recording_id = ?1", params![recording_id])?;
+        Ok(files)
+    }
+
+    fn map_media(row: &rusqlite::Row<'_>) -> Result<MediaRow> {
+        Ok(MediaRow {
+            id: row.get("id")?,
+            recording_id: row.get("recording_id")?,
+            name: row.get("name")?,
+            file_name: row.get("file_name")?,
+            has_video: row.get::<_, i64>("has_video")? != 0,
+            has_audio: row.get::<_, i64>("has_audio")? != 0,
+            duration_ms: row.get("duration_ms")?,
+            width: row.get("width")?,
+            height: row.get("height")?,
+            fps: row.get("fps")?,
+            created_at: row.get("created_at")?,
+        })
     }
 
     // -------------------- backing tracks --------------------
@@ -629,6 +794,49 @@ mod tests {
         assert_eq!(r.delete_track("s1").unwrap().as_deref(), Some("backing/a.wav"));
         assert_eq!(r.delete_track("s1").unwrap(), None);
         assert!(!r.track_file_in_use("backing/a.wav").unwrap());
+    }
+
+    #[test]
+    fn timeline_rows_upsert_and_go_with_the_take() {
+        let mut r = repo();
+        r.insert(&sample("a", 100)).unwrap();
+        assert_eq!(r.get_timeline("a").unwrap(), None);
+        r.put_timeline("a", 1, "{\"v\":1}", 5).unwrap();
+        r.put_timeline("a", 2, "{\"v\":2}", 6).unwrap();
+        assert_eq!(r.get_timeline("a").unwrap(), Some((2, "{\"v\":2}".to_string())));
+        r.delete("a").unwrap();
+        assert_eq!(r.get_timeline("a").unwrap(), None);
+        r.put_timeline("b", 1, "{}", 1).unwrap();
+        r.delete_timeline("b").unwrap();
+        assert_eq!(r.get_timeline("b").unwrap(), None);
+    }
+
+    #[test]
+    fn media_rows_belong_to_their_take() {
+        let mut r = repo();
+        r.insert(&sample("a", 100)).unwrap();
+        let m = MediaRow {
+            id: "md-1".into(),
+            recording_id: "a".into(),
+            name: "Loop".into(),
+            file_name: "media/md-1.wav".into(),
+            has_video: false,
+            has_audio: true,
+            duration_ms: 4_000,
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            created_at: 5,
+        };
+        r.insert_media(&m).unwrap();
+        r.insert_media(&MediaRow { id: "md-2".into(), file_name: "media/md-2.mp4".into(), created_at: 6, ..m.clone() }).unwrap();
+        assert_eq!(r.get_media("md-1").unwrap(), Some(m.clone()));
+        assert_eq!(r.list_media("a").unwrap().len(), 2);
+        assert_eq!(r.delete_media("md-2").unwrap().as_deref(), Some("media/md-2.mp4"));
+        assert_eq!(r.delete_media_of("a").unwrap(), ["media/md-1.wav"]);
+        r.insert_media(&m).unwrap();
+        r.delete("a").unwrap();
+        assert!(r.list_media("a").unwrap().is_empty(), "gone with the take");
     }
 
     #[test]

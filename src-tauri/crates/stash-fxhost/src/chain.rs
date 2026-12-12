@@ -13,6 +13,15 @@ use std::sync::Arc;
 /// buffers are split.
 pub const MAX_BLOCK: usize = 4096;
 
+/// How a plugin is driven. `Realtime` is the live engine; `Offline` is the
+/// `--render` file mode (faster than realtime, transport playing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ProcessMode {
+    #[default]
+    Realtime,
+    Offline,
+}
+
 pub trait RtProc: Send {
     /// Process `l`/`r` in place (`l.len() == r.len() <= MAX_BLOCK`).
     fn process(&mut self, l: &mut [f32], r: &mut [f32]);
